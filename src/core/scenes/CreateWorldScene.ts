@@ -36,13 +36,26 @@ export class CreateWorldScene extends Phaser.Scene {
 
     create() {
         const cx = this.cameras.main.width / 2;
+        const cy = this.cameras.main.height / 2;
+
+        const bgImage = this.add.image(cx, cy, 'menu_bg');
+        const scaleX = this.cameras.main.width / bgImage.width;
+        const scaleY = this.cameras.main.height / bgImage.height;
+        const scale = Math.max(scaleX, scaleY);
+        bgImage.setScale(scale).setScrollFactor(0);
+        bgImage.setTint(0xcccccc);
+
+        // Add a dark semi-transparent panel behind the UI elements so they are readable
+        const panelGraphics = this.add.graphics();
+        panelGraphics.fillStyle(0x000000, 0.75);
+        panelGraphics.fillRoundedRect(cx - 300, 20, 600, 550, 20);
 
         this.add.text(cx, 50, 'CREATE NEW WORLD', {
-            fontSize: '36px', fontFamily: 'monospace', color: '#22cc44', fontStyle: 'bold'
+            fontSize: '36px', fontFamily: '"Pixelify Sans", monospace', color: '#44ff44', fontStyle: 'bold'
         }).setOrigin(0.5);
 
         this.errorText = this.add.text(cx, 90, '', {
-            fontSize: '18px', fontFamily: 'monospace', color: '#ff4444'
+            fontSize: '18px', fontFamily: '"Pixelify Sans", monospace', color: '#ff4444'
         }).setOrigin(0.5);
 
         // 1. Name Input

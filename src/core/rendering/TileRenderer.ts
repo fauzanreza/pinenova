@@ -93,6 +93,11 @@ export class TileRenderer {
         const startX = cx * this.CHUNK_SIZE;
         const startY = cy * this.CHUNK_SIZE;
 
+        // Get world metadata to determine biome
+        const worldData = this.scene.registry.get('worldData');
+        const tType = worldData && worldData.terrain_type ? worldData.terrain_type.toLowerCase() : 'forest';
+        const isWinter = tType === 'winter';
+
         for (let y = 0; y < this.CHUNK_SIZE; y++) {
             for (let x = 0; x < this.CHUNK_SIZE; x++) {
                 const worldX = startX + x;
@@ -101,7 +106,14 @@ export class TileRenderer {
                 if (worldX >= this.globalWidth || worldY >= this.globalHeight) continue;
 
                 const tileType = this.globalGrid[worldY * this.globalWidth + worldX];
-                const textureKey = TILE_MAP[tileType] ?? 'terrain_grass';
+                let textureKey = TILE_MAP[tileType] ?? 'terrain_grass';
+
+                // Map textures if winter biome
+                if (isWinter) {
+                    if (textureKey === 'terrain_grass') textureKey = 'terrain_snow';
+                    else if (textureKey === 'terrain_dirt') textureKey = 'terrain_snow_path';
+                    else if (textureKey === 'terrain_water') textureKey = 'terrain_ice';
+                }
 
                 const px = worldX * this.tileSize;
                 const py = worldY * this.tileSize;

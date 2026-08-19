@@ -207,6 +207,7 @@ pub fn generate_world(seed: u32, width: i32, height: i32, terrain_type: &str, st
         width,
         height,
         tile_size: 32,
+        terrain_type: terrain_type.to_string(),
         chunks: vec![chunk],
     }
 }

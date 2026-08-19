@@ -135,7 +135,7 @@ export class PauseMenuScene extends Phaser.Scene {
             fontSize: '18px', fontFamily: 'monospace', color: '#aaaaaa'
         }).setOrigin(0.5);
 
-        let currentZoom = this.registry.get('cameraZoom') || 3.0;
+        let currentZoom = this.registry.get('cameraZoom') || 4.0;
         const zoomText = this.add.text(0, 50, `${Math.round(currentZoom * 100)}%`, {
             fontSize: '20px', fontFamily: 'monospace', color: '#44ff44', backgroundColor: '#222222', padding: { x: 10, y: 5 }
         }).setOrigin(0.5).setInteractive({ useHandCursor: true });

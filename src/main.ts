@@ -2,6 +2,7 @@ import * as Phaser from 'phaser';
 import { BootScene } from './core/scenes/BootScene';
 import { MainMenuScene } from './core/scenes/MainMenuScene';
 import { CreateWorldScene } from './core/scenes/CreateWorldScene';
+import { LoadWorldScene } from './core/scenes/LoadWorldScene';
 import { PreloadScene } from './core/scenes/PreloadScene';
 import { WorldScene } from './core/scenes/WorldScene';
 import { PauseMenuScene } from './core/scenes/PauseMenuScene';
@@ -16,7 +17,7 @@ const config: Phaser.Types.Core.GameConfig = {
     height: 600,
     parent: 'game-container',
     backgroundColor: '#111111',
-    scene: [BootScene, MainMenuScene, CreateWorldScene, PreloadScene, WorldScene, PauseMenuScene],
+    scene: [BootScene, MainMenuScene, LoadWorldScene, CreateWorldScene, PreloadScene, WorldScene, PauseMenuScene],
     physics: {
         default: 'arcade',
         arcade: {
@@ -35,4 +36,6 @@ const config: Phaser.Types.Core.GameConfig = {
     },
 };
 
-new Phaser.Game(config);
+document.fonts.ready.then(() => {
+    new Phaser.Game(config);
+});

@@ -106,3 +106,22 @@ npm run tauri dev       # Launch the game
 - **Dynamic Camera Zoom**: Introduced a granular zoom configuration (100% - 500%) in the settings menu, featuring a draggable slider and manual input prompt. The baseline zoom is now anchored at 300% to ensure 32px characters are highly visible on high-resolution displays.
 - **Chunk-Based Terrain Rendering**: Completely overhauled `TileRenderer.ts` and `WorldScene.ts`. To support massive 1000x1000 worlds without crashing the browser, terrain is now processed in 8x8 Tile Chunks. The engine calculates the camera's viewport and dynamically loads/unloads chunks on the fly, complete with 300ms alpha fade-in transitions.
 - **Configurable Render Distance**: Added a "Render Distance" setting (range 8 to 256 chunks) allowing users to control the culling radius dynamically for optimal performance.
+
+## August 19, 2026 — UI Polish, Sprite Animation, & Tweens (23:50 WIB)
+
+### Milestone: UI Standardization & Player Visual Overhaul
+
+- **UI & Menu Polish**:
+  - **Text & Layout Cleanup**: Removed obtrusive subtitle text on the main menu.
+  - **Design Consistency**: Added the `menu_bg` background to `CreateWorldScene` to match the Main Menu and Load World pages.
+  - **Readability Panels**: Introduced a semi-transparent dark panel behind inputs in `CreateWorldScene` to ensure text is legible against busy backgrounds.
+  - **Button Styling Overhaul**: Standardized all menu buttons to an elegant brown (`#8f7d4a`) without borders, using bold, bright cream text (`#fff5e6`).
+- **Audio & Core Systems**:
+  - **Persistent Menu Music**: Ensured the menu soundtrack plays seamlessly without stopping when transitioning between UI pages.
+  - **Font Loading Fix**: Wrapped the Phaser engine initialization in `document.fonts.ready.then()` to ensure custom fonts (`Pixelify Sans`) render instantly on startup without requiring a scene transition.
+  - **Default Camera Zoom**: Updated the baseline camera zoom from 300% to 400% for a closer, ideal top-down RPG perspective.
+- **Player Sprite Integration**:
+  - **Entity Migration**: Replaced the primitive green Rectangle player entity with a fully animated SpriteSheet based on `Character-male.jpeg`.
+  - **Dynamic Chroma-Keying**: Built an automated image processing pipeline in `PreloadScene` using HTML5 Canvas to scan and remove the JPEG's green background (`g > r + 40 && g > b + 40`) at runtime, yielding clean transparent sprites.
+  - **Auto-Scaling**: Dynamically calculated sprite scale based on original resolution vs engine TileSize to ensure the character perfectly occupies exactly 1 block grid.
+  - **Animation & Tweening**: Mapped spritesheet rows to directional walk animations (Up, Down, Left, Right). Injected Phaser Tweens (`Player.ts`) into the frontend to convert the backend's instant grid-by-grid movement into visually smooth, real-time pixel interpolation across the screen.

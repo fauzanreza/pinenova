@@ -23,6 +23,7 @@ export interface WorldData {
     width: number;
     height: number;
     tile_size: number;
+    terrain_type: string;
     chunks: Array<{
         chunk_x: number;
         chunk_y: number;

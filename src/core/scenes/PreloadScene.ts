@@ -11,10 +11,17 @@ import roadImg from '../../assets/terrain/dirt_path_light/path_5.png';
 import floorImg from '../../assets/terrain/stone_floor/floor_171.png';
 import wallImg from '../../assets/structure/walls/wall_164.png';
 
-// Import STITCHED 2-block entities
+// Winter variants
+import snowImg from '../../assets/terrain/snow/snow_95.png';
+import snowPathImg from '../../assets/terrain/snow_path/snow_path_95.png';
+import iceImg from '../../assets/terrain/ice/ice_99.png';
+
 import treeImg from '../../assets/vegetation/trees/green_tree_0.png';
 import rockImg from '../../assets/rock/boulders/rock_69.png';
 import houseWallImg from '../../assets/structure/walls/wall_165.png';
+
+// Player Character
+import playerImg from '../../assets/characters/player/default/Character-male.jpeg';
 
 /**
  * PreloadScene — Fetches world data from Rust backend
@@ -37,10 +44,18 @@ export class PreloadScene extends Phaser.Scene {
         this.load.image('terrain_floor', floorImg);
         this.load.image('terrain_wall', wallImg);
 
+        // Winter terrain
+        this.load.image('terrain_snow', snowImg);
+        this.load.image('terrain_snow_path', snowPathImg);
+        this.load.image('terrain_ice', iceImg);
+
         // Entities
         this.load.image('tree_basic', treeImg);
         this.load.image('rock_basic', rockImg);
         this.load.image('house_wall', houseWallImg);
+
+        // Load raw player image for processing later
+        this.load.image('player_raw', playerImg);
     }
 
     async create() {
@@ -51,6 +66,9 @@ export class PreloadScene extends Phaser.Scene {
         }).setOrigin(0.5);
 
         try {
+            // Process player sprite background removal
+            this.processPlayerSprite();
+
             // Fetch authoritative world data from Rust
             const worldData: WorldData = await TauriBridge.getWorldData();
             const entities: EntityData[] = await TauriBridge.getEntities();
@@ -73,5 +91,42 @@ export class PreloadScene extends Phaser.Scene {
                 this.scene.start('WorldScene');
             });
         }
+    }
+
+    private processPlayerSprite() {
+        const rawTex = this.textures.get('player_raw').getSourceImage() as HTMLImageElement;
+        const width = rawTex.width;
+        const height = rawTex.height;
+
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+        if (!ctx) return;
+
+        ctx.drawImage(rawTex, 0, 0);
+        const imgData = ctx.getImageData(0, 0, width, height);
+        const data = imgData.data;
+
+        // Chroma key out green background with higher tolerance for JPEG artifacts
+        for (let i = 0; i < data.length; i += 4) {
+            const r = data[i];
+            const g = data[i + 1];
+            const b = data[i + 2];
+
+            // If green channel is significantly stronger than red and blue, it's the background
+            if (g > r + 40 && g > b + 40) {
+                data[i + 3] = 0; // Transparent
+            }
+        }
+
+        ctx.putImageData(imgData, 0, 0);
+
+        // Add the processed canvas as a new spritesheet
+        // Add the processed canvas as a new spritesheet synchronously
+        this.textures.addSpriteSheet('player_sprite', canvas as unknown as HTMLImageElement, {
+            frameWidth: width / 10,
+            frameHeight: height / 4
+        });
     }
 }

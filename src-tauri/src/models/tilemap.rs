@@ -97,5 +97,6 @@ pub struct WorldData {
     pub width: i32,
     pub height: i32,
     pub tile_size: i32,
+    pub terrain_type: String,
     pub chunks: Vec<Chunk>,
 }

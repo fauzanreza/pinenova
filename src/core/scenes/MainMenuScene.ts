@@ -1,163 +1,147 @@
 import * as Phaser from 'phaser';
 import { TauriBridge, WorldMetadata } from '../utils/TauriBridge';
 import { getCurrentWindow } from '@tauri-apps/api/window';
+import bgImg from '../../assets/backgrounds/background.jpeg';
+import tittleImg from '../../assets/decorations/tittle_main.png';
+import menuMusicFile from '../../assets/audio/music/Where_the_Wildflowers_Bend.mp3';
 
 export class MainMenuScene extends Phaser.Scene {
-    private worlds: WorldMetadata[] = [];
-    private worldsContainer!: Phaser.GameObjects.Container;
-    
     // UI state
     private isOverlayActive = false;
-    private renameWorldId = "";
-    private renameWorldName = "";
-    private renameInputText!: Phaser.GameObjects.Text;
 
     private rootContainer!: Phaser.GameObjects.Container;
+    private bgImage!: Phaser.GameObjects.Image;
+    private menuMusic!: Phaser.Sound.BaseSound;
 
     constructor() {
         super({ key: 'MainMenuScene' });
     }
 
+    private createButton(x: number, y: number, text: string, bgColor: number, textColor: string, width: number, height: number, fontSize: string, onClick: () => void): Phaser.GameObjects.Container {
+        const btnContainer = this.add.container(x, y);
+        
+        const bgGraphics = this.add.graphics();
+        bgGraphics.fillStyle(bgColor, 1.0);
+        bgGraphics.fillRoundedRect(-width/2, -height/2, width, height, height * 0.25); // 25% border radius
+        
+        const bgInput = this.add.rectangle(0, 0, width, height, 0x000000, 0).setInteractive({ useHandCursor: true });
+        bgInput.on('pointerdown', (ptr: Phaser.Input.Pointer) => {
+            ptr.event.stopPropagation();
+            onClick();
+        });
+        
+        bgInput.on('pointerover', () => { bgGraphics.alpha = 0.8; });
+        bgInput.on('pointerout', () => { bgGraphics.alpha = 1.0; });
+
+        const btnText = this.add.text(0, 0, text, {
+            fontSize, fontFamily: '"Pixelify Sans", monospace', color: textColor, fontStyle: 'bold'
+        }).setOrigin(0.5);
+
+        btnContainer.add([bgGraphics, bgInput, btnText]);
+        return btnContainer;
+    }
+
+    preload() {
+        this.load.image('menu_bg', bgImg);
+        this.load.image('tittle_img', tittleImg);
+        this.load.audio('menu_bgm', menuMusicFile);
+    }
+
     async create() {
+        const existingSound = this.sound.get('menu_bgm');
+        if (!existingSound) {
+            this.menuMusic = this.sound.add('menu_bgm', { loop: true, volume: 0.5 });
+        } else {
+            this.menuMusic = existingSound;
+        }
+
+        if (!this.menuMusic.isPlaying) {
+            this.menuMusic.play();
+        }
+
         const cx = this.cameras.main.width / 2;
         const cy = this.cameras.main.height / 2;
 
+        this.bgImage = this.add.image(cx, cy, 'menu_bg');
+        const scaleX = this.cameras.main.width / this.bgImage.width;
+        const scaleY = this.cameras.main.height / this.bgImage.height;
+        const scale = Math.max(scaleX, scaleY);
+        this.bgImage.setScale(scale).setScrollFactor(0);
+        this.bgImage.setTint(0xcccccc); // Brighter tint
+
         this.rootContainer = this.add.container(cx, cy);
 
-        const title = this.add.text(0, -200, 'PINENOVA', {
-            fontSize: '48px', fontFamily: 'monospace', color: '#44ff44', fontStyle: 'bold'
-        }).setOrigin(0.5);
+        const title = this.add.image(0, -200, 'tittle_img');
+        // Scale title image if it's too large
+        if (title.width > 500) {
+            title.setScale(500 / title.width);
+        }
 
-        const subtitle = this.add.text(0, -150, 'Select a World to Load', {
-            fontSize: '20px', fontFamily: 'monospace', color: '#aaaaaa'
-        }).setOrigin(0.5);
+        this.rootContainer.add([title]);
 
-        this.worldsContainer = this.add.container(0, -100);
-        
-        this.rootContainer.add([title, subtitle, this.worldsContainer]);
-
-        // Handle window resize dynamically
         this.scale.on('resize', this.handleResize, this);
 
-        await this.loadWorlds();
-
-        // Keyboard handler for rename
-        this.input.keyboard?.on('keydown', (event: KeyboardEvent) => {
-            if (this.isOverlayActive && this.renameWorldId !== "") {
-                if (event.key === 'Backspace') {
-                    this.renameWorldName = this.renameWorldName.slice(0, -1);
-                } else if (event.key.length === 1 && this.renameWorldName.length < 20 && /[a-zA-Z0-9 ]/.test(event.key)) {
-                    this.renameWorldName += event.key;
-                }
-                this.renameInputText.setText(this.renameWorldName + '_');
-            }
-        });
+        this.createMainMenu();
     }
 
     private handleResize(gameSize: Phaser.Structs.Size) {
         if (this.rootContainer) {
             this.rootContainer.setPosition(gameSize.width / 2, gameSize.height / 2);
         }
+        if (this.bgImage) {
+            this.bgImage.setPosition(gameSize.width / 2, gameSize.height / 2);
+            const scaleX = gameSize.width / this.bgImage.width;
+            const scaleY = gameSize.height / this.bgImage.height;
+            const scale = Math.max(scaleX, scaleY);
+            this.bgImage.setScale(scale);
+        }
     }
 
-    private async loadWorlds() {
-        this.worldsContainer.removeAll(true);
-        
-        try {
-            this.worlds = await TauriBridge.getWorlds();
-            
-            let y = 0;
-            for (const world of this.worlds) {
-                const bg = this.add.rectangle(0, y, 500, 60, 0x222222).setInteractive({ useHandCursor: true });
-                const nameText = this.add.text(-230, y - 15, world.name, {
-                    fontSize: '20px', fontFamily: 'monospace', color: '#ffffff', fontStyle: 'bold'
-                });
-                const dateText = this.add.text(-230, y + 10, `Last played: ${new Date(world.last_played_at).toLocaleString()}`, {
-                    fontSize: '14px', fontFamily: 'monospace', color: '#aaaaaa'
-                });
+    private createMainMenu() {
+        const menuContainer = this.add.container(0, -50);
+        this.rootContainer.add(menuContainer);
 
-                // Load World
-                bg.on('pointerdown', async () => {
-                    if (this.isOverlayActive) return;
-                    try {
-                        const id = await TauriBridge.loadWorld(world.world_id);
-                        console.log("Loaded world:", id);
-                        this.scene.start('PreloadScene');
-                    } catch (err) {
-                        console.error("Failed to load world:", err);
-                    }
-                });
+        let y = 0;
+        const spacing = 70;
 
-                // Delete Button
-                const delBtn = this.add.text(220, y, '[X]', {
-                    fontSize: '20px', fontFamily: 'monospace', color: '#ff4444', backgroundColor: '#441111', padding: { x: 5, y: 5 }
-                }).setOrigin(0.5).setInteractive({ useHandCursor: true });
-
-                delBtn.on('pointerdown', (ptr: Phaser.Input.Pointer) => {
-                    ptr.event.stopPropagation();
-                    if (this.isOverlayActive) return;
-                    this.showDeleteConfirm(world.world_id, world.name);
-                });
-
-                // Edit Button
-                const editBtn = this.add.text(170, y, '[E]', {
-                    fontSize: '20px', fontFamily: 'monospace', color: '#44aaff', backgroundColor: '#112244', padding: { x: 5, y: 5 }
-                }).setOrigin(0.5).setInteractive({ useHandCursor: true });
-
-                editBtn.on('pointerdown', (ptr: Phaser.Input.Pointer) => {
-                    ptr.event.stopPropagation();
-                    if (this.isOverlayActive) return;
-                    this.showRenamePrompt(world.world_id, world.name);
-                });
-
-                this.worldsContainer.add([bg, nameText, dateText, editBtn, delBtn]);
-                y += 70;
+        const newWorldBtn = this.createButton(0, y, 'Create New World', 0x8f6f4a, '#fff5e6', 360, 50, '28px', () => {
+            if (this.isOverlayActive) return;
+            if (this.menuMusic) {
+                this.menuMusic.stop();
+                this.sound.removeByKey('menu_bgm');
             }
+            this.scene.start('CreateWorldScene');
+        });
 
-            // Create New World Button
-            const newWorldBtn = this.add.text(0, y + 20, '> Create New World <', {
-                fontSize: '24px', fontFamily: 'monospace', color: '#44ff44',
-                backgroundColor: '#114411', padding: { x: 20, y: 10 }
-            }).setOrigin(0.5).setInteractive({ useHandCursor: true });
+        y += spacing;
+        const loadWorldBtn = this.createButton(0, y, 'Load Available World', 0x8f6f4a, '#fff5e6', 360, 50, '28px', () => {
+            if (this.isOverlayActive) return;
+            this.scene.start('LoadWorldScene');
+        });
 
-            newWorldBtn.on('pointerdown', () => {
-                if (this.isOverlayActive) return;
-                this.scene.start('CreateWorldScene');
-            });
+        y += spacing;
+        const settingsBtn = this.createButton(0, y, 'Settings', 0x8f6f4a, '#fff5e6', 360, 50, '28px', () => {
+            if (this.isOverlayActive) return;
+            this.openSettings();
+        });
 
-            // Settings Button
-            const settingsBtn = this.add.text(0, y + 80, '[ Settings ]', {
-                fontSize: '20px', fontFamily: 'monospace', color: '#dddddd', backgroundColor: '#333333', padding: { x: 20, y: 10 }
-            }).setOrigin(0.5).setInteractive({ useHandCursor: true });
+        y += spacing;
+        const helpBtn = this.createButton(0, y, 'Help', 0x8f6f4a, '#fff5e6', 360, 50, '28px', () => {
+            if (this.isOverlayActive) return;
+            this.showHelpOverlay();
+        });
 
-            settingsBtn.on('pointerdown', () => {
-                if (this.isOverlayActive) return;
-                this.openSettings();
-            });
+        y += spacing;
+        const exitBtn = this.createButton(0, y, 'Exit Game', 0x8f6f4a, '#fff5e6', 360, 50, '28px', async () => {
+            if (this.isOverlayActive) return;
+            try {
+                getCurrentWindow().close();
+            } catch (e) {
+                console.error("Failed to exit:", e);
+            }
+        });
 
-            // Exit Game Button
-            const exitBtn = this.add.text(0, y + 140, '[ Exit Game ]', {
-                fontSize: '20px', fontFamily: 'monospace', color: '#ff4444', backgroundColor: '#333333', padding: { x: 20, y: 10 }
-            }).setOrigin(0.5).setInteractive({ useHandCursor: true });
-
-            exitBtn.on('pointerdown', async () => {
-                if (this.isOverlayActive) return;
-                try {
-                    getCurrentWindow().close();
-                } catch (e) {
-                    console.error("Failed to exit:", e);
-                }
-            });
-
-            this.worldsContainer.add([newWorldBtn, settingsBtn, exitBtn]);
-
-        } catch (err) {
-            console.error("Failed to fetch worlds:", err);
-            const errText = this.add.text(0, 0, 'Error loading worlds', {
-                fontSize: '20px', fontFamily: 'monospace', color: '#ff4444'
-            }).setOrigin(0.5);
-            this.worldsContainer.add(errText);
-        }
+        menuContainer.add([newWorldBtn, loadWorldBtn, settingsBtn, helpBtn, exitBtn]);
     }
 
     private async openSettings() {
@@ -166,11 +150,15 @@ export class MainMenuScene extends Phaser.Scene {
         const overlay = this.add.container(0, 0).setDepth(100);
         this.rootContainer.add(overlay);
 
-        const bg = this.add.rectangle(0, 0, 400, 480, 0x111111)
-            .setOrigin(0.5).setStrokeStyle(4, 0xcc8822).setInteractive();
+        const bgGraphics = this.add.graphics();
+        bgGraphics.fillStyle(0x111111, 0.9);
+        bgGraphics.fillRoundedRect(-225, -260, 450, 520, 25);
         
-        const title = this.add.text(0, -160, 'SETTINGS', {
-            fontSize: '24px', fontFamily: 'monospace', color: '#ffffff'
+        // Invisible input catcher
+        const bg = this.add.rectangle(0, 0, 450, 520, 0x000000, 0).setInteractive();
+        
+        const title = this.add.text(0, -180, 'SETTINGS', {
+            fontSize: '32px', fontFamily: '"Pixelify Sans", monospace', color: '#ffffff'
         }).setOrigin(0.5);
 
         let isFullscreen = false;
@@ -180,30 +168,26 @@ export class MainMenuScene extends Phaser.Scene {
             console.warn(e);
         }
 
-        const fsBtnText = `Fullscreen: ${isFullscreen ? 'ON' : 'OFF'}`;
-        const fsBtn = this.add.text(0, -80, fsBtnText, {
-            fontSize: '20px', fontFamily: 'monospace', color: '#dddddd', backgroundColor: '#333333', padding: { x: 20, y: 10 }
-        }).setOrigin(0.5).setInteractive({ useHandCursor: true });
-
-        fsBtn.on('pointerdown', async () => {
+        const fsBtn = this.createButton(0, -100, `Fullscreen: ${isFullscreen ? 'ON' : 'OFF'}`, 0xdddddd, '#222222', 300, 50, '24px', async () => {
             try {
                 isFullscreen = !isFullscreen;
                 await getCurrentWindow().setFullscreen(isFullscreen);
-                fsBtn.setText(`Fullscreen: ${isFullscreen ? 'ON' : 'OFF'}`);
+                // Update text inside the button container
+                (fsBtn.list[2] as Phaser.GameObjects.Text).setText(`Fullscreen: ${isFullscreen ? 'ON' : 'OFF'}`);
             } catch (e) {
-                fsBtn.setText("Fullscreen: Unsupported");
+                (fsBtn.list[2] as Phaser.GameObjects.Text).setText("Fullscreen: Unsupported");
                 console.error(e);
             }
         });
 
         // Zoom Controls
-        const zoomLabel = this.add.text(0, -20, 'Camera Zoom', {
-            fontSize: '18px', fontFamily: 'monospace', color: '#aaaaaa'
+        const zoomLabel = this.add.text(0, -30, 'Camera Zoom', {
+            fontSize: '24px', fontFamily: '"Pixelify Sans", monospace', color: '#cccccc'
         }).setOrigin(0.5);
 
-        let currentZoom = this.registry.get('cameraZoom') || 3.0;
+        let currentZoom = this.registry.get('cameraZoom') || 4.0;
         const zoomText = this.add.text(0, 10, `${Math.round(currentZoom * 100)}%`, {
-            fontSize: '20px', fontFamily: 'monospace', color: '#44ff44', backgroundColor: '#222222', padding: { x: 10, y: 5 }
+            fontSize: '24px', fontFamily: '"Pixelify Sans", monospace', color: '#44ff44', backgroundColor: '#222222', padding: { x: 10, y: 5 }
         }).setOrigin(0.5).setInteractive({ useHandCursor: true });
 
         const trackWidth = 200;
@@ -239,13 +223,13 @@ export class MainMenuScene extends Phaser.Scene {
         });
 
         // Render Distance Controls
-        const rdLabel = this.add.text(0, 110, 'Render Distance (Chunks)', {
-            fontSize: '18px', fontFamily: 'monospace', color: '#aaaaaa'
+        const rdLabel = this.add.text(0, 100, 'Render Distance (Chunks)', {
+            fontSize: '24px', fontFamily: '"Pixelify Sans", monospace', color: '#cccccc'
         }).setOrigin(0.5);
 
         let currentRD = this.registry.get('renderDistance') || 16;
         const rdText = this.add.text(0, 140, `${currentRD}`, {
-            fontSize: '20px', fontFamily: 'monospace', color: '#44ff44', backgroundColor: '#222222', padding: { x: 10, y: 5 }
+            fontSize: '24px', fontFamily: '"Pixelify Sans", monospace', color: '#44ff44', backgroundColor: '#222222', padding: { x: 10, y: 5 }
         }).setOrigin(0.5).setInteractive({ useHandCursor: true });
 
         const rdTrack = this.add.rectangle(0, 175, trackWidth, 8, 0x555555).setOrigin(0.5);
@@ -279,79 +263,35 @@ export class MainMenuScene extends Phaser.Scene {
             }
         });
 
-        const closeBtn = this.add.text(0, 220, '[ Back ]', {
-            fontSize: '20px', fontFamily: 'monospace', color: '#ff4444', backgroundColor: '#333333', padding: { x: 20, y: 10 }
-        }).setOrigin(0.5).setInteractive({ useHandCursor: true });
-
-        closeBtn.on('pointerdown', () => {
+        const closeBtn = this.createButton(0, 215, '[ Back ]', 0x8f6f4a, '#fff5e6', 200, 50, '24px', () => {
             overlay.destroy();
             this.isOverlayActive = false;
         });
 
-        overlay.add([bg, title, fsBtn, zoomLabel, zoomText, sliderTrack, sliderHandle, rdLabel, rdText, rdTrack, rdHandle, closeBtn]);
+        overlay.add([bgGraphics, bg, title, fsBtn, zoomLabel, zoomText, sliderTrack, sliderHandle, rdLabel, rdText, rdTrack, rdHandle, closeBtn]);
     }
 
-    private showDeleteConfirm(id: string, name: string) {
+    private showHelpOverlay() {
         this.isOverlayActive = true;
         const overlay = this.add.container(0, 0).setDepth(100);
         this.rootContainer.add(overlay);
         
-        const bg = this.add.rectangle(0, 0, 400, 150, 0x222222).setStrokeStyle(2, 0xff4444);
-        const title = this.add.text(0, -40, `Delete ${name}?`, {fontSize: '24px', color: '#fff', fontFamily: 'monospace'}).setOrigin(0.5);
+        const bgGraphics = this.add.graphics();
+        bgGraphics.fillStyle(0x222222, 0.95);
+        bgGraphics.fillRoundedRect(-250, -150, 500, 300, 25);
+
+        const bg = this.add.rectangle(0, 0, 500, 300, 0x000000, 0).setInteractive();
+        const title = this.add.text(0, -100, "HELP / ABOUT", {fontSize: '32px', color: '#44ff44', fontFamily: '"Pixelify Sans", monospace'}).setOrigin(0.5);
         
-        const yesBtn = this.add.text(-80, 30, "YES", {fontSize: '24px', color: '#fff', backgroundColor: '#ff4444', padding: {x:20, y:5}}).setOrigin(0.5).setInteractive({ useHandCursor: true });
-        const noBtn = this.add.text(80, 30, "NO", {fontSize: '24px', color: '#fff', backgroundColor: '#555555', padding: {x:20, y:5}}).setOrigin(0.5).setInteractive({ useHandCursor: true });
+        const helpText = this.add.text(0, 0, "Pinenova Engine\n\nWASD - Move Camera\nScroll - Zoom\n\nMore features coming soon!", {
+            fontSize: '24px', color: '#ffffff', fontFamily: '"Pixelify Sans", monospace', align: 'center'
+        }).setOrigin(0.5);
 
-        yesBtn.on('pointerdown', async () => {
-            try {
-                await TauriBridge.deleteWorld(id);
-                overlay.destroy();
-                this.isOverlayActive = false;
-                this.loadWorlds();
-            } catch (err) { console.error(err); }
-        });
-
-        noBtn.on('pointerdown', () => {
+        const closeBtn = this.createButton(0, 100, "CLOSE", 0x8f6f4a, '#fff5e6', 140, 50, '24px', () => {
             overlay.destroy();
             this.isOverlayActive = false;
         });
 
-        overlay.add([bg, title, yesBtn, noBtn]);
-    }
-
-    private showRenamePrompt(id: string, oldName: string) {
-        this.isOverlayActive = true;
-        this.renameWorldId = id;
-        this.renameWorldName = oldName;
-
-        const overlay = this.add.container(0, 0).setDepth(100);
-        this.rootContainer.add(overlay);
-        
-        const bg = this.add.rectangle(0, 0, 400, 150, 0x222222).setStrokeStyle(2, 0x44aaff);
-        const title = this.add.text(0, -40, "Rename World", {fontSize: '20px', color: '#aaa', fontFamily: 'monospace'}).setOrigin(0.5);
-        
-        this.renameInputText = this.add.text(0, 0, this.renameWorldName + '_', {fontSize: '24px', color: '#fff', backgroundColor: '#333', padding: {x:10, y:5}}).setOrigin(0.5);
-
-        const okBtn = this.add.text(-80, 50, "SAVE", {fontSize: '20px', color: '#fff', backgroundColor: '#22aa22', padding: {x:20, y:5}}).setOrigin(0.5).setInteractive({ useHandCursor: true });
-        const cancelBtn = this.add.text(80, 50, "CANCEL", {fontSize: '20px', color: '#fff', backgroundColor: '#555555', padding: {x:20, y:5}}).setOrigin(0.5).setInteractive({ useHandCursor: true });
-
-        okBtn.on('pointerdown', async () => {
-            if (this.renameWorldName.trim() === "") return;
-            try {
-                await TauriBridge.renameWorld(id, this.renameWorldName.trim());
-                overlay.destroy();
-                this.isOverlayActive = false;
-                this.renameWorldId = "";
-                this.loadWorlds();
-            } catch (err) { console.error(err); }
-        });
-
-        cancelBtn.on('pointerdown', () => {
-            overlay.destroy();
-            this.isOverlayActive = false;
-            this.renameWorldId = "";
-        });
-
-        overlay.add([bg, title, this.renameInputText, okBtn, cancelBtn]);
+        overlay.add([bgGraphics, bg, title, helpText, closeBtn]);
     }
 }

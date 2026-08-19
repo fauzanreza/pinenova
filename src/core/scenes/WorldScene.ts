@@ -48,6 +48,19 @@ export class WorldScene extends Phaser.Scene {
             const startY = Math.floor(worldData.height / 2);
             const initialRD = this.registry.get('renderDistance') || 16;
             this.tileRenderer.updateChunks(startX * this.tileSize, startY * this.tileSize, initialRD);
+
+            // Apply environment tint based on biome
+            const tType = worldData.terrain_type ? worldData.terrain_type.toLowerCase() : 'forest';
+            
+            // We use an overlay rectangle that covers the whole map to tint the screen.
+            // HUD is unaffected because it's a separate class/scene layer conceptually.
+            if (tType === 'winter') {
+                const overlay = this.add.rectangle(0, 0, worldData.width * this.tileSize, worldData.height * this.tileSize, 0xccccff, 0.25).setOrigin(0, 0);
+                overlay.setDepth(9000); // High depth to cover terrain and entities
+            } else if (tType === 'desert') {
+                const overlay = this.add.rectangle(0, 0, worldData.width * this.tileSize, worldData.height * this.tileSize, 0xffaa00, 0.15).setOrigin(0, 0);
+                overlay.setDepth(9000);
+            }
         }
 
         // Render entities
@@ -66,7 +79,7 @@ export class WorldScene extends Phaser.Scene {
         this.cameras.main.startFollow(this.player.getSprite(), true, 0.1, 0.1);
 
         // Apply saved zoom from registry
-        const savedZoom = this.registry.get('cameraZoom') || 3.0;
+        const savedZoom = this.registry.get('cameraZoom') || 4.0;
         this.cameras.main.setZoom(savedZoom);
 
         // HUD
