@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Pinenova Asset Viewer</title>
+    <style>
+        body { font-family: sans-serif; background: #222; color: #fff; }
+        h1 { text-align: center; }
+        .grid { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
+        .tile-card {
+            background: #333;
+            border: 1px solid #555;
+            padding: 10px;
+            text-align: center;
+            border-radius: 5px;
+        }
+        .tile-card img {
+            width: 64px;
+            height: 64px;
+            image-rendering: pixelated;
+        }
+        .tile-id {
+            margin-top: 5px;
+            font-weight: bold;
+            font-size: 14px;
+            color: #4CAF50;
+        }
+    </style>
+</head>
+<body>
+    <h1>Pinenova Asset Viewer</h1>
+    <p style="text-align: center;">Cari nomor urut gambar yang benar untuk medan dan objek di bawah ini!</p>
+    
+    <div class="grid" id="grid"></div>
+
+    <script>
+        const grid = document.getElementById('grid');
+        // We know there are 209 tiles from the Python script output
+        for (let i = 0; i < 209; i++) {
+            const card = document.createElement('div');
+            card.className = 'tile-card';
+            
+            const img = document.createElement('img');
+            img.src = `src/assets/tilesets/individual/tile_${i}.png`;
+            img.alt = `Tile ${i}`;
+            img.onerror = () => { card.style.display = 'none'; }; // Hide if missing
+            
+            const label = document.createElement('div');
+            label.className = 'tile-id';
+            label.innerText = `Tile ${i}`;
+            
+            card.appendChild(img);
+            card.appendChild(label);
+            grid.appendChild(card);
+        }
+    </script>
+</body>
+</html>

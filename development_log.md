@@ -95,3 +95,14 @@ npm run tauri dev       # Launch the game
 - **Custom UI**: Implemented in-game Phaser overlays for renaming worlds, confirming deletions, and entering custom world sizes.
 - **Procedural Structures**: Decoupled Terrain generation (Forest/Desert/Winter) from Structure generation (None/Village/City), allowing for dynamic combinations like Desert Cities or Winter Villages.
 - **Infinite Loop Fix**: Fixed a critical pathfinding bug in the Village structural generation that caused the Rust thread to overflow and the app to freeze.
+
+## August 19, 2026 — Asset Pipeline, Responsive UI, & Chunk Rendering (15:28 WIB)
+
+### Milestone: Pinenova Visual Fidelity & Engine Optimization
+
+- **Asset Distribution Pipeline**: Replaced generic slicer with a custom `scripts/repack_assets.py`. This script correctly categorizes raw assets into standard sub-directories (`terrain/grass/`, `vegetation/trees/`, etc.) and seamlessly "stitches" multi-block structures (like 32x64 trees and lamps) into composite sprites.
+- **Responsive Display System**: Updated Phaser scaling to `RESIZE` mode and refactored `MainMenuScene` and `PauseMenuScene` to use adaptive `Container`s. UI elements now dynamically center and adjust themselves when the window size changes.
+- **Native OS Fullscreen & Controls**: Integrated Tauri v2's Window APIs to provide native borderless fullscreen functionality, alongside an "Exit Game" button on the Main Menu, requiring capability permission management in `src-tauri/capabilities/default.json` (`allow-set-fullscreen`, `allow-close`).
+- **Dynamic Camera Zoom**: Introduced a granular zoom configuration (100% - 500%) in the settings menu, featuring a draggable slider and manual input prompt. The baseline zoom is now anchored at 300% to ensure 32px characters are highly visible on high-resolution displays.
+- **Chunk-Based Terrain Rendering**: Completely overhauled `TileRenderer.ts` and `WorldScene.ts`. To support massive 1000x1000 worlds without crashing the browser, terrain is now processed in 8x8 Tile Chunks. The engine calculates the camera's viewport and dynamically loads/unloads chunks on the fly, complete with 300ms alpha fade-in transitions.
+- **Configurable Render Distance**: Added a "Render Distance" setting (range 8 to 256 chunks) allowing users to control the culling radius dynamically for optimal performance.

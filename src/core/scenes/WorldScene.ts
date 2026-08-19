@@ -39,9 +39,15 @@ export class WorldScene extends Phaser.Scene {
         // Render terrain
         this.tileRenderer = new TileRenderer(this, this.tileSize);
         if (worldData && worldData.chunks.length > 0) {
-            const chunk = worldData.chunks[0];
-            this.tileRenderer.renderGrid(chunk.grid, chunk.width, chunk.height);
+            // Provide the global map data to the chunk system
+            this.tileRenderer.setWorldData(worldData.chunks[0].grid, worldData.width, worldData.height);
             this.tileSize = worldData.tile_size;
+            
+            // Initial chunk render around the center
+            const startX = Math.floor(worldData.width / 2);
+            const startY = Math.floor(worldData.height / 2);
+            const initialRD = this.registry.get('renderDistance') || 16;
+            this.tileRenderer.updateChunks(startX * this.tileSize, startY * this.tileSize, initialRD);
         }
 
         // Render entities
@@ -56,11 +62,12 @@ export class WorldScene extends Phaser.Scene {
         const startY = worldData ? Math.floor(worldData.height / 2) : 25;
         this.player = new Player(this, startX, startY, this.tileSize);
 
-        // Camera follows player
-        const worldWidth = (worldData?.width ?? 50) * this.tileSize;
-        const worldHeight = (worldData?.height ?? 50) * this.tileSize;
-        this.cameras.main.setBounds(0, 0, worldWidth, worldHeight);
+        // Camera follows player without bounds so it always centers
         this.cameras.main.startFollow(this.player.getSprite(), true, 0.1, 0.1);
+
+        // Apply saved zoom from registry
+        const savedZoom = this.registry.get('cameraZoom') || 3.0;
+        this.cameras.main.setZoom(savedZoom);
 
         // HUD
         this.hud = new HUD(this);
@@ -109,6 +116,11 @@ export class WorldScene extends Phaser.Scene {
         if (!this.moveKeys) return;
 
         this.hud.update(delta);
+
+        // Update terrain chunks based on camera position
+        const currentRD = this.registry.get('renderDistance') || 16;
+        // The camera's midPoint perfectly represents the visual center regardless of zoom
+        this.tileRenderer.updateChunks(this.cameras.main.midPoint.x, this.cameras.main.midPoint.y, currentRD);
 
         // Movement with cooldown (grid-based, one tile at a time)
         this.moveCooldown -= delta;

@@ -1,10 +1,14 @@
 import * as Phaser from 'phaser';
 import { TauriBridge } from '../utils/TauriBridge';
+import { getCurrentWindow } from '@tauri-apps/api/window';
 
 /**
  * PauseMenuScene — Overlay menu for saving, settings, and quitting.
  */
 export class PauseMenuScene extends Phaser.Scene {
+    private rootContainer!: Phaser.GameObjects.Container;
+    private isSubMenuOpen = false;
+
     constructor() {
         super({ key: 'PauseMenuScene' });
     }
@@ -13,51 +17,62 @@ export class PauseMenuScene extends Phaser.Scene {
         const cx = this.cameras.main.width / 2;
         const cy = this.cameras.main.height / 2;
 
-        // Semi-transparent background overlay
-        this.add.rectangle(0, 0, this.cameras.main.width, this.cameras.main.height, 0x000000, 0.7)
-            .setOrigin(0, 0)
-            .setInteractive(); // Block clicks to the scene below
+        this.rootContainer = this.add.container(cx, cy);
+
+        // Semi-transparent background overlay (fills the entire screen, so we don't put it in container)
+        const bg = this.add.rectangle(0, 0, this.cameras.main.width * 2, this.cameras.main.height * 2, 0x000000, 0.7)
+            .setOrigin(0.5)
+            .setInteractive();
+        this.rootContainer.add(bg);
 
         // Menu Box
-        this.add.rectangle(cx, cy, 300, 420, 0x222222)
+        const box = this.add.rectangle(0, 0, 300, 420, 0x222222)
             .setOrigin(0.5)
             .setStrokeStyle(4, 0x444444);
+        this.rootContainer.add(box);
 
         // Title
-        this.add.text(cx, cy - 170, 'PAUSED', {
-            fontSize: '32px',
-            fontFamily: 'monospace',
-            color: '#ffffff',
-            fontStyle: 'bold'
+        const title = this.add.text(0, -170, 'PAUSED', {
+            fontSize: '32px', fontFamily: 'monospace', color: '#ffffff', fontStyle: 'bold'
         }).setOrigin(0.5);
+        this.rootContainer.add(title);
 
         const buttons = [
-            { text: 'Resume', y: cy - 90, action: () => this.resumeGame() },
-            { text: 'Save Game', y: cy - 30, action: () => this.saveGame() },
-            { text: 'Settings', y: cy + 30, action: () => this.openSettings() },
-            { text: 'Save & Quit', y: cy + 90, action: () => this.quitGame() },
-            { text: 'Help', y: cy + 150, action: () => this.openHelp() },
+            { text: 'Resume', y: -90, action: () => this.resumeGame() },
+            { text: 'Save Game', y: -30, action: () => this.saveGame() },
+            { text: 'Settings', y: 30, action: () => this.openSettings() },
+            { text: 'Save & Quit', y: 90, action: () => this.quitGame() },
+            { text: 'Help', y: 150, action: () => this.openHelp() },
         ];
 
         for (const btn of buttons) {
-            const btnText = this.add.text(cx, btn.y, btn.text, {
-                fontSize: '20px',
-                fontFamily: 'monospace',
-                color: '#dddddd',
-                backgroundColor: '#333333',
-                padding: { x: 20, y: 10 }
+            const btnText = this.add.text(0, btn.y, btn.text, {
+                fontSize: '20px', fontFamily: 'monospace', color: '#dddddd', backgroundColor: '#333333', padding: { x: 20, y: 10 }
             })
             .setOrigin(0.5)
             .setInteractive({ useHandCursor: true });
 
             btnText.on('pointerover', () => btnText.setStyle({ color: '#22cc44', backgroundColor: '#444444' }));
             btnText.on('pointerout', () => btnText.setStyle({ color: '#dddddd', backgroundColor: '#333333' }));
-            btnText.on('pointerdown', btn.action);
+            btnText.on('pointerdown', () => {
+                if (!this.isSubMenuOpen) btn.action();
+            });
+            this.rootContainer.add(btnText);
         }
 
         // Also allow ESC to close the menu
         if (this.input.keyboard) {
-            this.input.keyboard.on('keydown-ESC', () => this.resumeGame());
+            this.input.keyboard.on('keydown-ESC', () => {
+                if (!this.isSubMenuOpen) this.resumeGame();
+            });
+        }
+
+        this.scale.on('resize', this.handleResize, this);
+    }
+
+    private handleResize(gameSize: Phaser.Structs.Size) {
+        if (this.rootContainer) {
+            this.rootContainer.setPosition(gameSize.width / 2, gameSize.height / 2);
         }
     }
 
@@ -68,25 +83,164 @@ export class PauseMenuScene extends Phaser.Scene {
 
     private async saveGame() {
         try {
-            const msg = await TauriBridge.saveGame();
-            const notification = this.add.text(400, 100, "Game Saved!", {
+            await TauriBridge.saveGame();
+            const notification = this.add.text(0, -250, "Game Saved!", {
                 fontSize: '24px', fontFamily: 'monospace', color: '#22ff22', backgroundColor: '#111111', padding: {x:10, y:10}
             }).setOrigin(0.5);
+            this.rootContainer.add(notification);
             this.time.delayedCall(2000, () => notification.destroy());
         } catch (err) {
-            const notification = this.add.text(400, 100, "Failed to save!", {
-                fontSize: '24px', fontFamily: 'monospace', color: '#ff2222', backgroundColor: '#111111', padding: {x:10, y:10}
-            }).setOrigin(0.5);
-            this.time.delayedCall(3000, () => notification.destroy());
-            console.error("Failed to save:", err);
+            console.error(err);
         }
     }
 
-    private openSettings() {
-        const notification = this.add.text(400, 100, "Settings menu coming soon!", {
-            fontSize: '24px', fontFamily: 'monospace', color: '#ffaa00', backgroundColor: '#111111', padding: {x:10, y:10}
+    private async openSettings() {
+        this.isSubMenuOpen = true;
+
+        const overlay = this.add.container(0, 0).setDepth(100);
+        this.rootContainer.add(overlay);
+
+        const bg = this.add.rectangle(0, 0, 400, 300, 0x111111)
+            .setOrigin(0.5).setStrokeStyle(4, 0xcc8822).setInteractive();
+        
+        const title = this.add.text(0, -100, 'SETTINGS', {
+            fontSize: '24px', fontFamily: 'monospace', color: '#ffffff'
         }).setOrigin(0.5);
-        this.time.delayedCall(2000, () => notification.destroy());
+
+        let isFullscreen = false;
+        try {
+            isFullscreen = await getCurrentWindow().isFullscreen();
+        } catch (e) {
+            console.warn(e);
+        }
+
+        const fsBtnText = `Fullscreen: ${isFullscreen ? 'ON' : 'OFF'}`;
+        const fsBtn = this.add.text(0, -40, fsBtnText, {
+            fontSize: '20px', fontFamily: 'monospace', color: '#dddddd', backgroundColor: '#333333', padding: { x: 20, y: 10 }
+        }).setOrigin(0.5).setInteractive({ useHandCursor: true });
+
+        fsBtn.on('pointerdown', async () => {
+            try {
+                isFullscreen = !isFullscreen;
+                await getCurrentWindow().setFullscreen(isFullscreen);
+                fsBtn.setText(`Fullscreen: ${isFullscreen ? 'ON' : 'OFF'}`);
+            } catch (e) {
+                fsBtn.setText("Fullscreen: Unsupported");
+                console.error(e);
+            }
+        });
+
+        // Zoom Controls
+        const zoomLabel = this.add.text(0, 20, 'Camera Zoom', {
+            fontSize: '18px', fontFamily: 'monospace', color: '#aaaaaa'
+        }).setOrigin(0.5);
+
+        let currentZoom = this.registry.get('cameraZoom') || 3.0;
+        const zoomText = this.add.text(0, 50, `${Math.round(currentZoom * 100)}%`, {
+            fontSize: '20px', fontFamily: 'monospace', color: '#44ff44', backgroundColor: '#222222', padding: { x: 10, y: 5 }
+        }).setOrigin(0.5).setInteractive({ useHandCursor: true });
+
+        // Slider track and handle
+        const trackWidth = 200;
+        const sliderTrack = this.add.rectangle(0, 85, trackWidth, 8, 0x555555).setOrigin(0.5);
+        
+        const getHandleX = (zoom: number) => {
+            const pct = (zoom - 1.0) / 4.0; // range 1.0 to 5.0
+            return (-trackWidth / 2) + (pct * trackWidth);
+        };
+        const sliderHandle = this.add.circle(getHandleX(currentZoom), 85, 12, 0xffaa00)
+            .setInteractive({ draggable: true, useHandCursor: true });
+
+        const updateZoom = (newZoom: number) => {
+            currentZoom = Phaser.Math.Clamp(newZoom, 1.0, 5.0);
+            this.registry.set('cameraZoom', currentZoom);
+            zoomText.setText(`${Math.round(currentZoom * 100)}%`);
+            sliderHandle.x = getHandleX(currentZoom);
+            
+            // Apply instantly to WorldScene if it exists
+            const worldScene = this.scene.get('WorldScene');
+            if (worldScene && worldScene.cameras.main) {
+                worldScene.cameras.main.setZoom(currentZoom);
+            }
+        };
+
+        // Drag event
+        sliderHandle.on('drag', (pointer: any, dragX: number) => {
+            const cx = Phaser.Math.Clamp(dragX, -trackWidth / 2, trackWidth / 2);
+            sliderHandle.x = cx;
+            const percentage = (cx + (trackWidth / 2)) / trackWidth;
+            updateZoom(1.0 + (percentage * 4.0));
+        });
+
+        // Click to type manually
+        zoomText.on('pointerdown', () => {
+            const val = prompt("Enter zoom percentage (100 - 500):", Math.round(currentZoom * 100).toString());
+            if (val) {
+                const parsed = parseInt(val);
+                if (!isNaN(parsed)) updateZoom(parsed / 100);
+            }
+        });
+
+        // --- Render Distance Controls ---
+        const rdLabel = this.add.text(0, 110, 'Render Distance (Chunks)', {
+            fontSize: '18px', fontFamily: 'monospace', color: '#aaaaaa'
+        }).setOrigin(0.5);
+
+        let currentRD = this.registry.get('renderDistance') || 16; // default 16 chunks
+        const rdText = this.add.text(0, 140, `${currentRD}`, {
+            fontSize: '20px', fontFamily: 'monospace', color: '#44ff44', backgroundColor: '#222222', padding: { x: 10, y: 5 }
+        }).setOrigin(0.5).setInteractive({ useHandCursor: true });
+
+        const rdTrack = this.add.rectangle(0, 175, trackWidth, 8, 0x555555).setOrigin(0.5);
+        
+        const getRDHandleX = (rd: number) => {
+            const pct = (rd - 8) / 248; // range 8 to 256
+            return (-trackWidth / 2) + (pct * trackWidth);
+        };
+        const rdHandle = this.add.circle(getRDHandleX(currentRD), 175, 12, 0x44aaff)
+            .setInteractive({ draggable: true, useHandCursor: true });
+
+        const updateRD = (newRD: number) => {
+            currentRD = Phaser.Math.Clamp(Math.round(newRD / 8) * 8, 8, 256); // snap to multiples of 8
+            this.registry.set('renderDistance', currentRD);
+            rdText.setText(`${currentRD}`);
+            rdHandle.x = getRDHandleX(currentRD);
+        };
+
+        rdHandle.on('drag', (pointer: any, dragX: number) => {
+            const cx = Phaser.Math.Clamp(dragX, -trackWidth / 2, trackWidth / 2);
+            rdHandle.x = cx;
+            const percentage = (cx + (trackWidth / 2)) / trackWidth;
+            updateRD(8 + (percentage * 248));
+        });
+
+        rdText.on('pointerdown', () => {
+            const val = prompt("Enter render distance (8 - 256, multiples of 8):", currentRD.toString());
+            if (val) {
+                const parsed = parseInt(val);
+                if (!isNaN(parsed)) updateRD(parsed);
+            }
+        });
+
+        const closeBtn = this.add.text(0, 220, '[ Back ]', {
+            fontSize: '20px', fontFamily: 'monospace', color: '#ff4444', backgroundColor: '#333333', padding: { x: 20, y: 10 }
+        }).setOrigin(0.5).setInteractive({ useHandCursor: true });
+
+        closeBtn.on('pointerdown', () => {
+            overlay.destroy();
+            this.isSubMenuOpen = false;
+        });
+
+        // Expand the background to fit the new setting
+        bg.setSize(400, 480);
+        title.setY(-160);
+        fsBtn.setY(-80);
+        zoomLabel.setY(-20);
+        zoomText.setY(10);
+        sliderTrack.setY(45);
+        sliderHandle.setY(45);
+
+        overlay.add([bg, title, fsBtn, zoomLabel, zoomText, sliderTrack, sliderHandle, rdLabel, rdText, rdTrack, rdHandle, closeBtn]);
     }
 
     private async quitGame() {

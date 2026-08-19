@@ -1,54 +1,126 @@
 import * as Phaser from 'phaser';
 
-// Tile type colors matching the Rust TileType enum
-const TILE_COLORS: Record<number, number> = {
-    0: 0x4a7c3f, // Grass - natural green
-    1: 0x3a8fbf, // Water - blue
-    2: 0xc2b280, // Sand - sandy beige
-    3: 0x6b6b6b, // Stone - grey
-    4: 0x8b6b4a, // Dirt - brown
-    5: 0x1a4f7f, // DeepWater - dark blue
-    6: 0x555555, // Road - dark grey asphalt/gravel
-    7: 0x805a3b, // Floor - wood floor brown
-    8: 0x333333, // Wall - dark building block
+// Tile type to Image Key mapping
+const TILE_MAP: Record<number, string> = {
+    0: 'terrain_grass',
+    1: 'terrain_water',
+    2: 'terrain_sand',
+    3: 'terrain_stone',
+    4: 'terrain_dirt',
+    5: 'terrain_water', // DeepWater fallback
+    6: 'terrain_road',
+    7: 'terrain_floor',
+    8: 'terrain_wall',
 };
 
 export class TileRenderer {
     private scene: Phaser.Scene;
     private tileSize: number;
-    private tileGraphics: Phaser.GameObjects.Graphics;
+
+    private globalGrid: number[] = [];
+    private globalWidth: number = 0;
+    private globalHeight: number = 0;
+
+    // Chunk size in tiles (8x8 as requested)
+    public readonly CHUNK_SIZE = 8;
+
+    // activeChunks stores the sprite images for each chunk key "cx,cy"
+    private activeChunks = new Map<string, Phaser.GameObjects.Image[]>();
 
     constructor(scene: Phaser.Scene, tileSize: number) {
         this.scene = scene;
         this.tileSize = tileSize;
-        this.tileGraphics = scene.add.graphics();
-        this.tileGraphics.setDepth(-1000);
     }
 
-    /**
-     * Renders the world grid from flat tile data.
-     * Each tile is drawn as a filled rectangle with a subtle
-     * grid line for visual clarity.
-     */
-    renderGrid(grid: number[], width: number, height: number) {
-        this.tileGraphics.clear();
+    setWorldData(grid: number[], width: number, height: number) {
+        this.globalGrid = grid;
+        this.globalWidth = width;
+        this.globalHeight = height;
+        
+        // Clear old chunks if world changes
+        for (const sprites of this.activeChunks.values()) {
+            sprites.forEach(s => s.destroy());
+        }
+        this.activeChunks.clear();
+    }
 
-        for (let y = 0; y < height; y++) {
-            for (let x = 0; x < width; x++) {
-                const tileType = grid[y * width + x];
-                const color = TILE_COLORS[tileType] ?? 0x333333;
+    updateChunks(cameraX: number, cameraY: number, renderDistanceChunks: number) {
+        if (this.globalWidth === 0) return;
 
-                const px = x * this.tileSize;
-                const py = y * this.tileSize;
+        // Determine center chunk based on camera position
+        const centerCX = Math.floor(cameraX / (this.CHUNK_SIZE * this.tileSize));
+        const centerCY = Math.floor(cameraY / (this.CHUNK_SIZE * this.tileSize));
 
-                // Fill tile
-                this.tileGraphics.fillStyle(color, 1);
-                this.tileGraphics.fillRect(px, py, this.tileSize, this.tileSize);
+        // renderDistanceChunks is total chunks across, so radius is half
+        const radius = Math.max(1, Math.floor(renderDistanceChunks / 2));
 
-                // Grid lines (subtle)
-                this.tileGraphics.lineStyle(1, 0x000000, 0.1);
-                this.tileGraphics.strokeRect(px, py, this.tileSize, this.tileSize);
+        const neededChunks = new Set<string>();
+
+        // Gather all chunk coordinates that should be visible
+        for (let dy = -radius; dy <= radius; dy++) {
+            for (let dx = -radius; dx <= radius; dx++) {
+                const cx = centerCX + dx;
+                const cy = centerCY + dy;
+
+                const maxCX = Math.ceil(this.globalWidth / this.CHUNK_SIZE);
+                const maxCY = Math.ceil(this.globalHeight / this.CHUNK_SIZE);
+
+                if (cx >= 0 && cx < maxCX && cy >= 0 && cy < maxCY) {
+                    neededChunks.add(`${cx},${cy}`);
+                }
             }
         }
+
+        // Unload chunks that are out of bounds
+        for (const [key, sprites] of this.activeChunks.entries()) {
+            if (!neededChunks.has(key)) {
+                sprites.forEach(s => s.destroy());
+                this.activeChunks.delete(key);
+            }
+        }
+
+        // Load new chunks
+        for (const key of neededChunks) {
+            if (!this.activeChunks.has(key)) {
+                const [cxStr, cyStr] = key.split(',');
+                this.activeChunks.set(key, this.createChunk(parseInt(cxStr), parseInt(cyStr)));
+            }
+        }
+    }
+
+    private createChunk(cx: number, cy: number): Phaser.GameObjects.Image[] {
+        const sprites: Phaser.GameObjects.Image[] = [];
+        const startX = cx * this.CHUNK_SIZE;
+        const startY = cy * this.CHUNK_SIZE;
+
+        for (let y = 0; y < this.CHUNK_SIZE; y++) {
+            for (let x = 0; x < this.CHUNK_SIZE; x++) {
+                const worldX = startX + x;
+                const worldY = startY + y;
+
+                if (worldX >= this.globalWidth || worldY >= this.globalHeight) continue;
+
+                const tileType = this.globalGrid[worldY * this.globalWidth + worldX];
+                const textureKey = TILE_MAP[tileType] ?? 'terrain_grass';
+
+                const px = worldX * this.tileSize;
+                const py = worldY * this.tileSize;
+
+                const tile = this.scene.add.image(px, py, textureKey).setOrigin(0, 0);
+                tile.setDepth(-1000); // Terrain is base layer
+                
+                // Smooth fade-in transition
+                tile.setAlpha(0);
+                this.scene.tweens.add({
+                    targets: tile,
+                    alpha: 1,
+                    duration: 300,
+                    ease: 'Sine.easeInOut'
+                });
+
+                sprites.push(tile);
+            }
+        }
+        return sprites;
     }
 }
