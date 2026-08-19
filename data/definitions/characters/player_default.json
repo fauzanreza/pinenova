@@ -1,0 +1,18 @@
+{
+  "id": "characters.player.default",
+  "category": "character",
+  "display_name": "Player",
+  "tags": ["player", "controllable"],
+  "visual_ref": "characters.player.default",
+  "collision": {
+    "enabled": true,
+    "shape": "cell",
+    "footprint": [[0, 0]]
+  },
+  "interaction": {
+    "capabilities": [],
+    "interaction_range": 0,
+    "interaction_points": []
+  },
+  "schema_version": 1
+}

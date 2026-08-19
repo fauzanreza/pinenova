@@ -1,0 +1,139 @@
+import * as Phaser from 'phaser';
+import { Player } from '../entities/Player';
+import { WorldObject } from '../entities/WorldObject';
+import { TileRenderer } from '../rendering/TileRenderer';
+import { HUD } from '../ui/HUD';
+import { TauriBridge, WorldData, EntityData, GameTickPayload } from '../utils/TauriBridge';
+
+/**
+ * WorldScene — Main gameplay scene.
+ *
+ * Architecture flow (from architecture.md):
+ *   Keyboard → Phaser Input → Tauri command →
+ *   Rust movement system → collision? → valid? →
+ *   Authoritative state → response/event → Phaser renderer
+ *
+ * This scene NEVER modifies game state directly.
+ * All mutations go through TauriBridge commands.
+ */
+export class WorldScene extends Phaser.Scene {
+    private player!: Player;
+    private worldObjects: WorldObject[] = [];
+    private tileRenderer!: TileRenderer;
+    private hud!: HUD;
+    private tileSize: number = 32;
+    private moveKeys!: Record<string, Phaser.Input.Keyboard.Key>;
+    private interactKey!: Phaser.Input.Keyboard.Key;
+    private moveCooldown: number = 0;
+    private readonly MOVE_DELAY = 150; // ms between moves
+
+    constructor() {
+        super({ key: 'WorldScene' });
+    }
+
+    create() {
+        // Get world data from registry (loaded in PreloadScene)
+        const worldData: WorldData | undefined = this.registry.get('worldData');
+        const entities: EntityData[] | undefined = this.registry.get('entities');
+
+        // Render terrain
+        this.tileRenderer = new TileRenderer(this, this.tileSize);
+        if (worldData && worldData.chunks.length > 0) {
+            const chunk = worldData.chunks[0];
+            this.tileRenderer.renderGrid(chunk.grid, chunk.width, chunk.height);
+            this.tileSize = worldData.tile_size;
+        }
+
+        // Render entities
+        if (entities) {
+            for (const e of entities) {
+                this.worldObjects.push(new WorldObject(this, e, this.tileSize));
+            }
+        }
+
+        // Create player at center
+        const startX = worldData ? Math.floor(worldData.width / 2) : 25;
+        const startY = worldData ? Math.floor(worldData.height / 2) : 25;
+        this.player = new Player(this, startX, startY, this.tileSize);
+
+        // Camera follows player
+        const worldWidth = (worldData?.width ?? 50) * this.tileSize;
+        const worldHeight = (worldData?.height ?? 50) * this.tileSize;
+        this.cameras.main.setBounds(0, 0, worldWidth, worldHeight);
+        this.cameras.main.startFollow(this.player.getSprite(), true, 0.1, 0.1);
+
+        // HUD
+        this.hud = new HUD(this);
+
+        // Input setup
+        if (this.input.keyboard) {
+            const kc = Phaser.Input.Keyboard.KeyCodes;
+            this.moveKeys = {
+                north_w: this.input.keyboard.addKey(kc.W),
+                south_s: this.input.keyboard.addKey(kc.S),
+                east_d: this.input.keyboard.addKey(kc.D),
+                west_a: this.input.keyboard.addKey(kc.A),
+                north_up: this.input.keyboard.addKey(kc.UP),
+                south_down: this.input.keyboard.addKey(kc.DOWN),
+                east_right: this.input.keyboard.addKey(kc.RIGHT),
+                west_left: this.input.keyboard.addKey(kc.LEFT),
+            };
+            this.interactKey = this.input.keyboard.addKey(kc.E);
+            
+            // ESC for pause menu
+            this.input.keyboard.on('keydown-ESC', () => {
+                this.scene.pause();
+                this.scene.launch('PauseMenuScene');
+            });
+        }
+
+        // Listen for authoritative state updates from Rust
+        TauriBridge.onGameTick((payload: GameTickPayload) => {
+            this.player.updateFromState(
+                payload.player.x,
+                payload.player.y,
+                payload.player.direction
+            );
+            this.hud.updateCoords(
+                payload.player.x,
+                payload.player.y,
+                payload.player.direction
+            );
+            this.hud.updateTime(payload.time, payload.day, payload.period);
+        });
+
+        console.log('WorldScene created. WASD to move, E to interact.');
+    }
+
+    update(_time: number, delta: number) {
+        if (!this.moveKeys) return;
+
+        this.hud.update(delta);
+
+        // Movement with cooldown (grid-based, one tile at a time)
+        this.moveCooldown -= delta;
+        if (this.moveCooldown <= 0) {
+            let direction: string | null = null;
+
+            if (this.moveKeys.north_w.isDown || this.moveKeys.north_up.isDown) direction = 'north';
+            else if (this.moveKeys.south_s.isDown || this.moveKeys.south_down.isDown) direction = 'south';
+            else if (this.moveKeys.east_d.isDown || this.moveKeys.east_right.isDown) direction = 'east';
+            else if (this.moveKeys.west_a.isDown || this.moveKeys.west_left.isDown) direction = 'west';
+
+            if (direction) {
+                this.moveCooldown = this.MOVE_DELAY;
+                TauriBridge.movePlayer(direction).catch((err) => {
+                    console.error(err);
+                    this.hud.showMessage(`Err: ${err}`, 5000);
+                });
+            }
+        }
+
+        // Interaction
+        if (Phaser.Input.Keyboard.JustDown(this.interactKey)) {
+            TauriBridge.interact().then((result) => {
+                this.hud.showMessage(result.message);
+            }).catch(console.error);
+        }
+    }
+}

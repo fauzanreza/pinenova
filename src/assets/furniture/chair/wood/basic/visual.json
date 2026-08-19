@@ -1,0 +1,11 @@
+{
+  "id": "furniture.chair.wood.basic",
+  "directions": [
+    "default"
+  ],
+  "anchor": "bottom",
+  "native_size": [
+    32,
+    32
+  ]
+}

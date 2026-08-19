@@ -1,0 +1,67 @@
+use serde::{Deserialize, Serialize};
+
+/// Canonical direction for entity facing.
+/// All gameplay and rendering code must use this enum,
+/// never raw strings for direction.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum Direction {
+    North,
+    South,
+    East,
+    West,
+}
+
+impl Default for Direction {
+    fn default() -> Self {
+        Direction::South
+    }
+}
+
+impl Direction {
+    /// Returns the (dx, dy) movement delta for this direction on a grid.
+    /// North = -Y, South = +Y (screen coordinates where Y grows downward).
+    pub fn to_delta(&self) -> (i32, i32) {
+        match self {
+            Direction::North => (0, -1),
+            Direction::South => (0, 1),
+            Direction::East => (1, 0),
+            Direction::West => (-1, 0),
+        }
+    }
+}
+
+/// Authoritative player state. This is the single source of truth
+/// for the player's position and visual state. Phaser must never
+/// modify these values directly — only through Tauri commands.
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct PlayerData {
+    /// Grid X coordinate (tile position, not pixel)
+    pub x: i32,
+    /// Grid Y coordinate (tile position, not pixel)
+    pub y: i32,
+    /// Current facing direction
+    pub direction: Direction,
+    /// Current animation state key (e.g. "idle", "walk")
+    pub animation_state: String,
+    /// Content definition ID for this player's visual
+    pub sprite_key: String,
+    /// Movement speed in tiles per second
+    pub speed: f32,
+    /// Whether the player is currently moving (for animation)
+    pub is_moving: bool,
+}
+
+impl Default for PlayerData {
+    fn default() -> Self {
+        Self {
+            x: 25,
+            y: 25,
+            direction: Direction::South,
+            animation_state: "idle".to_string(),
+            sprite_key: "characters.player.default".to_string(),
+            speed: 5.0,
+            is_moving: false,
+        }
+    }
+}

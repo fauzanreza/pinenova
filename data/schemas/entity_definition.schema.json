@@ -1,0 +1,51 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Pinenova Entity Definition",
+  "description": "Schema for content definitions in data/definitions/",
+  "type": "object",
+  "required": ["id", "category", "visual_ref", "collision"],
+  "properties": {
+    "id": {
+      "type": "string",
+      "description": "Dotted content ID (e.g. vegetation.tree.pine.large)",
+      "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)*$"
+    },
+    "category": {
+      "type": "string",
+      "enum": ["terrain", "vegetation", "rock", "structure", "building", "furniture", "vehicle", "character", "item", "decoration", "interactive_object"]
+    },
+    "display_name": { "type": "string" },
+    "tags": { "type": "array", "items": { "type": "string" } },
+    "visual_ref": { "type": "string" },
+    "collision": {
+      "type": "object",
+      "required": ["enabled"],
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "shape": { "type": "string", "enum": ["cell", "multi_cell", "none"] },
+        "footprint": {
+          "type": "array",
+          "items": { "type": "array", "items": { "type": "integer" }, "minItems": 2, "maxItems": 2 }
+        }
+      }
+    },
+    "interaction": {
+      "type": "object",
+      "properties": {
+        "capabilities": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["solid", "interactable", "sit", "sleep", "storage", "door", "harvestable", "mineable", "enterable", "drivable", "container", "workstation", "destructible", "inspectable"]
+          }
+        },
+        "interaction_range": { "type": "integer", "minimum": 1 },
+        "interaction_points": {
+          "type": "array",
+          "items": { "type": "array", "items": { "type": "integer" } }
+        }
+      }
+    },
+    "schema_version": { "type": "integer" }
+  }
+}

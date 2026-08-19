@@ -1,0 +1,17 @@
+[package]
+name = "pinenova"
+version = "0.1.0"
+description = "Pinenova - Life Simulation / Management RPG"
+authors = ["Pinenova Team"]
+edition = "2021"
+
+[build-dependencies]
+tauri-build = { version = "2.0.0-rc", features = [] }
+
+[dependencies]
+tauri = { version = "2.0.0-rc", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+noise = "0.9"
+rand = "0.8"
+chrono = { version = "0.4", features = ["serde"] }

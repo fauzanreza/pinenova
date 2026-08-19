@@ -1,0 +1,44 @@
+{
+  "version": 1,
+  "packages": [
+    {
+      "id": "vegetation.tree.pine.large",
+      "path": "vegetation/tree/pine/large",
+      "directions": [
+        "default"
+      ],
+      "animations": [],
+      "states": []
+    },
+    {
+      "id": "rock.boulder.granite_medium",
+      "path": "rock/boulder/granite_medium",
+      "directions": [
+        "default"
+      ],
+      "animations": [],
+      "states": []
+    },
+    {
+      "id": "characters.player.default",
+      "path": "characters/player/default",
+      "directions": [
+        "north",
+        "south",
+        "east",
+        "west"
+      ],
+      "animations": [],
+      "states": []
+    },
+    {
+      "id": "furniture.chair.wood.basic",
+      "path": "furniture/chair/wood/basic",
+      "directions": [
+        "default"
+      ],
+      "animations": [],
+      "states": []
+    }
+  ]
+}

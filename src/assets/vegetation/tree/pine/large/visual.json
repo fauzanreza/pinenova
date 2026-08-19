@@ -1,0 +1,11 @@
+{
+  "id": "vegetation.tree.pine.large",
+  "directions": [
+    "default"
+  ],
+  "anchor": "bottom",
+  "native_size": [
+    32,
+    64
+  ]
+}

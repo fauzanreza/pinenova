@@ -1,0 +1,14 @@
+{
+  "id": "characters.player.default",
+  "directions": [
+    "north",
+    "south",
+    "east",
+    "west"
+  ],
+  "anchor": "bottom",
+  "native_size": [
+    32,
+    32
+  ]
+}

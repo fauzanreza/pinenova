@@ -1,0 +1,18 @@
+{
+  "id": "furniture.chair.wood.basic",
+  "category": "furniture",
+  "display_name": "Wooden Chair",
+  "tags": ["furniture", "seating"],
+  "visual_ref": "furniture.chair.wood.basic",
+  "collision": {
+    "enabled": true,
+    "shape": "cell",
+    "footprint": [[0, 0]]
+  },
+  "interaction": {
+    "capabilities": ["solid", "interactable", "sit"],
+    "interaction_range": 1,
+    "interaction_points": [[0, 1], [0, -1]]
+  },
+  "schema_version": 1
+}

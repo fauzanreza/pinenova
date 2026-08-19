@@ -1,0 +1,18 @@
+{
+  "id": "vegetation.tree.pine.large",
+  "category": "vegetation",
+  "display_name": "Large Pine Tree",
+  "tags": ["nature", "tree", "harvestable"],
+  "visual_ref": "vegetation.tree.pine.large",
+  "collision": {
+    "enabled": true,
+    "shape": "cell",
+    "footprint": [[0, 0]]
+  },
+  "interaction": {
+    "capabilities": ["solid", "inspectable", "harvestable"],
+    "interaction_range": 1,
+    "interaction_points": [[0, 1]]
+  },
+  "schema_version": 1
+}
