@@ -1,51 +1,110 @@
-name: Release Pinenova
+name: Release Pinenova (Windows, macOS, Linux)
 
 on:
   push:
     tags:
       - 'v*'
-  # Memungkinkan Anda menjalankan ini secara manual melalui tombol di GitHub
   workflow_dispatch:
+    inputs:
+      tag_name:
+        description: 'Release tag name (e.g. v0.5.0)'
+        required: true
+        default: 'v0.5.0'
+
+permissions:
+  contents: write
 
 jobs:
-  release:
+  publish-tauri:
     strategy:
       fail-fast: false
       matrix:
-        # Mesin cloud yang akan disewa (gratis) oleh GitHub untuk merakit aplikasi Anda
-        platform: [macos-latest, ubuntu-22.04, windows-latest]
-    runs-on: ${{ matrix.platform }}
+        include:
+          - platform: 'macos-latest' # Apple Silicon (M1/M2/M3/M4)
+            args: '--target aarch64-apple-darwin'
+            os_label: 'macos-arm64'
+          - platform: 'macos-13' # Apple Intel
+            args: '--target x86_64-apple-darwin'
+            os_label: 'macos-x64'
+          - platform: 'ubuntu-22.04' # Linux (.deb, .rpm, .AppImage, .tar.gz)
+            args: '--bundles deb,rpm,appimage'
+            os_label: 'linux-x64'
+          - platform: 'windows-latest' # Windows (.exe NSIS & .msi)
+            args: ''
+            os_label: 'windows-x64'
 
+    runs-on: ${{ matrix.platform }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Install Linux system dependencies (GTK / WebKitGTK / RPM)
+        if: matrix.platform == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libappindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            libssl-dev \
+            rpm
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 20
+          cache: 'npm'
 
-      - name: Install Rust stable
+      - name: Install Rust stable toolchain
         uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin' || matrix.platform == 'macos-13' && 'x86_64-apple-darwin' || '' }}
 
-      # Linux butuh library ekstra untuk merakit antarmuka desktop (Tauri v2 dependencies)
-      - name: Install Ubuntu dependencies
-        if: matrix.platform == 'ubuntu-22.04'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libssl-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev patchelf
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
 
       - name: Install frontend dependencies
-        run: npm install
+        run: npm ci
 
-      # Skrip resmi Tauri untuk membangun installer dan menaruhnya di GitHub Releases
-      - name: Build Tauri App
+      - name: Run Rust unit tests (Linux CI gate)
+        if: matrix.platform == 'ubuntu-22.04'
+        run: cargo test --manifest-path src-tauri/Cargo.toml
+
+      - name: Build & Publish Tauri Installers
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          tagName: v__VERSION__
-          releaseName: 'Pinenova v__VERSION__'
-          releaseBody: 'Rilis terbaru Pinenova, game sandbox prosedural dengan multi-world support.'
+          tagName: ${{ github.event_name == 'workflow_dispatch' && inputs.tag_name || github.ref_name }}
+          releaseName: 'Pinenova ${{ github.event_name == 'workflow_dispatch' && inputs.tag_name || github.ref_name }}'
+          releaseBody: |
+            ## Pinenova Release
+
+            Unduh installer sesuai sistem operasimu di bawah ini:
+            - **Windows:** `.exe` (NSIS Setup) atau `.msi`
+            - **Apple macOS:** `.dmg` (`aarch64` untuk Apple Silicon M1–M4, `x64` untuk Intel)
+            - **Linux:** `.deb` (Ubuntu/Debian), `.rpm` (Fedora/RHEL/openSUSE), `.AppImage`, atau portable `.tar.gz`
           releaseDraft: false
           prerelease: false
+          args: ${{ matrix.args }}
+
+      - name: Package & Upload Portable Linux .tar.gz
+        if: matrix.platform == 'ubuntu-22.04'
+        run: |
+          TAG="${{ github.event_name == 'workflow_dispatch' && inputs.tag_name || github.ref_name }}"
+          mkdir -p dist-tar/pinenova
+          cp src-tauri/target/release/pinenova dist-tar/pinenova/
+          cp README.md dist-tar/pinenova/
+          tar -czf "Pinenova_${TAG}_linux_x86_64.tar.gz" -C dist-tar pinenova
+
+      - name: Attach Linux .tar.gz to GitHub Release
+        if: matrix.platform == 'ubuntu-22.04'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event_name == 'workflow_dispatch' && inputs.tag_name || github.ref_name }}
+          files: Pinenova_*_linux_x86_64.tar.gz
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

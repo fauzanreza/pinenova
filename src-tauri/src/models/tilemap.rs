@@ -14,6 +14,8 @@ pub enum TileType {
     Road = 6,
     Floor = 7,
     Wall = 8,
+    Asphalt = 9,
+    Sidewalk = 10,
 }
 
 impl TileType {
@@ -25,6 +27,8 @@ impl TileType {
             TileType::Dirt => true,
             TileType::Road => true,
             TileType::Floor => true,
+            TileType::Asphalt => true,
+            TileType::Sidewalk => true,
             TileType::Stone => false,
             TileType::Water => false,
             TileType::DeepWater => false,
@@ -43,6 +47,8 @@ impl TileType {
             6 => TileType::Road,
             7 => TileType::Floor,
             8 => TileType::Wall,
+            9 => TileType::Asphalt,
+            10 => TileType::Sidewalk,
             _ => TileType::Grass,
         }
     }
@@ -87,6 +93,10 @@ impl Chunk {
     }
 }
 
+fn default_structure_type() -> String {
+    "Village".to_string()
+}
+
 /// Complete world data sent to the frontend for rendering.
 /// Contains the terrain grid and metadata needed for the
 /// Phaser TileRenderer to draw the map.
@@ -98,5 +108,7 @@ pub struct WorldData {
     pub height: i32,
     pub tile_size: i32,
     pub terrain_type: String,
+    #[serde(default = "default_structure_type")]
+    pub structure_type: String,
     pub chunks: Vec<Chunk>,
 }

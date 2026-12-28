@@ -8,6 +8,7 @@ export interface RomanceSceneData {
     kind: RomanceSceneKind;
     partnerName: string;
     partnerSprite: string;
+    returnScene?: 'WorldScene' | 'InteriorScene';
 }
 
 /**
@@ -24,6 +25,7 @@ export class RomanceScene extends Phaser.Scene {
     private kind: RomanceSceneKind = 'hug';
     private partnerName = 'Pasangan';
     private partnerSprite = 'npc_maya';
+    private returnScene: 'WorldScene' | 'InteriorScene' = 'WorldScene';
     private exited = false;
 
     constructor() {
@@ -34,6 +36,7 @@ export class RomanceScene extends Phaser.Scene {
         this.kind = data?.kind || 'hug';
         this.partnerName = data?.partnerName || 'Pasangan';
         this.partnerSprite = data?.partnerSprite || 'npc_maya';
+        this.returnScene = data?.returnScene || 'WorldScene';
         this.exited = false;
     }
 
@@ -54,7 +57,7 @@ export class RomanceScene extends Phaser.Scene {
             this.cameras.main.fadeOut(260, 0, 0, 0);
             this.time.delayedCall(280, () => {
                 this.scene.stop();
-                this.scene.resume('WorldScene');
+                this.scene.resume(this.returnScene);
             });
         };
 

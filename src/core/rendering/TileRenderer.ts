@@ -22,10 +22,30 @@ export class TileRenderer {
     private chunkTiles = new Map<string, number[]>();
     // chunkKey "cx,cy" -> Map<"wx,wy", Phaser.GameObjects.Image>
     private activeSprites = new Map<string, Map<string, Phaser.GameObjects.Image>>();
+    // Object Pool to eliminate GC spikes when crossing chunk borders at 60 FPS!
+    private tilePool: Phaser.GameObjects.Image[] = [];
 
     constructor(scene: Phaser.Scene, tileSize: number) {
         this.scene = scene;
         this.tileSize = tileSize;
+    }
+
+    private acquireSprite(x: number, y: number, textureKey: string): Phaser.GameObjects.Image {
+        const pooled = this.tilePool.pop();
+        if (pooled && pooled.scene) {
+            pooled.setTexture(textureKey).setPosition(x, y).setActive(true).setVisible(true);
+            return pooled;
+        }
+        return this.scene.add.image(x, y, textureKey).setOrigin(0, 0).setDepth(-1000);
+    }
+
+    private releaseSprite(img: Phaser.GameObjects.Image) {
+        if (this.tilePool.length < 4096) {
+            img.setVisible(false).setActive(false);
+            this.tilePool.push(img);
+        } else {
+            img.destroy();
+        }
     }
 
     hasChunk(cx: number, cy: number): boolean {
@@ -57,10 +77,10 @@ export class TileRenderer {
         const key = `${chunk.cx},${chunk.cy}`;
         this.chunkTiles.set(key, chunk.tiles);
 
-        // Clean old sprites if reloading (e.g., after sleep)
+        // Recycle old sprites into pool if reloading
         const existing = this.activeSprites.get(key);
         if (existing) {
-            for (const s of existing.values()) s.destroy();
+            for (const s of existing.values()) this.releaseSprite(s);
         }
 
         const sprites = new Map<string, Phaser.GameObjects.Image>();
@@ -82,11 +102,7 @@ export class TileRenderer {
                 const tileType = chunk.tiles[ly * this.CHUNK_SIZE + lx] ?? 0;
                 const textureKey = this.pickTexture(tileType, wx, wy, isWinter, chunk.tiles, lx, ly);
 
-                const tile = this.scene.add
-                    .image(wx * this.tileSize, wy * this.tileSize, textureKey)
-                    .setOrigin(0, 0)
-                    .setDepth(-1000);
-
+                const tile = this.acquireSprite(wx * this.tileSize, wy * this.tileSize, textureKey);
                 sprites.set(`${wx},${wy}`, tile);
             }
         }
@@ -100,7 +116,7 @@ export class TileRenderer {
             const cx = parseInt(cxStr, 10);
             const cy = parseInt(cyStr, 10);
             if (Math.abs(cx - centerCX) > keepRadius || Math.abs(cy - centerCY) > keepRadius) {
-                for (const s of sprites.values()) s.destroy();
+                for (const s of sprites.values()) this.releaseSprite(s);
                 this.activeSprites.delete(key);
                 this.chunkTiles.delete(key);
             }
@@ -133,6 +149,8 @@ export class TileRenderer {
         for (const sprites of this.activeSprites.values()) {
             for (const s of sprites.values()) s.destroy();
         }
+        for (const s of this.tilePool) s.destroy();
+        this.tilePool = [];
         this.activeSprites.clear();
         this.chunkTiles.clear();
     }
@@ -189,6 +207,10 @@ export class TileRenderer {
                 return 'terrain_floor';
             case 8:
                 return 'terrain_wall';
+            case 9:
+                return 'terrain_asphalt';
+            case 10:
+                return 'terrain_sidewalk';
             default:
                 return 'terrain_grass_0';
         }

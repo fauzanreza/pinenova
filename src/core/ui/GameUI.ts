@@ -66,6 +66,22 @@ const ITEM_ICONS: Record<string, string> = {
     campfire: campfireIcon,
 };
 
+export const STORAGE_UI_SCALE = 'pinenova_ui_scale';
+
+export function getUiScale(): number {
+    const raw = parseFloat(localStorage.getItem(STORAGE_UI_SCALE) || '1.20');
+    return Number.isFinite(raw) ? Math.max(0.85, Math.min(1.6, raw)) : 1.2;
+}
+
+export function setUiScale(scale: number) {
+    const clamped = Math.max(0.85, Math.min(1.6, Math.round(scale * 20) / 20));
+    localStorage.setItem(STORAGE_UI_SCALE, String(clamped));
+    const hud = document.getElementById('pinenova-hud');
+    if (hud) {
+        (hud.style as any).zoom = String(clamped);
+    }
+}
+
 /**
  * GameUI — Minecraft + Stardew Valley style HUD overlay.
  * - Top-Left: Nyawa (HP), Lapar (Hunger), Day/Time/Coords
@@ -141,6 +157,8 @@ export class GameUI {
     private shopOffers: ShopOffer[] = [];
     private allItems: ItemDef[] = [];
     private gameMode: string = 'survival';
+    private currentHour: number = 7.0;
+    private currentDay: number = 1;
     private playerGold: number = 120;
     private selectedSlot: number = 0;
     private recipes: CraftRecipe[] = [];
@@ -153,15 +171,18 @@ export class GameUI {
     private onSelectSlotCb: (slot: number) => void;
     private onCraftSuccessCb: (msg: string) => void;
     private onCelebrationCb?: (res: SocialActionResult) => void;
+    private onOpenArchitectCb?: () => void;
 
     constructor(
         onSelectSlot: (slot: number) => void,
         onCraftSuccess: (msg: string) => void,
-        onCelebration?: (res: SocialActionResult) => void
+        onCelebration?: (res: SocialActionResult) => void,
+        onOpenArchitect?: () => void
     ) {
         this.onSelectSlotCb = onSelectSlot;
         this.onCraftSuccessCb = onCraftSuccess;
         this.onCelebrationCb = onCelebration;
+        this.onOpenArchitectCb = onOpenArchitect;
 
         this.styleEl = document.createElement('style');
         this.styleEl.textContent = this.buildStyles();
@@ -169,11 +190,20 @@ export class GameUI {
 
         this.root = document.createElement('div');
         this.root.id = 'pinenova-hud';
+        (this.root.style as any).zoom = String(getUiScale());
         this.root.innerHTML = this.buildMarkup();
         document.body.appendChild(this.root);
 
         this.bindElements();
         this.loadRecipes();
+
+        // Prevent HUD buttons from stealing keyboard focus (eliminates WebKitGTK WASD freeze!)
+        this.root.addEventListener('click', (e) => {
+            const target = e.target as HTMLElement | null;
+            if (target && target.tagName === 'BUTTON') {
+                target.blur();
+            }
+        });
     }
 
     private buildStyles(): string {
@@ -888,7 +918,15 @@ export class GameUI {
         <span id="pn-gold" class="pn-gold-val">🪙 120 G</span>
         <span id="pn-mode-badge" class="pn-mode-badge">✨ CREATIVE</span>
         <span id="pn-weather">☀️ Cerah</span>
-        <button id="pn-btn-sleep" class="pn-btn" style="padding:2px 7px;font-size:11px;" title="Tidur sampai pagi (+Nyawa, +Lapar, Tanaman Tumbuh)">🛏️ Tidur</button>
+        <button id="pn-btn-sleep" class="pn-btn" style="padding:2px 7px;font-size:11px;" title="Tidur sampai pagi">🛏️ Tidur</button>
+    </div>
+    <div id="pn-civic-row" style="margin-top:5px;padding-top:4px;border-top:1px solid #754a29;display:flex;align-items:center;justify-content:space-between;gap:5px;font-size:11px;color:#dbeafe;flex-wrap:wrap;">
+        <span id="pn-civic-rank" style="font-weight:700;color:#ffe39b;">🧭 Perantau / Pekerja</span>
+        <div style="display:flex;gap:4px;">
+            <button id="pn-btn-architect" class="pn-btn" style="padding:2px 6px;font-size:11px;background:#1d4ed8;border-color:#93c5fd;" title="Buka Meja Cetak Biru Arsitek [B]">📐 Arsitek [B]</button>
+            <button id="pn-btn-set-home" class="pn-btn" style="padding:2px 6px;font-size:11px;" title="Tetapkan lokasi ini sebagai Home Base">🏡</button>
+            <button id="pn-btn-go-home" class="pn-btn pn-btn-green" style="padding:2px 6px;font-size:11px;" title="Fast Travel pulang ke Home Base">🧭 Pulang</button>
+        </div>
     </div>
 </div>
 
@@ -1086,10 +1124,26 @@ export class GameUI {
                 const res = await TauriBridge.sleepUntilMorning();
                 SoundFX.playAction('eat');
                 this.showMessage(res.message, 5200);
+                this.refreshCivicBadge();
             } catch (err) {
                 console.error(err);
             }
         });
+        this.root.querySelector('#pn-btn-architect')!.addEventListener('click', () => {
+            this.onOpenArchitectCb?.();
+        });
+        this.root.querySelector('#pn-btn-set-home')!.addEventListener('click', async () => {
+            const msg = await TauriBridge.setHomeBase();
+            SoundFX.playAction('place');
+            this.showMessage(msg, 3400);
+            this.refreshCivicBadge();
+        });
+        this.root.querySelector('#pn-btn-go-home')!.addEventListener('click', async () => {
+            const msg = await TauriBridge.fastTravelHome();
+            SoundFX.playAction('complete');
+            this.showMessage(msg, 3000);
+        });
+        this.refreshCivicBadge();
         this.root.querySelector('#pn-modal-close')!.addEventListener('click', () => this.closeModal());
         this.modalEl.addEventListener('click', (e) => {
             if (e.target === this.modalEl) this.closeModal();
@@ -1111,6 +1165,32 @@ export class GameUI {
         } catch (err) {
             console.error('Failed to load crafting recipes / quests / shop / items:', err);
         }
+    }
+
+    /** Refreshes the Civic Progression Rank & Regional Culture label in Top-Left HUD. */
+    async refreshCivicBadge() {
+        try {
+            const c = await TauriBridge.getCivicStatus();
+            const el = this.root.querySelector('#pn-civic-rank');
+            if (el) {
+                el.textContent = `🏅 ${c.rank_title} • ${c.local_culture_name}`;
+                (el as HTMLElement).title = `${c.local_culture_desc} | ${c.next_rank_hint}`;
+            }
+        } catch {
+            // ignore in standalone mode
+        }
+    }
+
+    applyUiScale() {
+        (this.root.style as any).zoom = String(getUiScale());
+    }
+
+    setCurrentHour(hour: number) {
+        this.currentHour = hour;
+    }
+
+    isShopOpenNow(): boolean {
+        return this.currentHour >= 8.0 && this.currentHour < 18.0;
     }
 
     setGameMode(mode: string) {
@@ -1245,20 +1325,52 @@ export class GameUI {
             addBtn(`🎁 Beri ${equipped.name}`, 'pn-btn-green', handlers.onGift);
         }
 
-        // Merchant / Shopkeeper quick access!
+        // Medical Clinic services when talking to Dokter Sari!
+        if (jobLow.includes('dokter') || jobLow.includes('klinik')) {
+            addBtn('💊 Berobat di Klinik (35 G)', 'pn-btn-green', async () => {
+                const res = await TauriBridge.clinicService('treat_illness');
+                if (res.success) SoundFX.playAction('gift');
+                this.showMessage(res.message, 4200);
+            });
+            addBtn('🩺 Cek Kehamilan Pasangan', 'pn-btn-pink', async () => {
+                const res = await TauriBridge.clinicService('check_pregnancy');
+                if (res.success) SoundFX.playAction('gift');
+                this.showMessage(res.message, 5200);
+            });
+            addBtn('👶 Proses Persalinan (Melahirkan!)', 'pn-btn-pink', () => {
+                this.promptBabyDelivery();
+            });
+        }
+
+        // Dedicated Shopkeepers ("Penjaga Koperasi") & Builders ("Pandai Besi" / "Kontraktor") open Market & Building Store!
         const jobLow = (npc.job || '').toLowerCase();
-        if (jobLow.includes('kepala') || jobLow.includes('penjual') || jobLow.includes('pandai') || jobLow.includes('pedagang')) {
-            addBtn('🏪 Buka Toko Desa', 'pn-btn-green', handlers.onOpenShop);
+        if (jobLow.includes('koperasi') || jobLow.includes('pedagang') || jobLow.includes('pandai besi') || jobLow.includes('kontraktor')) {
+            const openNow = this.isShopOpenNow() || this.isFestivalDay();
+            const shopTitle = jobLow.includes('pandai besi') || jobLow.includes('kontraktor')
+                ? (openNow ? '🧱 Toko Bahan Bangunan & Pasar' : '🧱 Toko Bangunan (Tutup • 08:00-18:00)')
+                : (openNow ? '🏪 Buka Pasar, Koperasi & Bisnis' : '🏪 Koperasi Desa (Tutup • 08:00-18:00)');
+            addBtn(
+                shopTitle,
+                openNow ? 'pn-btn-green' : '',
+                () => {
+                    if (!openNow) {
+                        this.showMessage('🏪 Pasar / Koperasi sedang TUTUP! Jam buka: 08:00 - 18:00 (24 jam saat Hari Festival!).', 3200);
+                    } else {
+                        handlers.onOpenShop();
+                    }
+                }
+            );
         }
 
         // Hand-holding / Follow together!
+        const isFamily = npc.relationship_status === 'Keluarga' || npc.relationship_status === 'Anak';
         const canFollow =
             isCreative ||
             npc.following_player ||
             hearts >= 2 ||
             npc.relationship_status === 'Pacar' ||
             npc.relationship_status === 'Pasangan' ||
-            npc.relationship_status === 'Anak';
+            isFamily;
         if (canFollow) {
             addBtn(
                 npc.following_player ? '👋 Lepas Gandengan [G]' : '🤝 Gandeng Tangan [G]',
@@ -1273,29 +1385,29 @@ export class GameUI {
             hearts >= 5 ||
             npc.relationship_status === 'Pacar' ||
             npc.relationship_status === 'Pasangan' ||
-            npc.relationship_status === 'Anak';
+            isFamily;
         if (canHug) {
             addBtn('🤗 Peluk [H]', '', handlers.onHug);
         }
 
-        // Kiss
-        if (isCreative || npc.relationship_status === 'Pacar' || npc.relationship_status === 'Pasangan') {
+        // Kiss (never for Family or Children!)
+        if (!isFamily && npc.age_stage === 'adult' && (isCreative || npc.relationship_status === 'Pacar' || npc.relationship_status === 'Pasangan')) {
             addBtn('💋 Cium [K]', 'pn-btn-pink', handlers.onKiss);
         }
 
-        // Dating / Marriage quick triggers
-        if (npc.age_stage === 'adult' && !npc.spouse_id && npc.relationship_status !== 'Pacar' && (isCreative || hearts >= 5)) {
+        // Dating / Marriage quick triggers (never for Family or Children!)
+        if (!isFamily && npc.age_stage === 'adult' && !npc.spouse_id && npc.relationship_status !== 'Pacar' && (isCreative || hearts >= 5)) {
             addBtn(isCreative ? '💕 Pacaran Instan ✨' : '💕 Ajak Pacaran', 'pn-btn-pink', handlers.onDate);
         }
-        if (npc.age_stage === 'adult' && !npc.spouse_id && (isCreative || (npc.relationship_status === 'Pacar' && hearts >= 8))) {
+        if (!isFamily && npc.age_stage === 'adult' && !npc.spouse_id && (isCreative || (npc.relationship_status === 'Pacar' && hearts >= 8))) {
             addBtn(isCreative ? '💍 Nikah Instan ✨' : '💍 Lamar / Nikahi', 'pn-btn-pink', handlers.onMarry);
         }
 
-        // Married-only 18+ Intimate Interactions (with clear red 18+ badge!)
+        // Married-Only Intimate Interactions (with realistic random conception chance!)
         if (npc.spouse_id === 'player' && npc.age_stage === 'adult') {
-            addBtn('🔥 Bercinta <span class="pn-badge-18">18+</span>', 'pn-btn-18', () => handlers.onIntimate('woohoo'));
-            addBtn('💋 Ciuman Mesra <span class="pn-badge-18">18+</span>', 'pn-btn-18', () => handlers.onIntimate('deep_kiss'));
-            addBtn('🍷 Kencan Malam <span class="pn-badge-18">18+</span>', 'pn-btn-18', () => handlers.onIntimate('romantic_dinner'));
+            addBtn('🔥 Bercinta / Seks (18+)', 'pn-btn-18', () => handlers.onIntimate('woohoo'));
+            addBtn('💋 Ciuman Mesra 💕', 'pn-btn-pink', () => handlers.onIntimate('deep_kiss'));
+            addBtn('🕯️ Kencan Malam Lilin 🍷', 'pn-btn-pink', () => handlers.onIntimate('romantic_dinner'));
         }
 
         addBtn('✕ Tutup', '', () => {});
@@ -1308,6 +1420,102 @@ export class GameUI {
         this.miniMenuEl.style.left = `${left}px`;
         this.miniMenuEl.style.top = `${top}px`;
         this.miniMenuEl.classList.add('open');
+    }
+
+    /** Opens the Medical Clinic Service Menu directly when interacting with the Clinic door! */
+    openClinicMenu(clinicName: string, screenX: number, screenY: number) {
+        this.closeModal();
+        this.miniMenuOpen = true;
+        this.miniMenuEl.innerHTML = '';
+
+        const title = document.createElement('div');
+        title.className = 'pn-mini-title';
+        title.innerHTML = `<span>🏥 ${clinicName}</span><span style="font-size:11px;color:#86efac;">Dokter Sari</span>`;
+        this.miniMenuEl.appendChild(title);
+
+        const addBtn = (label: string, cls: string, onClick: () => void) => {
+            const b = document.createElement('button');
+            b.className = `pn-btn pn-mini-btn ${cls}`;
+            b.textContent = label;
+            b.addEventListener('click', () => {
+                this.closeMiniNpcMenu();
+                onClick();
+            });
+            this.miniMenuEl.appendChild(b);
+        };
+
+        addBtn('💊 Berobat / Beli Obat (35 G)', 'pn-btn-green', async () => {
+            const res = await TauriBridge.clinicService('treat_illness');
+            if (res.success) SoundFX.playAction('gift');
+            this.showMessage(res.message, 4200);
+        });
+        addBtn('🩺 Cek Kehamilan Pasangan', 'pn-btn-pink', async () => {
+            const res = await TauriBridge.clinicService('check_pregnancy');
+            if (res.success) SoundFX.playAction('gift');
+            this.showMessage(res.message, 5200);
+        });
+        addBtn('👶 Proses Persalinan (Melahirkan!)', 'pn-btn-pink', () => {
+            this.promptBabyDelivery();
+        });
+        addBtn('✕ Tutup', '', () => {});
+
+        const left = Math.max(14, Math.min(window.innerWidth - 260, screenX + 20));
+        const top = Math.max(14, Math.min(window.innerHeight - 280, screenY - 40));
+        this.miniMenuEl.style.left = `${left}px`;
+        this.miniMenuEl.style.top = `${top}px`;
+        this.miniMenuEl.classList.add('open');
+    }
+
+    /** Heartwarming Birth & Baby Naming Card when delivering a baby at the Clinic! */
+    private promptBabyDelivery() {
+        this.closeModal();
+        this.celebrationEl.innerHTML = `
+            <div class="pn-panel pn-celebration-card" style="background:linear-gradient(180deg,#4c1d45 0%,#2b1028 100%);border-color:#f9a8d4 !important;">
+                <div style="font-size:44px;margin-bottom:6px;">🏥👶✨💕</div>
+                <div style="font-size:21px;font-weight:700;color:#fde68a;margin-bottom:8px;">
+                    Persalinan di Klinik Dokter Sari
+                </div>
+                <div style="font-size:13px;color:#fce7f3;margin-bottom:12px;">
+                    Beri nama untuk buah hati kalian (kosongkan jika ingin nama acak):
+                </div>
+                <input id="pn-baby-name-input" type="text" maxlength="22" placeholder="Contoh: Kirana, Arya, Bintang..." style="width:100%;padding:8px 10px;border-radius:6px;border:2px solid #f472b6;background:#1c0c1a;color:#fff6e5;font-family:'Pixelify Sans',monospace;font-size:14px;margin-bottom:14px;" />
+                <div style="display:flex;gap:8px;justify-content:center;">
+                    <button id="pn-baby-cancel" class="pn-btn" style="padding:8px 16px;">Batal</button>
+                    <button id="pn-baby-go" class="pn-btn pn-btn-pink" style="padding:8px 20px;">👶 Sambut Kelahiran!</button>
+                </div>
+            </div>
+        `;
+        this.celebrationEl.classList.add('open');
+        const input = this.celebrationEl.querySelector('#pn-baby-name-input') as HTMLInputElement | null;
+        input?.focus();
+        this.celebrationEl.querySelector('#pn-baby-cancel')?.addEventListener('click', () => {
+            this.celebrationEl.classList.remove('open');
+        });
+        this.celebrationEl.querySelector('#pn-baby-go')?.addEventListener('click', async () => {
+            const chosen = input?.value?.trim() || undefined;
+            const res = await TauriBridge.clinicService('deliver_baby', chosen);
+            if (!res.success) {
+                this.celebrationEl.classList.remove('open');
+                this.showMessage(res.message, 4600);
+                return;
+            }
+            SoundFX.playAction('complete');
+            this.celebrationEl.innerHTML = `
+                <div class="pn-panel pn-celebration-card" style="background:linear-gradient(180deg,#5c3a21 0%,#3a2212 100%);border-color:#fde047 !important;">
+                    <div style="font-size:48px;margin-bottom:6px;">👨‍👩‍👶🎉✨</div>
+                    <div style="font-size:22px;font-weight:700;color:#fde047;margin-bottom:8px;">
+                        Selamat Datang, ${res.npc_name || 'Buah Hati'}!
+                    </div>
+                    <div style="font-size:14px;color:#fff6e5;line-height:1.45;margin-bottom:14px;">
+                        Bayi kalian lahir dengan sehat dan selamat! <b>Boks Bayi</b> sudah otomatis disiapkan di dalam rumahmu — pulanglah untuk menggendongnya! ♥
+                    </div>
+                    <button id="pn-baby-ok" class="pn-btn pn-btn-green" style="font-size:15px;padding:8px 22px;">♥ Bahagia Sekali!</button>
+                </div>
+            `;
+            this.celebrationEl.querySelector('#pn-baby-ok')?.addEventListener('click', () => {
+                this.celebrationEl.classList.remove('open');
+            });
+        });
     }
 
     closeMiniNpcMenu() {
@@ -1380,6 +1588,8 @@ export class GameUI {
         6: '#c4a272', // Road
         7: '#b6804e', // Floor
         8: '#a8483a', // Wall
+        9: '#3a3e46', // City Asphalt
+        10: '#cbd5e1', // City Sidewalk
     };
 
     /** Registers a streamed 16x16 chunk into the sparse infinite minimap cache! */
@@ -1623,6 +1833,15 @@ export class GameUI {
         return this.menuOpen || this.fullMapOpen || this.miniMenuOpen || this.celebrationEl.classList.contains('open');
     }
 
+    /** True only for full-screen modals (Bag/Map/Celebration), NOT the lightweight Mini Hover Menu. */
+    isBlockingModalOpen(): boolean {
+        return this.menuOpen || this.fullMapOpen || this.celebrationEl.classList.contains('open');
+    }
+
+    isMiniMenuOpen(): boolean {
+        return this.miniMenuOpen;
+    }
+
     closeModal() {
         this.menuOpen = false;
         this.fullMapOpen = false;
@@ -1744,35 +1963,94 @@ export class GameUI {
         this.modalCreativeBody.appendChild(grid);
     }
 
-    private renderShopBody() {
+    private async renderShopBody() {
         this.modalShopBody.innerHTML = '';
+
+        const portfolio = await TauriBridge.getBusinessPortfolio().catch(() => null);
+        const isFest = portfolio?.market.is_festival || this.isFestivalDay();
+        const openNow = this.isShopOpenNow() || isFest;
+        const statusBadge = isFest
+            ? `<span style="color:#fde047;font-weight:700;">🏮 PASAR MALAM FESTIVAL (24 JAM • DISKON 25%!)</span>`
+            : openNow
+                ? `<span style="color:#86efac;font-weight:700;">🟢 BUKA (08:00 – 18:00)</span>`
+                : `<span style="color:#fca5a5;font-weight:700;">🔴 TUTUP (Buka 08:00 – 18:00)</span>`;
 
         const header = document.createElement('div');
         header.className = 'pn-inv-section-title';
-        header.innerHTML = `🪙 Koin kamu: <b style="color:#ffd859;">${this.playerGold} G</b> — Beli benih & makanan, atau jual hasil panen, ikan, & tambangmu!`;
+        header.innerHTML = `🏪 <b>Pasar, Koperasi &amp; Bisnis</b> ${statusBadge} • 🪙 Koin: <b style="color:#ffd859;">${this.playerGold} G</b>`;
         this.modalShopBody.appendChild(header);
 
-        // Buy section
+        // Live Daily Market Trend Banner!
+        if (portfolio) {
+            const trendBox = document.createElement('div');
+            trendBox.style.cssText = isFest
+                ? 'background:rgba(146,64,14,0.65);border:2px solid #facc15;border-radius:6px;padding:8px 10px;margin-bottom:8px;font-size:12px;color:#fef08a;'
+                : 'background:rgba(20,83,45,0.55);border:1px solid #4ade80;border-radius:6px;padding:8px 10px;margin-bottom:8px;font-size:12px;color:#dcfce7;';
+            trendBox.innerHTML = `<b>${portfolio.market.title}</b><br/>${portfolio.market.description}`;
+            this.modalShopBody.appendChild(trendBox);
+
+            // Business & Rental Passive Income Section (Path to Tycoon!)
+            const bizTitle = document.createElement('div');
+            bizTitle.className = 'pn-col-title';
+            bizTitle.innerHTML = `💼 Bisnis &amp; Sewa Properti — <span style="color:#86efac;">Pendapatan Pasif: +${portfolio.total_daily_income} G / hari</span>`;
+            this.modalShopBody.appendChild(bizTitle);
+
+            const rentInfo = document.createElement('div');
+            rentInfo.className = 'pn-npc-sub';
+            rentInfo.style.marginBottom = '6px';
+            rentInfo.innerHTML = `🏠 <b>Kontrakan Rumah Cetak Biru [B]:</b> ${portfolio.rented_houses} rumah layak huni → <b style="color:#ffd859;">+${portfolio.daily_rental_income} G / hari</b> (+150 G/rumah)!`;
+            this.modalShopBody.appendChild(rentInfo);
+
+            for (const b of portfolio.businesses) {
+                const owned = portfolio.owned_ids.includes(b.business_id);
+                const row = document.createElement('div');
+                row.className = 'pn-recipe-row';
+                row.innerHTML = `
+                    <div class="pn-recipe-icon" style="font-size:20px;">${b.icon}</div>
+                    <div class="pn-recipe-info">
+                        <div class="pn-recipe-title">${b.name} — <span style="color:#86efac;">+${b.daily_income} G/hari</span></div>
+                        <div class="pn-recipe-desc">${b.description}</div>
+                    </div>
+                `;
+                const btn = document.createElement('button');
+                btn.className = owned ? 'pn-btn' : 'pn-btn pn-btn-green';
+                btn.textContent = owned ? '✅ Dimiliki' : `Buka (${b.cost} G)`;
+                btn.disabled = owned || (!this.isCreativeMode() && this.playerGold < b.cost);
+                btn.addEventListener('click', async () => {
+                    const res = await TauriBridge.investBusiness(b.business_id);
+                    if (res.success) SoundFX.playAction('complete');
+                    this.showMessage(res.message, 4200);
+                    this.renderShopBody();
+                });
+                row.appendChild(btn);
+                this.modalShopBody.appendChild(row);
+            }
+        }
+
+        // Buy section (Koperasi Benih + Toko Bahan Bangunan!)
         const buyTitle = document.createElement('div');
         buyTitle.className = 'pn-col-title';
-        buyTitle.textContent = '🛒 Beli Barang';
+        buyTitle.style.marginTop = '10px';
+        buyTitle.textContent = isFest ? '🛒 Koperasi Benih & Toko Bangunan (🏮 DISKON 25%!)' : '🛒 Koperasi Benih & Toko Bahan Bangunan';
         this.modalShopBody.appendChild(buyTitle);
 
+        const disc = portfolio?.market.buy_discount_pct || 0;
         for (const o of this.shopOffers) {
+            const effPrice = disc > 0 ? Math.max(1, Math.floor((o.buy_price * (100 - disc)) / 100)) : o.buy_price;
             const row = document.createElement('div');
             row.className = 'pn-recipe-row';
             const iconUrl = ITEM_ICONS[o.item_id];
             row.innerHTML = `
                 <div class="pn-recipe-icon">${iconUrl ? `<img src="${iconUrl}" />` : '📦'}</div>
                 <div class="pn-recipe-info">
-                    <div class="pn-recipe-title">${o.name} — <span style="color:#ffd859;">${o.buy_price} G</span></div>
+                    <div class="pn-recipe-title">${o.name} — <span style="color:#ffd859;">${effPrice} G</span>${disc > 0 ? ` <small style="color:#86efac;text-decoration:line-through;">${o.buy_price} G</small>` : ''}</div>
                     <div class="pn-recipe-desc">${o.description}</div>
                 </div>
             `;
             const btn = document.createElement('button');
             btn.className = 'pn-btn pn-btn-green';
             btn.textContent = 'Beli';
-            btn.disabled = this.playerGold < o.buy_price;
+            btn.disabled = this.playerGold < effPrice;
             btn.addEventListener('click', async () => {
                 const res = await TauriBridge.buyShopItem(o.item_id);
                 if (res.success) SoundFX.playAction('shop');
@@ -1983,7 +2261,12 @@ export class GameUI {
             const main = document.createElement('div');
             main.className = 'pn-npc-main';
 
-            const stageTag = n.age_stage === 'child' ? '👶 Anak' : '🧑 Dewasa';
+            const stageTag =
+                n.age_stage === 'baby'
+                    ? '👶 Bayi (Di Boks)'
+                    : n.age_stage === 'child'
+                        ? '👧 Anak'
+                        : '🧑 Dewasa';
             const gBadge = (n.gender || 'Perempuan') === 'Perempuan' ? '♀' : '♂';
             const ageTxt = `${n.age_years ?? (n.age_stage === 'child' ? 5 : 24)} thn`;
             let familyLine = '';
@@ -1991,11 +2274,12 @@ export class GameUI {
             if (n.parent_a && n.parent_b) familyLine += ` • 👨‍👩‍👧 Orang tua: ${n.parent_a} & ${n.parent_b}`;
             if (n.children_count > 0) familyLine += ` • 👶 Anak: ${n.children_count}`;
 
+            const homeInfo = n.home_name ? ` • 🏠 ${n.home_name}${n.is_indoors ? ' (Di dalam)' : ''}` : '';
             main.innerHTML = `
                 <div class="pn-npc-name">${n.name} <span class="pn-npc-badge">${gBadge} ${ageTxt}</span> <span class="pn-npc-badge">${n.relationship_status}</span> <span class="pn-npc-badge">${stageTag}</span></div>
                 <div class="pn-npc-hearts">${fullH}<span class="empty">${emptyH}</span> <span style="font-size:11px;color:#ffe8c2;">(${hearts}/10)</span></div>
                 <div class="pn-npc-sub">💼 ${n.job || 'Warga Desa'} • 🕒 ${n.current_activity || 'Jalan-jalan'} • Sifat: ${n.trait_name}</div>
-                <div class="pn-npc-sub">🎁 Favorit: <b>${n.favorite_gift_name}</b> • Lokasi: (${n.x}, ${n.y})${familyLine}</div>
+                <div class="pn-npc-sub">🎁 Favorit: <b>${n.favorite_gift_name}</b>${homeInfo} • Lokasi: (${n.x}, ${n.y})${familyLine}</div>
             `;
 
             // UNLOCKED EXCLUSIVELY WHEN DATING (Pacar) OR MARRIED (Pasangan):
@@ -2061,6 +2345,27 @@ export class GameUI {
                 tipDiv.innerHTML = `🧠 ${suggestion}`;
                 psychBox.appendChild(tipDiv);
 
+                if (n.pregnancy_stage) {
+                    const pBox = document.createElement('div');
+                    pBox.style.cssText = 'background:rgba(131,24,67,0.6);border:1px solid #f472b6;border-radius:6px;padding:7px 9px;font-size:11.5px;color:#fce7f3;line-height:1.4;';
+                    const month = Math.max(1, Math.min(9, n.pregnancy_days || 1));
+                    let pInfo = '';
+                    if (n.pregnancy_stage === 'early_signs') {
+                        pInfo = `🩺 <b>Tanda Awal (Mual Pagi):</b> ${n.name} merasa mual! Bawa & periksakan ke <b>Klinik (Dokter Sari)</b> untuk memastikan kehamilan.`;
+                    } else if (n.pregnancy_stage === 'labor') {
+                        pInfo = `🚨🏥 <b>SIAP MELAHIRKAN (Bulan 9/9)!</b> Segera bawa ke <b>Klinik</b> untuk proses persalinan buah hati kalian!`;
+                    } else {
+                        const tri = n.pregnancy_stage === 'trimester_1'
+                            ? 'Trimester 1 — Hormon sensitif & mual: dengarkan keluhan, beri buah segar, & peluk menenangkan.'
+                            : n.pregnancy_stage === 'trimester_2'
+                                ? 'Trimester 2 — Masa ngidam & butuh dukungan: penuhi ngidam hangat & ajak jalan santai bergandengan.'
+                                : 'Trimester 3 — Menjelang persalinan: sering lelah & cemas, temani istirahat & beri rasa aman.';
+                        pInfo = `🤰 <b>Hamil Bulan ke-${month}/9</b> • ${tri}`;
+                    }
+                    pBox.innerHTML = pInfo;
+                    psychBox.appendChild(pBox);
+                }
+
                 if ((n.crisis_days ?? 0) >= 1 || n.mood_state === 'Merajuk') {
                     const crisisDiv = document.createElement('div');
                     crisisDiv.style.cssText = 'background:rgba(153,27,27,0.75);border:1px solid #ef4444;border-radius:5px;padding:6px 8px;font-size:11px;color:#fecaca;font-weight:700;';
@@ -2111,13 +2416,14 @@ export class GameUI {
             }
 
             // Hand-holding / Follow together!
+            const isFamily = n.relationship_status === 'Keluarga' || n.relationship_status === 'Anak';
             const canFollow =
                 isCreative ||
                 n.following_player ||
                 hearts >= 2 ||
                 n.relationship_status === 'Pacar' ||
                 n.relationship_status === 'Pasangan' ||
-                n.relationship_status === 'Anak';
+                isFamily;
             if (canFollow) {
                 const btnFollow = document.createElement('button');
                 btnFollow.className = `pn-btn ${n.following_player ? '' : 'pn-btn-green'}`;
@@ -2134,7 +2440,7 @@ export class GameUI {
                 isCreative ||
                 n.relationship_status === 'Pasangan' ||
                 n.relationship_status === 'Pacar' ||
-                n.relationship_status === 'Anak' ||
+                isFamily ||
                 hearts >= 5;
             if (canHug) {
                 const btnHug = document.createElement('button');
@@ -2151,7 +2457,7 @@ export class GameUI {
                 actions.appendChild(btnHug);
             }
 
-            if (isCreative || n.relationship_status === 'Pacar' || n.relationship_status === 'Pasangan') {
+            if (!isFamily && n.age_stage === 'adult' && (isCreative || n.relationship_status === 'Pacar' || n.relationship_status === 'Pasangan')) {
                 const btnKiss = document.createElement('button');
                 btnKiss.className = 'pn-btn pn-btn-pink';
                 btnKiss.textContent = '💋 Cium [K]';
@@ -2166,7 +2472,7 @@ export class GameUI {
                 actions.appendChild(btnKiss);
             }
 
-            if (n.age_stage === 'adult' && !n.spouse_id && n.relationship_status !== 'Pacar') {
+            if (!isFamily && n.age_stage === 'adult' && !n.spouse_id && n.relationship_status !== 'Pacar') {
                 const btnDate = document.createElement('button');
                 btnDate.className = 'pn-btn pn-btn-pink';
                 btnDate.textContent = isCreative ? '💕 Pacaran ✨' : '💕 Ajak Pacaran';
@@ -2180,7 +2486,7 @@ export class GameUI {
                 });
                 actions.appendChild(btnDate);
             }
-            if (n.age_stage === 'adult' && !n.spouse_id && (isCreative || n.relationship_status === 'Pacar')) {
+            if (!isFamily && n.age_stage === 'adult' && !n.spouse_id && (isCreative || n.relationship_status === 'Pacar')) {
                 const btnMarry = document.createElement('button');
                 btnMarry.className = 'pn-btn pn-btn-pink';
                 btnMarry.textContent = isCreative ? '💍 Nikah ✨' : '💍 Lamar / Nikahi';
@@ -2197,7 +2503,7 @@ export class GameUI {
             if (n.spouse_id === 'player') {
                 const btnWoohoo = document.createElement('button');
                 btnWoohoo.className = 'pn-btn pn-btn-18';
-                btnWoohoo.innerHTML = '🔥 Bercinta <span class="pn-badge-18">18+</span>';
+                btnWoohoo.textContent = '🔥 Bercinta / Seks (18+)';
                 btnWoohoo.addEventListener('click', async () => {
                     const res = await TauriBridge.intimateWithSpouse(n.entity_id, 'woohoo');
                     this.showMessage(res.message, 4000);
@@ -2209,8 +2515,8 @@ export class GameUI {
                 actions.appendChild(btnWoohoo);
 
                 const btnDinner = document.createElement('button');
-                btnDinner.className = 'pn-btn pn-btn-18';
-                btnDinner.innerHTML = '🍷 Kencan Malam <span class="pn-badge-18">18+</span>';
+                btnDinner.className = 'pn-btn pn-btn-pink';
+                btnDinner.textContent = '🕯️ Kencan Lilin';
                 btnDinner.addEventListener('click', async () => {
                     const res = await TauriBridge.intimateWithSpouse(n.entity_id, 'romantic_dinner');
                     this.showMessage(res.message, 4000);
@@ -2220,17 +2526,6 @@ export class GameUI {
                     }
                 });
                 actions.appendChild(btnDinner);
-
-                const btnChild = document.createElement('button');
-                btnChild.className = 'pn-btn pn-btn-green';
-                btnChild.textContent = '👶 Punya Anak';
-                btnChild.disabled = n.children_count >= 3;
-                btnChild.addEventListener('click', async () => {
-                    const res = await TauriBridge.haveChildWithSpouse(n.entity_id);
-                    if (res.success) SoundFX.playAction('gift');
-                    this.showMessage(res.message, 4200);
-                });
-                actions.appendChild(btnChild);
             }
 
             card.appendChild(actions);
@@ -2247,8 +2542,18 @@ export class GameUI {
         this.hungerText.textContent = `${Math.ceil(hunger)}/${Math.ceil(maxHunger)}`;
     }
 
+    isFestivalDay(): boolean {
+        return this.currentDay >= 7 && this.currentDay % 7 === 0;
+    }
+
+    getCurrentHour(): number {
+        return this.currentHour;
+    }
+
     updateTimeAndCoords(timeStr: string, day: number, period: string, x: number, y: number) {
-        this.timeEl.textContent = `Hari ${day} • ${timeStr} [${period}]`;
+        this.currentDay = day;
+        const festTag = this.isFestivalDay() ? ' 🏮 FESTIVAL!' : '';
+        this.timeEl.textContent = `Hari ${day} • ${timeStr} [${period}]${festTag}`;
         this.coordsEl.textContent = `(${x}, ${y})`;
     }
 

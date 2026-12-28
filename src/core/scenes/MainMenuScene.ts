@@ -2,6 +2,7 @@ import * as Phaser from 'phaser';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { ModMenuUI } from '../ui/ModMenuUI';
 import { SkinMenuUI } from '../ui/SkinMenuUI';
+import { getUiScale, setUiScale } from '../ui/GameUI';
 import bgImg from '../../assets/backgrounds/background.jpeg';
 import tittleImg from '../../assets/decorations/tittle_main.png';
 import menuMusicFile from '../../assets/audio/music/Where_the_Wildflowers_Bend.mp3';
@@ -281,12 +282,28 @@ export class MainMenuScene extends Phaser.Scene {
             }
         });
 
-        const closeBtn = this.createButton(0, 215, '[ Back ]', 0x8f6f4a, '#fff5e6', 200, 50, '24px', () => {
+        // GUI Scale Controls (85% - 160%, default 120% for crisp readability!)
+        const guiLabel = this.add.text(0, 200, 'GUI / Ukuran UI:', {
+            fontSize: '20px', fontFamily: '"Pixelify Sans", monospace', color: '#cccccc'
+        }).setOrigin(0.5);
+        const guiValText = this.add.text(0, 232, `${Math.round(getUiScale() * 100)}%`, {
+            fontSize: '22px', fontFamily: '"Pixelify Sans", monospace', color: '#ffd35c', backgroundColor: '#222222', padding: { x: 12, y: 4 }
+        }).setOrigin(0.5);
+        const guiMinus = this.createButton(-95, 232, ' - ', 0x6b4c35, '#fff', 48, 36, '22px', () => {
+            setUiScale(getUiScale() - 0.1);
+            guiValText.setText(`${Math.round(getUiScale() * 100)}%`);
+        });
+        const guiPlus = this.createButton(95, 232, ' + ', 0x3d7a2b, '#fff', 48, 36, '22px', () => {
+            setUiScale(getUiScale() + 0.1);
+            guiValText.setText(`${Math.round(getUiScale() * 100)}%`);
+        });
+
+        const closeBtn = this.createButton(0, 285, '[ Back ]', 0x8f6f4a, '#fff5e6', 200, 46, '22px', () => {
             overlay.destroy();
             this.isOverlayActive = false;
         });
 
-        overlay.add([bgGraphics, bg, title, fsBtn, zoomLabel, zoomText, sliderTrack, sliderHandle, rdLabel, rdText, rdTrack, rdHandle, closeBtn]);
+        overlay.add([bgGraphics, bg, title, fsBtn, zoomLabel, zoomText, sliderTrack, sliderHandle, rdLabel, rdText, rdTrack, rdHandle, guiLabel, guiValText, guiMinus, guiPlus, closeBtn]);
     }
 
     private showHelpOverlay() {

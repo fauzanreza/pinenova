@@ -5,6 +5,7 @@ use crate::models::tilemap::{TileType, WorldData};
 use crate::models::entity::EntityInstance;
 use crate::game::inventory::{InventorySlot, create_starter_inventory};
 use crate::game::npc::{NpcData, spawn_default_npcs};
+use crate::game::building::PlacedBuilding;
 use crate::game::time::GameClock;
 use crate::game::world::infinite::{
     self, INF_CHUNK_SIZE, WORLD_BORDER, StreamedChunk,
@@ -28,6 +29,8 @@ pub struct GameState {
     /// Tracks which 32x32 village regions have already spawned their villagers & animals
     pub spawned_village_regions: Mutex<HashSet<(i32, i32)>>,
     pub npcs: Mutex<Vec<NpcData>>,
+    pub buildings: Mutex<Vec<PlacedBuilding>>,
+    pub home_base: Mutex<(i32, i32)>,
     pub clock: Mutex<GameClock>,
     pub inventory: Mutex<Vec<Option<InventorySlot>>>,
     pub selected_slot: Mutex<usize>,
@@ -45,11 +48,12 @@ impl GameState {
         let terrain_type = "Forest".to_string();
         let world_data = WorldData {
             seed,
-            generator_version: "0.3.0-infinite".to_string(),
+            generator_version: "0.4.0-infinite".to_string(),
             width: WORLD_BORDER,
             height: WORLD_BORDER,
             tile_size: 32,
             terrain_type: terrain_type.clone(),
+            structure_type: "Village".to_string(),
             chunks: vec![], // Infinite streaming: no monolithic tile array!
         };
         let mut player = PlayerData::default();
@@ -69,6 +73,8 @@ impl GameState {
             chunk_cache: Mutex::new(HashMap::new()),
             spawned_village_regions: Mutex::new(spawned_regions),
             npcs: Mutex::new(npcs),
+            buildings: Mutex::new(Vec::new()),
+            home_base: Mutex::new((0, 0)),
             clock: Mutex::new(GameClock::new()),
             inventory: Mutex::new(create_starter_inventory()),
             selected_slot: Mutex::new(0),
@@ -90,11 +96,11 @@ impl GameState {
                 return TileType::from_i32(tid);
             }
         }
-        let (seed, terrain) = {
+        let (seed, terrain, structure) = {
             let w = self.world.lock().unwrap();
-            (w.seed, w.terrain_type.clone())
+            (w.seed, w.terrain_type.clone(), w.structure_type.clone())
         };
-        infinite::sample_base_tile(seed, &terrain, wx, wy)
+        infinite::sample_base_tile_for_mode(seed, &terrain, &structure, wx, wy)
     }
 
     /// Returns a cached 16x16 chunk or generates it on-the-fly in <0.5ms.
@@ -106,17 +112,18 @@ impl GameState {
             }
         }
 
-        let (seed, terrain) = {
+        let (seed, terrain, structure) = {
             let w = self.world.lock().unwrap();
-            (w.seed, w.terrain_type.clone())
+            (w.seed, w.terrain_type.clone(), w.structure_type.clone())
         };
         let overrides = self.tile_overrides.lock().unwrap().clone();
         let removed = self.removed_entity_ids.lock().unwrap().clone();
         let extra = self.entities.lock().unwrap().clone();
 
-        let chunk = infinite::generate_infinite_chunk(
+        let chunk = infinite::generate_infinite_chunk_for_mode(
             seed,
             &terrain,
+            &structure,
             cx,
             cy,
             &overrides,

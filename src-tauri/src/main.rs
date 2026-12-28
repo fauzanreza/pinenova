@@ -64,11 +64,12 @@ fn main() {
                                 p.health = p.max_health;
                                 p.hunger = p.max_hunger;
                             } else {
-                                // Gradual hunger drain (~0.25/sec)
-                                p.hunger = (p.hunger - 0.25 * 0.033).max(0.0);
+                                // Gradual hunger drain (~0.25/sec, faster if player is ill!)
+                                let sick = p.illness.is_some();
+                                p.hunger = (p.hunger - (if sick { 0.38 } else { 0.25 }) * 0.033).max(0.0);
                                 if p.hunger <= 0.0 {
                                     p.health = (p.health - 1.5 * 0.033).max(0.0);
-                                } else if p.hunger >= 75.0 && p.health < p.max_health {
+                                } else if !sick && p.hunger >= 75.0 && p.health < p.max_health {
                                     p.health = (p.health + 1.0 * 0.033).min(p.max_health);
                                 }
                                 if p.health <= 0.0 {
@@ -83,9 +84,9 @@ fn main() {
 
                         // Tick AI NPCs + lightweight daily village family simulation
                         let (npcs_snapshot, village_news) = {
-                            let (seed, terrain) = {
+                            let (seed, terrain, structure, world_w, world_h) = {
                                 let world = state.world.lock().unwrap();
-                                (world.seed, world.terrain_type.clone())
+                                (world.seed, world.terrain_type.clone(), world.structure_type.clone(), world.width, world.height)
                             };
                             let mut npcs = state.npcs.lock().unwrap();
 
@@ -102,6 +103,55 @@ fn main() {
                                 }
                                 state.chunk_cache.lock().unwrap().clear();
                                 news = game::npc::simulate_village_day(&mut npcs, seed, &terrain);
+                                // Small realistic daily chance (~7% in Survival) of catching a mild illness!
+                                if game_mode_now != "creative" {
+                                    let mut p = state.player.lock().unwrap();
+                                    if p.illness.is_none() {
+                                        use rand::Rng;
+                                        let mut rng = rand::thread_rng();
+                                        let chance = if p.hunger < 35.0 || wet { 0.11 } else { 0.06 };
+                                        if rng.gen_bool(chance) {
+                                            let kind = if rng.gen_bool(0.5) { "Demam Ringan" } else { "Flu Hutan" };
+                                            p.illness = Some(kind.to_string());
+                                            p.health = (p.health - 15.0).max(35.0);
+                                            news.push(format!(
+                                                "🤒 Kamu terkena {}! Pergilah ke Klinik (Dokter Sari) untuk berobat (35 G).",
+                                                kind
+                                            ));
+                                        }
+                                    }
+                                }
+                                {
+                                    let mut buildings = state.buildings.lock().unwrap();
+                                    let b_news = game::building::advance_contractor_sites(&mut buildings);
+                                    news.extend(b_news);
+
+                                    // Daily Business & Rental House Passive Income Payout!
+                                    let habitable_houses = buildings.iter().filter(|b| b.is_habitable && b.phase >= 2).count();
+                                    let mut p = state.player.lock().unwrap();
+                                    let (biz_inc, rent_inc) = game::economy::compute_daily_passive_income(&p.owned_businesses, habitable_houses);
+                                    let total_inc = biz_inc + rent_inc;
+                                    if total_inc > 0 {
+                                        p.gold += total_inc;
+                                        news.push(format!(
+                                            "💰 Laporan Bisnis Pagi: +{} G cair! (Bisnis: +{} G • Sewa {} Rumah: +{} G)",
+                                            total_inc, biz_inc, habitable_houses, rent_inc
+                                        ));
+                                    }
+                                }
+                                // Announce Daily Market Trend or Weekly Festival Lampion!
+                                let market = game::economy::get_daily_market(current_day);
+                                news.push(format!("{} — {}", market.title, market.description));
+
+                                // Cute Child Milestone: player's child occasionally brings a small gift in the morning!
+                                if let Some(kid) = npcs.iter().find(|n| n.age_stage == "child" && n.relationship_status == "Anak") {
+                                    use rand::Rng;
+                                    if rand::thread_rng().gen_bool(0.35) {
+                                        let mut inv = state.inventory.lock().unwrap();
+                                        game::inventory::add_item(&mut inv, "apple", 1);
+                                        news.push(format!("🍎 {} berlari memelukmu & memberi 1x Apel Hutan! (\"Buat Ayah/Ibu biar semangat!\")", kid.name));
+                                    }
+                                }
                             } else if current_day < last_simulated_day {
                                 last_simulated_day = current_day;
                             }
@@ -124,6 +174,9 @@ fn main() {
                                     current_hour,
                                     seed,
                                     &terrain,
+                                    &structure,
+                                    world_w,
+                                    world_h,
                                     (player.x, player.y),
                                     held_item_id.as_deref(),
                                     &others,
@@ -189,6 +242,8 @@ fn main() {
             commands::inventory::get_shop_offers,
             commands::inventory::buy_shop_item,
             commands::inventory::sell_inventory_item,
+            commands::inventory::get_business_portfolio,
+            commands::inventory::invest_business,
             commands::inventory::sleep_until_morning,
             commands::social::propose_dating,
             commands::social::propose_marriage,
@@ -199,6 +254,10 @@ fn main() {
             commands::social::creative_set_affinity,
             commands::social::intimate_with_spouse,
             commands::social::fulfill_partner_desire,
+            commands::social::clinic_service,
+            commands::social::toggle_baby_crib,
+            commands::social::spouse_care_at_home,
+            commands::social::set_player_gender,
             commands::mods::list_mods,
             commands::mods::reload_mods,
             commands::mods::toggle_mod,
@@ -207,6 +266,16 @@ fn main() {
             commands::mods::open_folder_path,
             commands::mods::get_quests,
             commands::mods::claim_quest,
+            commands::building::list_blueprints,
+            commands::building::save_blueprint,
+            commands::building::calculate_blueprint_rab,
+            commands::building::get_placed_buildings,
+            commands::building::start_building_diy,
+            commands::building::hire_contractor_building,
+            commands::building::place_interior_furniture,
+            commands::building::get_civic_status,
+            commands::building::set_home_base,
+            commands::building::fast_travel_home,
         ])
         .run(tauri::generate_context!())
         .expect("error while running pinenova");

@@ -67,6 +67,20 @@ import propCampfire from '../../assets/stardew/prop_campfire.png';
 import houseRed from '../../assets/stardew/house_cottage_red.png';
 import houseBlue from '../../assets/stardew/house_cottage_blue.png';
 import houseGreen from '../../assets/stardew/house_cottage_green.png';
+import houseCabinStraw from '../../assets/stardew/house_cabin_straw.png';
+import shopKoperasi from '../../assets/stardew/shop_koperasi.png';
+import cityAsphalt from '../../assets/stardew/city_asphalt.png';
+import citySidewalk from '../../assets/stardew/city_sidewalk.png';
+import cityTownhouse from '../../assets/stardew/city_townhouse.png';
+import cityCafe from '../../assets/stardew/city_cafe.png';
+import cityMart from '../../assets/stardew/city_mart.png';
+import cityTowerBlue from '../../assets/stardew/city_tower_blue.png';
+import cityHall from '../../assets/stardew/city_hall.png';
+import cityFountain from '../../assets/stardew/city_fountain.png';
+import cityLamp from '../../assets/stardew/city_lamp.png';
+import clinicBuilding from '../../assets/stardew/clinic_building.png';
+import interiorCrib from '../../assets/stardew/interior_crib.png';
+import babySprite from '../../assets/stardew/baby_sprite.png';
 import interiorBed from '../../assets/stardew/interior_bed.png';
 import interiorTable from '../../assets/stardew/interior_table.png';
 import interiorBookshelf from '../../assets/stardew/interior_bookshelf.png';
@@ -94,12 +108,19 @@ import playerSheet from '../../assets/stardew/player_sheet.png';
 import npcMayaSheet from '../../assets/stardew/npc_maya.png';
 import npcBramSheet from '../../assets/stardew/npc_bram.png';
 import npcOrenSheet from '../../assets/stardew/npc_oren.png';
+import npcRatnaSheet from '../../assets/stardew/npc_ratna.png';
+import npcDokterSheet from '../../assets/stardew/npc_dokter.png';
+import npcSintaSheet from '../../assets/stardew/npc_sinta.png';
+import npcNalaSheet from '../../assets/stardew/npc_nala.png';
+import npcDarmaSheet from '../../assets/stardew/npc_darma.png';
+import npcBimaSheet from '../../assets/stardew/npc_bima.png';
 
 // Farm & Meadow Animals Spritesheets (128x32 -> 4 frames of 32x32)
 import animalChicken from '../../assets/stardew/animal_chicken.png';
 import animalCow from '../../assets/stardew/animal_cow.png';
 import animalSheep from '../../assets/stardew/animal_sheep.png';
 import animalRabbit from '../../assets/stardew/animal_rabbit.png';
+import animalHorse from '../../assets/stardew/animal_horse.png';
 
 export class PreloadScene extends Phaser.Scene {
     constructor() {
@@ -172,6 +193,20 @@ export class PreloadScene extends Phaser.Scene {
         this.load.image('house_red', houseRed);
         this.load.image('house_blue', houseBlue);
         this.load.image('house_green', houseGreen);
+        this.load.image('house_cabin_straw', houseCabinStraw);
+        this.load.image('shop_koperasi', shopKoperasi);
+        this.load.image('terrain_asphalt', cityAsphalt);
+        this.load.image('terrain_sidewalk', citySidewalk);
+        this.load.image('city_townhouse', cityTownhouse);
+        this.load.image('city_cafe', cityCafe);
+        this.load.image('city_mart', cityMart);
+        this.load.image('city_tower_blue', cityTowerBlue);
+        this.load.image('city_hall', cityHall);
+        this.load.image('city_fountain', cityFountain);
+        this.load.image('city_lamp', cityLamp);
+        this.load.image('clinic_building', clinicBuilding);
+        this.load.image('interior_crib', interiorCrib);
+        this.load.image('baby_sprite', babySprite);
         this.load.image('interior_bed', interiorBed);
         this.load.image('interior_table', interiorTable);
         this.load.image('interior_bookshelf', interiorBookshelf);
@@ -205,12 +240,19 @@ export class PreloadScene extends Phaser.Scene {
         this.load.spritesheet('npc_maya', npcMayaSheet, { frameWidth: 32, frameHeight: 48 });
         this.load.spritesheet('npc_bram', npcBramSheet, { frameWidth: 32, frameHeight: 48 });
         this.load.spritesheet('npc_oren', npcOrenSheet, { frameWidth: 32, frameHeight: 48 });
+        this.load.spritesheet('npc_ratna', npcRatnaSheet, { frameWidth: 32, frameHeight: 48 });
+        this.load.spritesheet('npc_dokter', npcDokterSheet, { frameWidth: 32, frameHeight: 48 });
+        this.load.spritesheet('npc_sinta', npcSintaSheet, { frameWidth: 32, frameHeight: 48 });
+        this.load.spritesheet('npc_nala', npcNalaSheet, { frameWidth: 32, frameHeight: 48 });
+        this.load.spritesheet('npc_darma', npcDarmaSheet, { frameWidth: 32, frameHeight: 48 });
+        this.load.spritesheet('npc_bima', npcBimaSheet, { frameWidth: 32, frameHeight: 48 });
 
         // Farm & meadow animals (32x32 per frame, 4 frames)
         this.load.spritesheet('animal_chicken', animalChicken, { frameWidth: 32, frameHeight: 32 });
         this.load.spritesheet('animal_cow', animalCow, { frameWidth: 32, frameHeight: 32 });
         this.load.spritesheet('animal_sheep', animalSheep, { frameWidth: 32, frameHeight: 32 });
         this.load.spritesheet('animal_rabbit', animalRabbit, { frameWidth: 32, frameHeight: 32 });
+        this.load.spritesheet('animal_horse', animalHorse, { frameWidth: 32, frameHeight: 32 });
         this.load.spritesheet('mob_slime', mobSlime, { frameWidth: 32, frameHeight: 32 });
     }
 
@@ -247,7 +289,12 @@ export class PreloadScene extends Phaser.Scene {
             loadingText.setText('Infinite World ready!');
 
             this.time.delayedCall(120, () => {
-                this.scene.start('WorldScene');
+                if (this.registry.get('playIntro')) {
+                    this.registry.set('playIntro', false);
+                    this.scene.start('IntroScene');
+                } else {
+                    this.scene.start('WorldScene');
+                }
             });
         } catch (err) {
             loadingText.setText('Failed to load world data.\nRunning in standalone mode...');

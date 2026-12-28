@@ -28,7 +28,10 @@ pub fn is_entity_blocking(entities: &[EntityInstance], x: i32, y: i32) -> bool {
         if is_entity_walkthrough(&entity.definition_id) {
             continue;
         }
-        if entity.definition_id.contains("structure.house.") {
+        if entity.definition_id.contains("structure.house.")
+            || entity.definition_id.contains("structure.shop.")
+            || entity.definition_id.contains("structure.clinic.")
+        {
             if x >= entity.x - 2 && x <= entity.x + 1 && y >= entity.y - 2 && y <= entity.y {
                 return true;
             }

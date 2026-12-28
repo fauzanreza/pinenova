@@ -190,19 +190,29 @@ pub fn get_shop_offers() -> Vec<ShopOffer> {
     inventory::get_shop_offers()
 }
 
-/// Village Shop: buy 1 item with Gold.
+/// Village Shop (Koperasi Desa / Pasar): buy 1 item with Gold — applies Festival 25% discount!
+/// Open 08:00 - 18:00 (or 24 hours on Festival Day every 7th day!).
 #[tauri::command]
 pub fn buy_shop_item(item_id: String, state: State<'_, GameState>) -> ActionResult {
+    let (hour, day) = {
+        let c = state.clock.lock().unwrap();
+        (c.hour, c.day)
+    };
+    let is_fest = crate::game::economy::get_daily_market(day).is_festival;
+    if !is_fest && !(8.0..18.0).contains(&hour) {
+        return make_result(false, "🏪 Koperasi Desa sedang TUTUP! Jam buka: 08:00 - 18:00.", false, "none", 0, 0, "", "");
+    }
     let offers = inventory::get_shop_offers();
     let Some(offer) = offers.into_iter().find(|o| o.item_id == item_id) else {
         return make_result(false, "Barang tidak tersedia di toko.", false, "none", 0, 0, "", "");
     };
 
+    let price = crate::game::economy::effective_buy_price(offer.buy_price, day);
     let mut player = state.player.lock().unwrap();
-    if player.gold < offer.buy_price {
+    if player.gold < price {
         return make_result(
             false,
-            format!("Koin tidak cukup! Butuh {} G (kamu punya {} G).", offer.buy_price, player.gold),
+            format!("Koin tidak cukup! Butuh {} G (kamu punya {} G).", price, player.gold),
             false,
             "none",
             0,
@@ -216,27 +226,37 @@ pub fn buy_shop_item(item_id: String, state: State<'_, GameState>) -> ActionResu
     if !inventory::add_item(&mut inv, &offer.item_id, 1) {
         return make_result(false, "Tas penuh!", false, "none", 0, 0, "", "");
     }
-    player.gold -= offer.buy_price;
+    player.gold -= price;
 
+    let fest_note = if is_fest { " (🏮 Diskon Festival 25%!)" } else { "" };
     make_result(
         true,
-        format!("🪙 Membeli 1x {} seharga {} G!", offer.name, offer.buy_price),
+        format!("🪙 Membeli 1x {} seharga {} G!{}", offer.name, price, fest_note),
         false,
         "shop",
         player.x,
         player.y,
         &offer.item_id,
-        format!("-{} G", offer.buy_price),
+        format!("-{} G", price),
     )
 }
 
-/// Village Shop: sell `qty` of an item from inventory for Gold.
+/// Village Market (Pasar): sell `qty` of an item for Gold with live Daily Market Trend multipliers!
 #[tauri::command]
 pub fn sell_inventory_item(item_id: String, qty: i32, state: State<'_, GameState>) -> ActionResult {
-    let sell_price = inventory::get_sell_price(&item_id);
-    if sell_price <= 0 || qty <= 0 {
+    let (hour, day) = {
+        let c = state.clock.lock().unwrap();
+        (c.hour, c.day)
+    };
+    let market = crate::game::economy::get_daily_market(day);
+    if !market.is_festival && !(8.0..18.0).contains(&hour) {
+        return make_result(false, "🏪 Pasar / Koperasi sedang TUTUP! Jam buka: 08:00 - 18:00.", false, "none", 0, 0, "", "");
+    }
+    let base_price = inventory::get_sell_price(&item_id);
+    if base_price <= 0 || qty <= 0 {
         return make_result(false, "Item ini tidak bisa dijual.", false, "none", 0, 0, "", "");
     }
+    let unit_price = crate::game::economy::effective_sell_price(&item_id, base_price, day);
 
     let mut inv = state.inventory.lock().unwrap();
     let have = inventory::count_item(&inv, &item_id);
@@ -246,19 +266,88 @@ pub fn sell_inventory_item(item_id: String, qty: i32, state: State<'_, GameState
     }
 
     inventory::consume_item(&mut inv, &item_id, actual_qty);
-    let earned = sell_price * actual_qty;
+    let earned = unit_price * actual_qty;
     let mut player = state.player.lock().unwrap();
     player.gold += earned;
 
+    let bonus_tag = if unit_price > base_price {
+        format!(" (📈 Bonus Tren Pasar +{}%!)", market.sell_bonus_pct)
+    } else {
+        String::new()
+    };
     make_result(
         true,
-        format!("🪙 Terjual {}x item seharga +{} G!", actual_qty, earned),
+        format!("🪙 Terjual {}x item seharga +{} G!{}", actual_qty, earned, bonus_tag),
         false,
         "shop",
         player.x,
         player.y,
         &item_id,
         format!("+{} G", earned),
+    )
+}
+
+/// Returns live Market Trend, Festival status, investable Businesses, & rental house passive income!
+#[tauri::command]
+pub fn get_business_portfolio(state: State<'_, GameState>) -> crate::game::economy::BusinessPortfolio {
+    let day = state.clock.lock().unwrap().day;
+    let market = crate::game::economy::get_daily_market(day);
+    let player = state.player.lock().unwrap();
+    let habitable_houses = state
+        .buildings
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|b| b.is_habitable && b.phase >= 2)
+        .count();
+    let (biz_inc, rent_inc) = crate::game::economy::compute_daily_passive_income(&player.owned_businesses, habitable_houses);
+    crate::game::economy::BusinessPortfolio {
+        market,
+        businesses: crate::game::economy::get_all_businesses(),
+        owned_ids: player.owned_businesses.clone(),
+        rented_houses: habitable_houses,
+        daily_rental_income: rent_inc,
+        total_daily_income: biz_inc + rent_inc,
+        player_gold: player.gold,
+    }
+}
+
+/// Invests in a business/rental stall for permanent daily passive income!
+#[tauri::command]
+pub fn invest_business(business_id: String, state: State<'_, GameState>) -> ActionResult {
+    let defs = crate::game::economy::get_all_businesses();
+    let Some(def) = defs.into_iter().find(|b| b.business_id == business_id) else {
+        return make_result(false, "Bisnis tidak ditemukan.", false, "none", 0, 0, "", "");
+    };
+    let is_creative = *state.game_mode.lock().unwrap() == "creative";
+    let mut player = state.player.lock().unwrap();
+    if player.owned_businesses.contains(&business_id) {
+        return make_result(false, format!("Kamu sudah memiliki {}!", def.name), false, "none", 0, 0, "", "");
+    }
+    let cost = if is_creative { 0 } else { def.cost };
+    if player.gold < cost {
+        return make_result(
+            false,
+            format!("Koin belum cukup! Butuh {} G untuk membuka {} (Koinmu: {} G).", cost, def.name, player.gold),
+            false,
+            "none",
+            0,
+            0,
+            "",
+            "",
+        );
+    }
+    player.gold -= cost;
+    player.owned_businesses.push(business_id);
+    make_result(
+        true,
+        format!("🎉 {} resmi dibuka! Mulai besok pagi kamu mendapat pendapatan pasif +{} G / hari!", def.name, def.daily_income),
+        false,
+        "shop",
+        player.x,
+        player.y,
+        "",
+        format!("+{} G/hari!", def.daily_income),
     )
 }
 
@@ -290,8 +379,8 @@ pub fn sleep_until_morning(state: State<'_, GameState>) -> ActionResult {
     }
     state.chunk_cache.lock().unwrap().clear();
 
-    // Run daily village family & growth simulation
-    let news = {
+    // Run daily village family & contractor building construction simulation
+    let mut news = {
         let (seed, terrain) = {
             let world = state.world.lock().unwrap();
             (world.seed, world.terrain_type.clone())
@@ -299,6 +388,11 @@ pub fn sleep_until_morning(state: State<'_, GameState>) -> ActionResult {
         let mut npcs = state.npcs.lock().unwrap();
         crate::game::npc::simulate_village_day(&mut npcs, seed, &terrain)
     };
+    {
+        let mut buildings = state.buildings.lock().unwrap();
+        let b_news = crate::game::building::advance_contractor_sites(&mut buildings);
+        news.extend(b_news);
+    }
 
     let weather_label = match new_weather.as_str() {
         "rain" => "🌧️ Hujan (tanaman otomatis tersiram!)",
@@ -313,9 +407,15 @@ pub fn sleep_until_morning(state: State<'_, GameState>) -> ActionResult {
         format!(" | {}", news.join(" "))
     };
 
+    // Auto-save to SQLite when sleeping in bed (Stardew Valley style!)
+    let saved_note = match crate::commands::save::save_game(state) {
+        Ok(_) => " 💾 Progress tersimpan!",
+        Err(_) => "",
+    };
+
     make_result(
         true,
-        format!("🌅 Selamat Pagi Hari {}! Cuaca: {}. Nyawa pulih penuh!{}", new_day, weather_label, extra),
+        format!("🌅 Selamat Pagi Hari {}! Cuaca: {}. Nyawa pulih penuh!{}{}", new_day, weather_label, saved_note, extra),
         true,
         "eat",
         px,
@@ -350,18 +450,24 @@ pub fn use_equipped_item(state: State<'_, GameState>) -> ActionResult {
                 if inventory::consume_from_slot(&mut inv, slot_idx) {
                     player.hunger = (player.hunger + def.hunger_restore).min(player.max_hunger);
                     player.health = (player.health + def.health_restore).min(player.max_health);
+                    let cured_msg = if item_id == "herbal_medicine" && player.illness.is_some() {
+                        player.illness = None;
+                        " • 💊 Sakit sembuh total!"
+                    } else {
+                        ""
+                    };
                     return make_result(
                         true,
                         format!(
-                            "Makan {}! (+{} Lapar, +{} Nyawa)",
-                            def.name, def.hunger_restore as i32, def.health_restore as i32
+                            "Mengonsumsi {}! (+{} Lapar, +{} Nyawa){}",
+                            def.name, def.hunger_restore as i32, def.health_restore as i32, cured_msg
                         ),
                         false,
                         "eat",
                         px,
                         py,
                         item_id,
-                        format!("+{} Lapar  +{} ♥", def.hunger_restore as i32, def.health_restore as i32),
+                        if !cured_msg.is_empty() { "💊 Sembuh!".into() } else { format!("+{} Lapar  +{} ♥", def.hunger_restore as i32, def.health_restore as i32) },
                     );
                 }
             }
@@ -662,13 +768,33 @@ pub fn use_equipped_item(state: State<'_, GameState>) -> ActionResult {
                 return res;
             }
 
-            // Harvest planted wheat or strawberry crop (O(1) delta!)
+            // Harvest planted wheat, strawberry, golden corn, or pine coffee crop (O(1) delta!)
             if def_id.contains("crop") {
                 let is_ripe = target_ent.state.contains("2");
                 let is_straw = def_id.contains("strawberry");
+                let is_corn = def_id.contains("corn");
+                let is_coffee = def_id.contains("coffee");
                 remove_ent(&ent_id, ex, ey);
                 let mut inv = state.inventory.lock().unwrap();
-                let mut res = if is_straw {
+                let mut res = if is_coffee {
+                    if is_ripe {
+                        inventory::add_item(&mut inv, "coffee_bean", 2);
+                        inventory::add_item(&mut inv, "coffee_seed", 1);
+                        make_result(true, "☕ Panen Kopi Pinus matang! +2 Biji Kopi Premium +1 Benih", true, "harvest", ex, ey, item_id, "+2 Kopi ☕")
+                    } else {
+                        inventory::add_item(&mut inv, "coffee_seed", 1);
+                        make_result(true, "Benih Kopi dicabut (+1 Benih).", true, "harvest", ex, ey, item_id, "+1 Benih")
+                    }
+                } else if is_corn {
+                    if is_ripe {
+                        inventory::add_item(&mut inv, "corn", 2);
+                        inventory::add_item(&mut inv, "corn_seed", 1);
+                        make_result(true, "🌽 Panen Jagung Emas matang! +2 Jagung Emas +1 Benih", true, "harvest", ex, ey, item_id, "+2 Jagung 🌽")
+                    } else {
+                        inventory::add_item(&mut inv, "corn_seed", 1);
+                        make_result(true, "Benih Jagung dicabut (+1 Benih).", true, "harvest", ex, ey, item_id, "+1 Benih")
+                    }
+                } else if is_straw {
                     if is_ripe {
                         inventory::add_item(&mut inv, "strawberry", 2);
                         inventory::add_item(&mut inv, "strawberry_seed", 1);
@@ -705,16 +831,21 @@ pub fn use_equipped_item(state: State<'_, GameState>) -> ActionResult {
         return make_result(false, "Arahkan Cangkul ke petak rumput.", false, "swing", target_x, target_y, item_id, "");
     }
 
-    // 3. Wheat or Strawberry Seed -> plant on Dirt tile (O(1) entity add delta!)
-    if item_id == "wheat_seed" || item_id == "strawberry_seed" {
+    // 3. Wheat, Strawberry, Corn, or Coffee Seed -> plant on Dirt tile (O(1) entity add delta!)
+    if item_id == "wheat_seed" || item_id == "strawberry_seed" || item_id == "corn_seed" || item_id == "coffee_seed" {
         if state.get_tile_at(target_x, target_y) == TileType::Dirt {
             let mut inv = state.inventory.lock().unwrap();
             if inventory::consume_from_slot(&mut inv, slot_idx) {
-                let is_straw = item_id == "strawberry_seed";
+                let (def_id, label) = match item_id {
+                    "strawberry_seed" => ("vegetation.crop.strawberry", "Benih Stroberi"),
+                    "corn_seed" => ("vegetation.crop.corn", "Benih Jagung Emas"),
+                    "coffee_seed" => ("vegetation.crop.coffee", "Benih Kopi Pinus"),
+                    _ => ("vegetation.crop.wheat", "Benih Gandum"),
+                };
                 let ent_id = format!("crop_{}_{}", target_x, target_y);
                 let new_ent = EntityInstance {
                     entity_id: ent_id.clone(),
-                    definition_id: if is_straw { "vegetation.crop.strawberry".into() } else { "vegetation.crop.wheat".into() },
+                    definition_id: def_id.into(),
                     x: target_x,
                     y: target_y,
                     state: "stage_0".into(),
@@ -729,7 +860,7 @@ pub fn use_equipped_item(state: State<'_, GameState>) -> ActionResult {
                 state.invalidate_chunk_at(target_x, target_y);
                 let mut res = make_result(
                     true,
-                    if is_straw { "Benih Stroberi ditanam! Siram dengan Penyiram (slot 6)." } else { "Benih Gandum ditanam! Siram dengan Penyiram (slot 6)." },
+                    format!("{} ditanam! Siram dengan Penyiram (slot 6).", label),
                     true,
                     "plant",
                     target_x,

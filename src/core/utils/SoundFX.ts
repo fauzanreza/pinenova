@@ -23,12 +23,14 @@ export class SoundFX {
     private static tone(freq: number, endFreq: number, dur: number, type: OscillatorType = 'triangle', gainVal = 0.08, delay = 0) {
         const ctx = this.getCtx();
         if (!ctx) return;
+        // Subtle organic pitch jitter (0.94..1.06x) for crisp, non-repetitive game feel!
+        const jitter = 0.94 + Math.random() * 0.12;
         const now = ctx.currentTime + delay;
         const osc = ctx.createOscillator();
         const gain = ctx.createGain();
         osc.type = type;
-        osc.frequency.setValueAtTime(freq, now);
-        osc.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), now + dur);
+        osc.frequency.setValueAtTime(freq * jitter, now);
+        osc.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq * jitter), now + dur);
         gain.gain.setValueAtTime(gainVal, now);
         gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
         osc.connect(gain);
@@ -101,6 +103,15 @@ export class SoundFX {
                 this.tone(1046, 1046, 0.35, 'sine', 0.10, 0.56);
                 this.tone(784, 784, 0.16, 'triangle', 0.08, 0.92);
                 this.tone(1046, 1318, 0.50, 'sine', 0.10, 1.08);
+                break;
+            case 'hammer':
+                this.tone(240, 95, 0.07, 'square', 0.07);
+                this.tone(180, 70, 0.06, 'triangle', 0.05, 0.06);
+                break;
+            case 'complete':
+                this.tone(523, 523, 0.10, 'triangle', 0.08, 0.0);
+                this.tone(659, 659, 0.10, 'triangle', 0.08, 0.09);
+                this.tone(784, 1046, 0.24, 'sine', 0.09, 0.18);
                 break;
             default:
                 this.tone(240, 160, 0.05, 'triangle', 0.04);

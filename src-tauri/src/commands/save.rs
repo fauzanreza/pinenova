@@ -49,27 +49,31 @@ pub fn create_world(
         clock.day = 1;
 
         let mut player = state.player.lock().unwrap();
+        let is_city = structure.eq_ignore_ascii_case("city");
         player.x = 0;
-        player.y = 0;
+        player.y = if is_city { 3 } else { 0 };
         player.health = player.max_health;
         player.hunger = player.max_hunger;
         player.gold = if mode == "creative" { 999_999 } else { 120 };
 
         let world_data = WorldData {
             seed,
-            generator_version: "0.3.0-infinite".to_string(),
+            generator_version: "0.4.0-infinite".to_string(),
             width: w,
             height: h,
             tile_size: 32,
             terrain_type: terrain.clone(),
+            structure_type: structure.clone(),
             chunks: vec![], // Zero upfront tile allocation — streamed on demand!
         };
-        let npcs = crate::game::npc::spawn_default_npcs(seed, &terrain);
+        let npcs = crate::game::npc::spawn_default_npcs_for_mode(seed, &terrain, &structure);
 
         state.entities.lock().unwrap().clear();
         state.tile_overrides.lock().unwrap().clear();
         state.removed_entity_ids.lock().unwrap().clear();
         state.chunk_cache.lock().unwrap().clear();
+        state.buildings.lock().unwrap().clear();
+        *state.home_base.lock().unwrap() = (0, 0);
 
         let mut spawned_regions = state.spawned_village_regions.lock().unwrap();
         spawned_regions.clear();
@@ -101,6 +105,8 @@ pub fn create_world(
         &inventory,
         selected_slot,
         &npcs,
+        &[],
+        (0, 0),
         vec![],
         vec![],
         &clock,
@@ -132,11 +138,12 @@ pub fn load_world(world_id: String, state: State<'_, GameState>) -> Result<Strin
     let h = if save.height <= 0 || save.height >= WORLD_BORDER { WORLD_BORDER } else { save.height.clamp(24, WORLD_BORDER) };
     let world_data = WorldData {
         seed: save.world_seed,
-        generator_version: "0.3.0-infinite".to_string(),
+        generator_version: "0.4.0-infinite".to_string(),
         width: w,
         height: h,
         tile_size: 32,
         terrain_type: save.terrain_type.clone(),
+        structure_type: save.structure_type.clone(),
         chunks: vec![],
     };
 
@@ -169,7 +176,7 @@ pub fn load_world(world_id: String, state: State<'_, GameState>) -> Result<Strin
 
     // Restore persistent NPCs/relationships/families (or respawn defaults on legacy upgrade)
     let npcs = if save.npcs.is_empty() || is_legacy {
-        crate::game::npc::spawn_default_npcs(save.world_seed, &save.terrain_type)
+        crate::game::npc::spawn_default_npcs_for_mode(save.world_seed, &save.terrain_type, &save.structure_type)
     } else {
         save.npcs
     };
@@ -196,6 +203,8 @@ pub fn load_world(world_id: String, state: State<'_, GameState>) -> Result<Strin
     state.chunk_cache.lock().unwrap().clear();
     *state.spawned_village_regions.lock().unwrap() = spawned_regions;
     *state.npcs.lock().unwrap() = npcs;
+    *state.buildings.lock().unwrap() = save.buildings;
+    *state.home_base.lock().unwrap() = save.home_base;
     *state.inventory.lock().unwrap() = inventory;
     *state.selected_slot.lock().unwrap() = save.selected_slot.min(8);
 
@@ -246,12 +255,12 @@ pub fn save_game(state: State<'_, GameState>) -> Result<String, String> {
             .cloned()
             .collect();
 
-        let (terrain_type, structure_type) = match save_system::read_save(&world_id) {
-            Ok(existing) => (existing.terrain_type, existing.structure_type),
-            Err(_) => (world.terrain_type.clone(), "Infinite".to_string()),
-        };
+        let terrain_type = world.terrain_type.clone();
+        let structure_type = world.structure_type.clone();
 
         let game_mode = state.game_mode.lock().unwrap().clone();
+        let buildings = state.buildings.lock().unwrap();
+        let home_base = *state.home_base.lock().unwrap();
         let save = save_system::create_save(
             &world_id,
             &world_name,
@@ -260,6 +269,8 @@ pub fn save_game(state: State<'_, GameState>) -> Result<String, String> {
             &inventory,
             selected_slot,
             &npcs,
+            &buildings,
+            home_base,
             mods,
             removed,
             &clock,

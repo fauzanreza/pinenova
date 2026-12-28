@@ -17,30 +17,33 @@ pub fn get_world_data(state: State<'_, GameState>) -> WorldData {
 #[tauri::command]
 pub fn get_chunks_batch(coords: Vec<(i32, i32)>, state: State<'_, GameState>) -> Vec<StreamedChunk> {
     let limited = if coords.len() > 64 { &coords[..64] } else { &coords[..] };
-    let (seed, terrain) = {
+    let (seed, terrain, structure) = {
         let w = state.world.lock().unwrap();
-        (w.seed, w.terrain_type.clone())
+        (w.seed, w.terrain_type.clone(), w.structure_type.clone())
     };
+    let is_wilderness = structure.eq_ignore_ascii_case("none");
 
     let mut chunks = Vec::with_capacity(limited.len());
     for &(cx, cy) in limited {
         chunks.push(state.get_or_generate_chunk(cx, cy));
 
-        // On-demand village NPC spawning for this chunk's 32x32 region
-        let rx = (cx * INF_CHUNK_SIZE).div_euclid(INF_REGION_SIZE);
-        let ry = (cy * INF_CHUNK_SIZE).div_euclid(INF_REGION_SIZE);
-        {
-            let mut spawned = state.spawned_village_regions.lock().unwrap();
-            if !spawned.contains(&(rx, ry)) {
-                let mut npcs = state.npcs.lock().unwrap();
-                crate::game::npc::ensure_village_npcs_for_region(
-                    seed,
-                    &terrain,
-                    rx,
-                    ry,
-                    &mut npcs,
-                    &mut spawned,
-                );
+        // On-demand village NPC spawning for this chunk's 32x32 region (disabled in Wilderness "None" mode!)
+        if !is_wilderness {
+            let rx = (cx * INF_CHUNK_SIZE).div_euclid(INF_REGION_SIZE);
+            let ry = (cy * INF_CHUNK_SIZE).div_euclid(INF_REGION_SIZE);
+            {
+                let mut spawned = state.spawned_village_regions.lock().unwrap();
+                if !spawned.contains(&(rx, ry)) {
+                    let mut npcs = state.npcs.lock().unwrap();
+                    crate::game::npc::ensure_village_npcs_for_region(
+                        seed,
+                        &terrain,
+                        rx,
+                        ry,
+                        &mut npcs,
+                        &mut spawned,
+                    );
+                }
             }
         }
     }

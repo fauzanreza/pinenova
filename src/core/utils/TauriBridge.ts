@@ -14,6 +14,7 @@ export interface PlayerState {
     hunger: number;
     max_hunger: number;
     gold?: number;
+    illness?: string | null;
 }
 
 export interface InventorySlot {
@@ -139,6 +140,11 @@ export interface NpcState {
     partner_desire_text?: string | null;
     days_since_talked?: number;
     crisis_days?: number;
+    is_indoors?: boolean;
+    home_name?: string;
+    pregnancy_stage?: string;
+    pregnancy_days?: number;
+    in_crib?: boolean;
 }
 
 export interface SocialActionResult {
@@ -195,6 +201,36 @@ export interface ShopOffer {
     buy_price: number;
 }
 
+export interface MarketSnapshot {
+    day: number;
+    is_festival: boolean;
+    trend_id: string;
+    title: string;
+    description: string;
+    buy_discount_pct: number;
+    boosted_category: string;
+    sell_bonus_pct: number;
+}
+
+export interface BusinessDef {
+    business_id: string;
+    name: string;
+    description: string;
+    cost: number;
+    daily_income: number;
+    icon: string;
+}
+
+export interface BusinessPortfolio {
+    market: MarketSnapshot;
+    businesses: BusinessDef[];
+    owned_ids: string[];
+    rented_houses: number;
+    daily_rental_income: number;
+    total_daily_income: number;
+    player_gold: number;
+}
+
 export interface GameTickPayload {
     player: PlayerState;
     npcs?: NpcState[];
@@ -224,6 +260,76 @@ export interface WorldMetadata {
     created_at: string;
     last_played_at: string;
     play_time_seconds: number;
+}
+
+export interface BlueprintDef {
+    blueprint_id: string;
+    name: string;
+    width: number;
+    height: number;
+    wall_material: string;
+    roof_style: string;
+    roof_color: string;
+    door_x: number;
+    windows: Array<[number, number]>;
+    ornaments: string[];
+}
+
+export interface BillOfQuantities {
+    wood: number;
+    stone: number;
+    iron_ore: number;
+    contractor_gold: number;
+    contractor_days: number;
+    diy_hunger_cost: number;
+}
+
+export interface FurnitureItem {
+    kind: string;
+    x: number;
+    y: number;
+}
+
+export interface PlacedBuilding {
+    building_id: string;
+    blueprint_id: string;
+    name: string;
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+    wall_material: string;
+    roof_style: string;
+    roof_color: string;
+    door_x: number;
+    windows: Array<[number, number]>;
+    ornaments: string[];
+    build_mode: string;
+    phase: number;
+    days_remaining: number;
+    interior_w: number;
+    interior_h: number;
+    interior_furniture: FurnitureItem[];
+    is_habitable: boolean;
+    resident_npc_id?: string | null;
+}
+
+export interface BuildActionResult {
+    success: boolean;
+    message: string;
+    building?: PlacedBuilding | null;
+}
+
+export interface CivicStatus {
+    rank_title: string;
+    next_rank_hint: string;
+    habitable_houses: number;
+    total_buildings: number;
+    population: number;
+    home_base_x: number;
+    home_base_y: number;
+    local_culture_name: string;
+    local_culture_desc: string;
 }
 
 export class TauriBridge {
@@ -285,6 +391,33 @@ export class TauriBridge {
 
     static async proposeMarriage(npcId: string): Promise<SocialActionResult> {
         return invoke('propose_marriage', { npcId });
+    }
+
+    static async clinicService(
+        action: 'treat_illness' | 'check_pregnancy' | 'deliver_baby',
+        babyName?: string
+    ): Promise<SocialActionResult> {
+        return invoke('clinic_service', { action, babyName: babyName ?? null });
+    }
+
+    static async toggleBabyCrib(babyId: string, inCrib: boolean): Promise<SocialActionResult> {
+        return invoke('toggle_baby_crib', { babyId, inCrib });
+    }
+
+    static async spouseCareAtHome(): Promise<SocialActionResult> {
+        return invoke('spouse_care_at_home');
+    }
+
+    static async setPlayerGender(gender: 'Laki-laki' | 'Perempuan'): Promise<void> {
+        return invoke('set_player_gender', { gender });
+    }
+
+    static async getBusinessPortfolio(): Promise<BusinessPortfolio> {
+        return invoke('get_business_portfolio');
+    }
+
+    static async investBusiness(businessId: string): Promise<ActionResult> {
+        return invoke('invest_business', { businessId });
     }
 
     static async haveChildWithSpouse(npcId: string): Promise<SocialActionResult> {
@@ -389,6 +522,46 @@ export class TauriBridge {
 
     static async sleepUntilMorning(): Promise<ActionResult> {
         return invoke('sleep_until_morning');
+    }
+
+    static async listBlueprints(): Promise<BlueprintDef[]> {
+        return invoke('list_blueprints');
+    }
+
+    static async saveBlueprint(bp: BlueprintDef): Promise<string> {
+        return invoke('save_blueprint', { bp });
+    }
+
+    static async calculateBlueprintRab(bp: BlueprintDef): Promise<BillOfQuantities> {
+        return invoke('calculate_blueprint_rab', { bp });
+    }
+
+    static async getPlacedBuildings(): Promise<PlacedBuilding[]> {
+        return invoke('get_placed_buildings');
+    }
+
+    static async startBuildingDiy(blueprintId: string, x: number, y: number): Promise<BuildActionResult> {
+        return invoke('start_building_diy', { blueprintId, x, y });
+    }
+
+    static async hireContractorBuilding(blueprintId: string, x: number, y: number): Promise<BuildActionResult> {
+        return invoke('hire_contractor_building', { blueprintId, x, y });
+    }
+
+    static async placeInteriorFurniture(buildingId: string, kind: string, x: number, y: number): Promise<BuildActionResult> {
+        return invoke('place_interior_furniture', { buildingId, kind, x, y });
+    }
+
+    static async getCivicStatus(): Promise<CivicStatus> {
+        return invoke('get_civic_status');
+    }
+
+    static async setHomeBase(): Promise<string> {
+        return invoke('set_home_base');
+    }
+
+    static async fastTravelHome(): Promise<string> {
+        return invoke('fast_travel_home');
     }
 
     static onGameTick(callback: (payload: GameTickPayload) => void): Promise<() => void> {

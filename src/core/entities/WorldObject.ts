@@ -19,6 +19,16 @@ function resolveEntityTexture(definitionId: string, state: string): string {
         const stage = state.includes('2') ? '2' : state.includes('1') ? '1' : '0';
         return definitionId.includes('strawberry') ? `crop_strawberry_${stage}` : `crop_wheat_${stage}`;
     }
+    if (definitionId.includes('city_townhouse')) return 'city_townhouse';
+    if (definitionId.includes('city_hall')) return 'city_hall';
+    if (definitionId.includes('city_tower')) return 'city_tower_blue';
+    if (definitionId.includes('city_cafe')) return 'city_cafe';
+    if (definitionId.includes('city_mart')) return 'city_mart';
+    if (definitionId.includes('city.fountain')) return 'city_fountain';
+    if (definitionId.includes('city.lamp')) return 'city_lamp';
+    if (definitionId.includes('structure.clinic.')) return 'clinic_building';
+    if (definitionId.includes('house.cabin')) return 'house_cabin_straw';
+    if (definitionId.includes('shop.koperasi')) return 'shop_koperasi';
     if (definitionId.includes('house.red')) return 'house_red';
     if (definitionId.includes('house.blue')) return 'house_blue';
     if (definitionId.includes('house.green')) return 'house_green';
@@ -44,6 +54,7 @@ function isWalkthroughTexture(key: string): boolean {
  */
 export class WorldObject {
     private sprite: Phaser.GameObjects.Image;
+    private nameplate?: Phaser.GameObjects.Text;
     private entityId: string;
     private gridX: number;
     private gridY: number;
@@ -55,6 +66,10 @@ export class WorldObject {
 
         const textureKey = resolveEntityTexture(data.definition_id, data.state || '');
         const isGiant = data.definition_id.includes('giant');
+        const isBuilding =
+            data.definition_id.includes('structure.house.') ||
+            data.definition_id.includes('structure.shop.') ||
+            data.definition_id.includes('structure.clinic.');
 
         const px = isGiant ? (data.x + 1) * tileSize : data.x * tileSize + tileSize / 2;
         const py = data.y * tileSize + tileSize;
@@ -66,6 +81,24 @@ export class WorldObject {
             this.sprite.setDepth(-500);
         } else {
             this.sprite.setDepth(DepthManager.getEntityDepth(data.y));
+        }
+
+        // Crisp high-DPI wooden nameplate above each house / Koperasi Desa / City building roof!
+        if (isBuilding && data.state && data.state !== 'normal') {
+            const isShop = data.definition_id.includes('structure.shop.');
+            const isTall = data.definition_id.includes('city_tower') || data.definition_id.includes('city_hall');
+            const label = isShop ? `🏪 ${data.state}` : data.state;
+            this.nameplate = scene.add.text(px, py - (isTall ? 156 : 122), label, {
+                fontSize: '12px',
+                fontFamily: '"Pixelify Sans", monospace',
+                color: isShop ? '#fde68a' : '#fff8e7',
+                backgroundColor: isShop ? '#6b2718dd' : '#3a2212cc',
+                padding: { x: 5, y: 2 },
+                resolution: 4,
+            });
+            this.nameplate.setOrigin(0.5, 1);
+            this.nameplate.setScale(0.52);
+            this.nameplate.setDepth(DepthManager.getEntityDepth(data.y) + 50);
         }
     }
 
@@ -85,5 +118,6 @@ export class WorldObject {
 
     destroy() {
         this.sprite.destroy();
+        this.nameplate?.destroy();
     }
 }

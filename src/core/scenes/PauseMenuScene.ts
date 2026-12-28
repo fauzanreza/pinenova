@@ -1,5 +1,6 @@
 import * as Phaser from 'phaser';
 import { TauriBridge } from '../utils/TauriBridge';
+import { getUiScale, setUiScale } from '../ui/GameUI';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 
 /**
@@ -225,7 +226,30 @@ export class PauseMenuScene extends Phaser.Scene {
             }
         });
 
-        const closeBtn = this.add.text(0, 220, '[ Back ]', {
+        // --- GUI / UI Scale Controls (85% - 160%) ---
+        const guiLabel = this.add.text(0, 205, 'GUI / Ukuran UI', {
+            fontSize: '18px', fontFamily: 'monospace', color: '#aaaaaa'
+        }).setOrigin(0.5);
+        const guiValText = this.add.text(0, 235, `${Math.round(getUiScale() * 100)}%`, {
+            fontSize: '20px', fontFamily: 'monospace', color: '#ffd35c', backgroundColor: '#222222', padding: { x: 10, y: 4 }
+        }).setOrigin(0.5);
+        const guiMinus = this.add.text(-80, 235, ' [ - ] ', {
+            fontSize: '20px', fontFamily: 'monospace', color: '#fff', backgroundColor: '#553322', padding: { x: 6, y: 4 }
+        }).setOrigin(0.5).setInteractive({ useHandCursor: true });
+        const guiPlus = this.add.text(80, 235, ' [ + ] ', {
+            fontSize: '20px', fontFamily: 'monospace', color: '#fff', backgroundColor: '#226633', padding: { x: 6, y: 4 }
+        }).setOrigin(0.5).setInteractive({ useHandCursor: true });
+
+        guiMinus.on('pointerdown', () => {
+            setUiScale(getUiScale() - 0.1);
+            guiValText.setText(`${Math.round(getUiScale() * 100)}%`);
+        });
+        guiPlus.on('pointerdown', () => {
+            setUiScale(getUiScale() + 0.1);
+            guiValText.setText(`${Math.round(getUiScale() * 100)}%`);
+        });
+
+        const closeBtn = this.add.text(0, 285, '[ Back ]', {
             fontSize: '20px', fontFamily: 'monospace', color: '#ff4444', backgroundColor: '#333333', padding: { x: 20, y: 10 }
         }).setOrigin(0.5).setInteractive({ useHandCursor: true });
 
@@ -235,15 +259,19 @@ export class PauseMenuScene extends Phaser.Scene {
         });
 
         // Expand the background to fit the new setting
-        bg.setSize(400, 480);
-        title.setY(-160);
-        fsBtn.setY(-80);
-        zoomLabel.setY(-20);
-        zoomText.setY(10);
-        sliderTrack.setY(45);
-        sliderHandle.setY(45);
+        bg.setSize(420, 560);
+        title.setY(-195);
+        fsBtn.setY(-115);
+        zoomLabel.setY(-55);
+        zoomText.setY(-25);
+        sliderTrack.setY(10);
+        sliderHandle.setY(10);
+        rdLabel.setY(75);
+        rdText.setY(105);
+        rdTrack.setY(140);
+        rdHandle.setY(140);
 
-        overlay.add([bg, title, fsBtn, zoomLabel, zoomText, sliderTrack, sliderHandle, rdLabel, rdText, rdTrack, rdHandle, closeBtn]);
+        overlay.add([bg, title, fsBtn, zoomLabel, zoomText, sliderTrack, sliderHandle, rdLabel, rdText, rdTrack, rdHandle, guiLabel, guiValText, guiMinus, guiPlus, closeBtn]);
     }
 
     private async quitGame() {

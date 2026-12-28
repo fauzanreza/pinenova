@@ -61,12 +61,13 @@ export class Npc {
         } else {
             const labelOffsetY = state.age_stage === 'child' ? 35 : 46;
             this.nameLabel = scene.add.text(px, py - labelOffsetY, this.formatLabel(state), {
-                fontSize: '8px',
+                fontSize: '14px',
                 fontFamily: '"Pixelify Sans", monospace',
                 color: '#fff5e6',
                 stroke: '#2a1c16',
-                strokeThickness: 2,
-            }).setOrigin(0.5, 1);
+                strokeThickness: 4,
+                resolution: 4,
+            }).setOrigin(0.5, 1).setScale(0.56);
             this.nameLabel.setDepth(DepthManager.getEntityDepth(state.y, 2));
         }
 
@@ -117,18 +118,20 @@ export class Npc {
         // Strip leading "Name: " prefix since the bubble is already above their head
         const cleanText = rawMessage.replace(/^[^:]+:\s*/, '').replace(/^"(.*)"$/, '$1');
 
-        const padX = 6;
-        const padY = 4;
+        const padX = 7;
+        const padY = 5;
+        // High-DPI resolution: 4 + 14px scaled 0.55 -> razor-sharp text even at 3x camera zoom!
         const textObj = this.scene.add.text(0, 0, cleanText, {
-            fontSize: '7px',
+            fontSize: '14px',
             fontFamily: '"Pixelify Sans", monospace',
             color: '#2b180c',
             align: 'center',
-            wordWrap: { width: 108, useAdvancedWrap: true },
-        }).setOrigin(0.5, 1);
+            wordWrap: { width: 210, useAdvancedWrap: true },
+            resolution: 4,
+        }).setOrigin(0.5, 1).setScale(0.55);
 
-        const bw = Math.max(36, textObj.width + padX * 2);
-        const bh = textObj.height + padY * 2;
+        const bw = Math.max(40, textObj.displayWidth + padX * 2);
+        const bh = textObj.displayHeight + padY * 2;
         const tailH = 5;
 
         const gfx = this.scene.add.graphics();

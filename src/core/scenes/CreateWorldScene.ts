@@ -19,7 +19,11 @@ export class CreateWorldScene extends Phaser.Scene {
         { label: "Custom (Click to set)", w: 500, h: 500, isCustom: true }
     ];
     private terrains = ["Forest", "Desert", "Winter"];
-    private structures = ["None", "Village", "City"];
+    private structures = [
+        { id: "None", label: "🌲 Kosong (Alam Liar Perintis)" },
+        { id: "Village", label: "🏡 Desa (Lembah Pinus & Kakek Darma)" },
+        { id: "City", label: "🏙️ Kota (Grand Boulevard Pinenova)" },
+    ];
 
     private nameText!: Phaser.GameObjects.Text;
     private modeText!: Phaser.GameObjects.Text;
@@ -203,19 +207,19 @@ export class CreateWorldScene extends Phaser.Scene {
         // 4. Structure Selection
         this.add.text(cx, 390, 'Structure Template:', { fontSize: '20px', fontFamily: 'monospace', color: '#aaaaaa' }).setOrigin(0.5);
         
-        const structLeft = this.add.text(cx - 150, 420, '<', { fontSize: '24px', fontFamily: 'monospace', color: '#ffaa00' }).setOrigin(0.5).setInteractive({useHandCursor: true});
-        this.structureText = this.add.text(cx, 420, this.structures[this.structureIndex], { fontSize: '24px', fontFamily: 'monospace', color: '#ffffff' }).setOrigin(0.5);
-        const structRight = this.add.text(cx + 150, 420, '>', { fontSize: '24px', fontFamily: 'monospace', color: '#ffaa00' }).setOrigin(0.5).setInteractive({useHandCursor: true});
+        const structLeft = this.add.text(cx - 240, 420, '<', { fontSize: '24px', fontFamily: 'monospace', color: '#ffaa00' }).setOrigin(0.5).setInteractive({useHandCursor: true});
+        this.structureText = this.add.text(cx, 420, this.structures[this.structureIndex].label, { fontSize: '19px', fontFamily: 'monospace', color: '#ffffff' }).setOrigin(0.5);
+        const structRight = this.add.text(cx + 240, 420, '>', { fontSize: '24px', fontFamily: 'monospace', color: '#ffaa00' }).setOrigin(0.5).setInteractive({useHandCursor: true});
 
         structLeft.on('pointerdown', () => {
             if (this.isCustomSizeOverlayActive) return;
             this.structureIndex = (this.structureIndex - 1 + this.structures.length) % this.structures.length;
-            this.structureText.setText(this.structures[this.structureIndex]);
+            this.structureText.setText(this.structures[this.structureIndex].label);
         });
         structRight.on('pointerdown', () => {
             if (this.isCustomSizeOverlayActive) return;
             this.structureIndex = (this.structureIndex + 1) % this.structures.length;
-            this.structureText.setText(this.structures[this.structureIndex]);
+            this.structureText.setText(this.structures[this.structureIndex].label);
         });
 
         // 5. Buttons
@@ -251,9 +255,11 @@ export class CreateWorldScene extends Phaser.Scene {
             try {
                 const s = this.sizes[this.sizeIndex];
                 const t = this.terrains[this.terrainIndex];
-                const st = this.structures[this.structureIndex];
+                const st = this.structures[this.structureIndex].id;
                 const gm = this.modes[this.modeIndex].id;
                 await TauriBridge.createWorld(this.worldName.trim(), s.w, s.h, t, st, gm);
+                this.registry.set('playIntro', true);
+                this.registry.set('introStructureType', st);
                 this.scene.start('PreloadScene');
             } catch (err) {
                 console.error("Failed to create world:", err);

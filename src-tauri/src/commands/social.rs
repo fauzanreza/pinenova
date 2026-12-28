@@ -41,6 +41,9 @@ pub fn propose_dating(npc_id: String, state: State<'_, GameState>) -> SocialActi
     if npc.is_animal || npc.age_stage != "adult" {
         return res_fail(npc_id, "Hanya warga dewasa yang bisa diajak pacaran.");
     }
+    if npc.relationship_status == "Keluarga" || npc.relationship_status == "Anak" {
+        return res_fail(npc_id, format!("{} adalah keluargamu sendiri! Ikatan kalian adalah kasih sayang keluarga ♥", npc.name));
+    }
     if npc.spouse_id.is_some() {
         return res_fail(npc_id, format!("{} sudah menikah!", npc.name));
     }
@@ -101,6 +104,9 @@ pub fn propose_marriage(npc_id: String, state: State<'_, GameState>) -> SocialAc
     if npc.is_animal || npc.age_stage != "adult" {
         return res_fail(npc_id, "Hanya warga dewasa yang bisa dinikahi.");
     }
+    if npc.relationship_status == "Keluarga" || npc.relationship_status == "Anak" {
+        return res_fail(npc_id, format!("{} adalah keluargamu sendiri! Ikatan kalian adalah kasih sayang keluarga ♥", npc.name));
+    }
 
     if !is_creative {
         if npc.relationship_status != "Pacar" {
@@ -124,10 +130,39 @@ pub fn propose_marriage(npc_id: String, state: State<'_, GameState>) -> SocialAc
         }
     }
 
+    let structure_type = state.world.lock().unwrap().structure_type.clone();
+    let custom_home = state
+        .buildings
+        .lock()
+        .unwrap()
+        .iter()
+        .find(|b| b.phase >= 2)
+        .map(|b| (b.x, b.y + 1, b.name.clone()));
+
+    let (home_x, home_y, home_name) = if structure_type.eq_ignore_ascii_case("city") {
+        (-8, -5, "Rumah Kota (Rumahmu)".to_string())
+    } else if structure_type.eq_ignore_ascii_case("none") {
+        custom_home.unwrap_or((0, 0, "Perkemahan Kita".to_string()))
+    } else {
+        (-4, 0, "Gubuk Perantau (Rumahmu)".to_string())
+    };
+
     npc.relationship_status = "Pasangan".to_string();
     npc.spouse_id = Some("player".to_string());
     npc.spouse_name = Some("Kamu".to_string());
     npc.relationship_points = 1000;
+    // Spouse moves into the player's home while KEEPING their realistic daytime career schedule!
+    // They stay home evenings & mornings (18:30 - 08:30) and work their job during the day!
+    npc.home_x = home_x;
+    npc.home_y = home_y;
+    npc.home_name = home_name.clone();
+    for entry in npc.schedule.iter_mut() {
+        if entry.hour < 1.0 || entry.hour >= 18.0 {
+            entry.target_x = home_x;
+            entry.target_y = home_y;
+            entry.action = format!("Pulang & istirahat di {}", home_name);
+        }
+    }
     npc.intimacy = 88.0;
     npc.passion = 86.0;
     npc.commitment = 95.0;
@@ -215,6 +250,7 @@ pub fn hug_npc(npc_id: String, state: State<'_, GameState>) -> SocialActionResul
         || npc.relationship_status == "Pasangan"
         || npc.relationship_status == "Pacar"
         || npc.relationship_status == "Anak"
+        || npc.relationship_status == "Keluarga"
         || npc.hearts() >= 5;
 
     if !allowed {
@@ -232,6 +268,7 @@ pub fn hug_npc(npc_id: String, state: State<'_, GameState>) -> SocialActionResul
         "Pasangan" => "Mmm~ pelukanmu selalu bikin hatiku hangat banget, sayang 🤗♥♥",
         "Pacar" => "Hehe, hangat banget pelukannya... jangan lepasin cepet-cepet ya 😳🤗💕",
         "Anak" => "Yeyy dipeluk! Aku sayang banget sama kamu! 🤗✨",
+        "Keluarga" => "Haha, terima kasih nak! Hangat sekali rasanya punya keluarga lagi di rumah ini 🤗♥",
         _ => "Makasih pelukannya sahabat! Aku jadi semangat lagi deh 🤗😊",
     };
     npc.trigger_reaction("hug", speech, 4.5);
@@ -351,7 +388,8 @@ pub fn toggle_follow_player(npc_id: String, state: State<'_, GameState>) -> Soci
         || npc.hearts() >= 2
         || npc.relationship_status == "Pacar"
         || npc.relationship_status == "Pasangan"
-        || npc.relationship_status == "Anak";
+        || npc.relationship_status == "Anak"
+        || npc.relationship_status == "Keluarga";
 
     if !allowed {
         return res_fail(
@@ -462,9 +500,24 @@ pub fn intimate_with_spouse(npc_id: String, kind: String, state: State<'_, GameS
             npc.add_affinity(100);
             let ll_hit = npc.apply_psychology(24.0, 35.0, 18.0, "touch");
             let desire_msg = npc.check_fulfill_action_desire("woohoo");
+
+            // Realistic biological conception rule:
+            // ONLY opposite-sex married couples (Laki-laki <-> Perempuan) can conceive!
+            // Same-sex marriages NEVER trigger pregnancy no matter how many times they are intimate.
+            let player_gender = state.player.lock().unwrap().gender.clone();
+            let opposite_sex = !player_gender.eq_ignore_ascii_case(&npc.gender);
+            if opposite_sex && npc.pregnancy_stage.is_empty() && npc.children_count < 3 {
+                use rand::Rng;
+                let chance = if is_creative { 0.48 } else { 0.28 };
+                if rand::thread_rng().gen_bool(chance) {
+                    npc.pregnancy_stage = "early_signs".to_string();
+                    npc.pregnancy_days = 0;
+                }
+            }
+
             npc.trigger_reaction(
                 "kiss",
-                "Malam yang begitu hangat dan indah bersamamu, sayang... aku mencintaimu selamanya ♥♥♥",
+                "Malam yang begitu hangat dan intim bersamamu, sayang... aku mencintaimu selamanya ♥♥♥",
                 5.5,
             );
             {
@@ -486,7 +539,7 @@ pub fn intimate_with_spouse(npc_id: String, kind: String, state: State<'_, GameS
                 .unwrap_or_else(|| if ll_hit { " (✨ Bahasa Cinta 1.7x!)".to_string() } else { String::new() });
             SocialActionResult {
                 success: true,
-                message: format!("🔞🔥 Malam romantis bersama {}! (+Gairah & Keintiman, Nyawa/Lapar 100%, +80 G{}{})", npc.name, gift_note, extra),
+                message: format!("🔞🔥 Bercinta bersama {}! (+Gairah & Keintiman, Nyawa/Lapar 100%, +80 G{}{})", npc.name, gift_note, extra),
                 npc_id,
                 npc_name: npc.name.clone(),
                 npc_sprite: npc.sprite_key.clone(),
@@ -576,6 +629,7 @@ pub fn fulfill_partner_desire(npc_id: String, state: State<'_, GameState>) -> So
         inventory::add_item(&mut inv, "berry_jam", 1);
     }
 
+    let is_pregnant = !npc.pregnancy_stage.is_empty();
     npc.partner_desire_kind = None;
     npc.partner_desire_target = None;
     npc.partner_desire_text = None;
@@ -587,12 +641,225 @@ pub fn fulfill_partner_desire(npc_id: String, state: State<'_, GameState>) -> So
         5.5,
     );
 
+    let mut preg_bonus = String::new();
+    if is_pregnant {
+        let mut player = state.player.lock().unwrap();
+        player.gold += 120;
+        player.health = player.max_health;
+        player.hunger = player.max_hunger;
+        preg_bonus = " | 🎁 Semangat Calon Orang Tua: +120 G kado warga & Stamina 100%!".to_string();
+    }
+
     SocialActionResult {
         success: true,
-        message: format!("💌 Permintaan {} terpenuhi! (+26 Keintiman, +24 Komitmen, +1 Hati, Hadiah: 1x Selai Beri!)", npc.name),
+        message: format!("💌 Permintaan {} terpenuhi! (+26 Keintiman, +24 Komitmen, +1 Hati, Hadiah: 1x Selai Beri!){}", npc.name, preg_bonus),
         npc_id,
         npc_name: npc.name.clone(),
         npc_sprite: npc.sprite_key.clone(),
         event_kind: "gift".to_string(),
     }
+}
+
+/// Medical Clinic services (`treat_illness` | `check_pregnancy` | `deliver_baby`):
+/// - `treat_illness`: Cures random player illness ("Demam Ringan" / "Flu Hutan") for 35 G (free in Creative).
+/// - `check_pregnancy`: Confirms pregnancy when spouse has morning sickness (`early_signs` -> `trimester_1`).
+/// - `deliver_baby`: Delivers the newborn baby at Month 9 (`labor`) -> baby rests in home crib!
+#[tauri::command]
+pub fn clinic_service(action: String, baby_name: Option<String>, state: State<'_, GameState>) -> SocialActionResult {
+    let is_creative = *state.game_mode.lock().unwrap() == "creative";
+
+    match action.as_str() {
+        "treat_illness" => {
+            let mut player = state.player.lock().unwrap();
+            let Some(ill) = player.illness.clone() else {
+                return res_fail("clinic".into(), "🩺 Dokter Sari: \"Tubuhmu sehat bugar kok! Tidak perlu obat hari ini.\"");
+            };
+            let fee = if is_creative { 0 } else { 35 };
+            if player.gold < fee {
+                return res_fail("clinic".into(), format!("Biaya pengobatan {} G (Koinmu: {} G).", fee, player.gold));
+            }
+            player.gold -= fee;
+            player.illness = None;
+            player.health = player.max_health;
+            player.hunger = (player.hunger + 20.0).min(player.max_hunger);
+            SocialActionResult {
+                success: true,
+                message: format!("💊 Dokter Sari mengobati {} milikmu (-{} G). Tubuhmu kembali segar & HP 100%!", ill, fee),
+                npc_id: "npc_dokter_sari".into(),
+                npc_name: "Dokter Sari".into(),
+                npc_sprite: "npc_maya".into(),
+                event_kind: "heal".into(),
+            }
+        }
+        "check_pregnancy" => {
+            let mut npcs = state.npcs.lock().unwrap();
+            let Some(spouse) = npcs.iter_mut().find(|n| n.spouse_id.as_deref() == Some("player")) else {
+                return res_fail("clinic".into(), "Kamu belum memiliki pasangan nikah.");
+            };
+            if spouse.pregnancy_stage != "early_signs" {
+                if !spouse.pregnancy_stage.is_empty() {
+                    return res_fail(
+                        spouse.entity_id.clone(),
+                        format!("🩺 Dokter Sari: \"{} sedang hamil Bulan ke-{}! Terus dampingi & penuhi kebutuhannya ya.\"", spouse.name, spouse.pregnancy_days.max(1)),
+                    );
+                }
+                return res_fail(
+                    spouse.entity_id.clone(),
+                    format!("🩺 Dokter Sari: \"Hasil pemeriksaan {} negatif hamil saat ini. Tetap jaga kesehatan ya!\"", spouse.name),
+                );
+            }
+
+            spouse.pregnancy_stage = "trimester_1".to_string();
+            spouse.pregnancy_days = 1;
+            spouse.apply_psychology(20.0, 10.0, 25.0, "service");
+            spouse.roll_partner_desire();
+            spouse.trigger_reaction(
+                "heart",
+                "Sayang!! Dokter Sari bilang aku POSITIF HAMIL!! Kita bakal punya buah hati!! 🤰♥♥♥",
+                6.5,
+            );
+
+            SocialActionResult {
+                success: true,
+                message: format!(
+                    "🎉🩺 Dokter Sari: \"Selamat! {} POSITIF HAMIL (Bulan 1 / Trimester 1)! Selama 9 hari (9 bulan) ke depan, bantu redakan mualnya, penuhi ngidamnya, dan bawa ke Klinik saat Bulan ke-9!\"",
+                    spouse.name
+                ),
+                npc_id: spouse.entity_id.clone(),
+                npc_name: spouse.name.clone(),
+                npc_sprite: spouse.sprite_key.clone(),
+                event_kind: "pregnancy".into(),
+            }
+        }
+        "deliver_baby" => {
+            let mut npcs = state.npcs.lock().unwrap();
+            let Some(sp_idx) = npcs.iter().position(|n| n.spouse_id.as_deref() == Some("player")) else {
+                return res_fail("clinic".into(), "Kamu belum memiliki pasangan nikah.");
+            };
+            let stage = npcs[sp_idx].pregnancy_stage.clone();
+            if stage != "labor" && !(is_creative && !stage.is_empty()) {
+                if stage.is_empty() {
+                    return res_fail("clinic".into(), "Pasanganmu tidak sedang hamil.");
+                }
+                return res_fail(
+                    "clinic".into(),
+                    format!("🩺 Dokter Sari: \"Belum waktunya melahirkan (baru Bulan ke-{}/9). Rawat dulu dengan penuh kasih sayang ya!\"", npcs[sp_idx].pregnancy_days.max(1)),
+                );
+            }
+
+            let spouse_name = npcs[sp_idx].name.clone();
+            let spouse_sprite = npcs[sp_idx].sprite_key.clone();
+            let fam = npcs[sp_idx].family_name.clone();
+            let hx = npcs[sp_idx].home_x;
+            let hy = npcs[sp_idx].home_y;
+            let hname = npcs[sp_idx].home_name.clone();
+            let child_num = npcs.len() + 1;
+
+            let mut baby = NpcData::spawn_newborn_baby(child_num, &fam, "Kamu", &spouse_name, hx, hy, &hname);
+            if let Some(custom) = baby_name.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) {
+                baby.name = custom;
+            }
+            let baby_name = baby.name.clone();
+
+            npcs[sp_idx].pregnancy_stage.clear();
+            npcs[sp_idx].pregnancy_days = 0;
+            npcs[sp_idx].children_count += 1;
+            npcs[sp_idx].partner_desire_kind = None;
+            npcs[sp_idx].partner_desire_target = None;
+            npcs[sp_idx].partner_desire_text = None;
+            npcs[sp_idx].apply_psychology(30.0, 12.0, 35.0, "service");
+            npcs[sp_idx].trigger_reaction(
+                "sparkle",
+                format!("Alhamdulillah... selamat datang ke dunia, {}! Terima kasih sudah menemaniku sayang ♥👶✨", baby_name),
+                6.5,
+            );
+            npcs.push(baby);
+
+            SocialActionResult {
+                success: true,
+                message: format!(
+                    "👶🎉 PERSALINAN BERHASIL! Lahir buah hati kalian: {}! Tempat tidur bayi (Boks Bayi) otomatis sudah siap di dalam rumahmu — pulanglah untuk menggendongnya!",
+                    baby_name
+                ),
+                npc_id: "npc_dokter_sari".into(),
+                npc_name: baby_name,
+                npc_sprite: spouse_sprite,
+                event_kind: "child".into(),
+            }
+        }
+        _ => res_fail("clinic".into(), "Layanan klinik tidak dikenal."),
+    }
+}
+
+/// Pick up a newborn baby from the home crib (`in_crib = false`) or lay them gently back down (`in_crib = true`)!
+#[tauri::command]
+pub fn toggle_baby_crib(baby_id: String, in_crib: bool, state: State<'_, GameState>) -> SocialActionResult {
+    let mut npcs = state.npcs.lock().unwrap();
+    let Some(baby) = npcs.iter_mut().find(|n| n.entity_id == baby_id && n.age_stage == "baby") else {
+        return res_fail(baby_id, "Bayi tidak ditemukan di rumah.");
+    };
+    baby.in_crib = in_crib;
+    baby.add_affinity(40);
+    let baby_name = baby.name.clone();
+    let msg = if in_crib {
+        format!("🛏️ Kamu menidurkan {} dengan lembut kembali ke dalam boks bayi. Tidur nyenyak, nak ♥", baby_name)
+    } else {
+        format!("🤱 Kamu menggendong {} di pelukanmu! Bayi tersenyum hangat & merasa aman ♥ (+40 Hati)", baby_name)
+    };
+    SocialActionResult {
+        success: true,
+        message: msg,
+        npc_id: baby_id,
+        npc_name: baby_name,
+        npc_sprite: "baby_sprite".into(),
+        event_kind: "baby".into(),
+    }
+}
+
+/// Free loving care from your married spouse at home when you are ill or exhausted!
+#[tauri::command]
+pub fn spouse_care_at_home(state: State<'_, GameState>) -> SocialActionResult {
+    let sp_info = {
+        let mut npcs = state.npcs.lock().unwrap();
+        npcs.iter_mut()
+            .find(|n| n.spouse_id.as_deref() == Some("player"))
+            .map(|n| {
+                n.add_affinity(30);
+                n.apply_psychology(14.0, 4.0, 14.0, "service");
+                (n.entity_id.clone(), n.name.clone(), n.sprite_key.clone())
+            })
+    };
+    let Some((sp_id, sp_name, sp_sprite)) = sp_info else {
+        return res_fail("spouse".into(), "Kamu belum memiliki pasangan nikah.");
+    };
+
+    let mut player = state.player.lock().unwrap();
+    let had_ill = player.illness.take();
+    player.health = player.max_health;
+    player.hunger = player.max_hunger;
+
+    let msg = if let Some(ill) = had_ill {
+        format!("🍵 {} membuatkan sup & teh herbal hangat untukmu! {} sembuh total & HP/Lapar 100% ♥", sp_name, ill)
+    } else {
+        format!("🍵 {} membuatkan masakan hangat di rumah! Nyawa & Lapar pulih 100% ♥", sp_name)
+    };
+    SocialActionResult {
+        success: true,
+        message: msg,
+        npc_id: sp_id,
+        npc_name: sp_name,
+        npc_sprite: sp_sprite,
+        event_kind: "heal".into(),
+    }
+}
+
+/// Syncs the player's chosen gender ("Laki-laki" | "Perempuan") from Skin / Character profile.
+#[tauri::command]
+pub fn set_player_gender(gender: String, state: State<'_, GameState>) {
+    let normalized = if gender.eq_ignore_ascii_case("perempuan") {
+        "Perempuan".to_string()
+    } else {
+        "Laki-laki".to_string()
+    };
+    state.player.lock().unwrap().gender = normalized;
 }

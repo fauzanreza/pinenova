@@ -46,11 +46,12 @@ pub fn hash_coords(seed: u32, x: i32, y: i32) -> u64 {
 }
 
 /// Returns the village plaza center `(vx, vy)` for region `(rx, ry)` if that region hosts a village.
-/// - Region `(0, 0)` ALWAYS hosts the Starter Village at `(7, -6)` near spawn `(0, 0)`.
+/// - Region `(0, 0)` in Village mode ALWAYS hosts the Starter Village at `(20, 0)`
+///   cleanly connected via a straight road from the Starter Ranch east gate `(4, 0)` with ZERO overlap!
 /// - Every other 32x32 region has a deterministic 65% chance to host a complete village!
 pub fn region_village_center(seed: u32, rx: i32, ry: i32) -> Option<(i32, i32)> {
     if rx == 0 && ry == 0 {
-        return Some((7, -6));
+        return Some((20, 0));
     }
     let h = hash_coords(seed.wrapping_add(777), rx, ry);
     if (h % 100) >= 65 {
@@ -61,96 +62,175 @@ pub fn region_village_center(seed: u32, rx: i32, ry: i32) -> Option<(i32, i32)> 
     Some((rx * INF_REGION_SIZE + ox, ry * INF_REGION_SIZE + oy))
 }
 
-/// Pure O(1) coordinate-based terrain sampler!
-/// Works identically at `(0, 0)` or `(29_000_000, -29_000_000)` with ZERO full-world memory.
+/// Canonical City building lots: `(door_x, door_y, definition_id, label)`
+/// Uses 100% bespoke modern City architecture (Townhouse, City Hall, Mini-Mart, Cafe, High-Rise Towers!)
+pub const CITY_LOTS: &[(i32, i32, &str, &str)] = &[
+    (-8, -6, "structure.house.city_townhouse", "Rumah Kota (Rumahmu)"),
+    (8, -6, "structure.house.city_hall", "Balai Kota (Wali Kota Ardi)"),
+    (-8, 7, "structure.shop.city_mart", "Koperasi Pusat Kota"),
+    (8, 7, "structure.shop.city_cafe", "Kafe & Toko Bunga Maya"),
+    (-8, -12, "structure.house.city_tower", "Apartemen Bram Wijaya"),
+    (8, -12, "structure.house.city_tower", "Apartemen Keluarga Santoso"),
+    (-8, 12, "structure.house.city_townhouse", "Rumah Sinta & Raka"),
+    (8, 12, "structure.clinic.main", "Klinik Kota Pinenova"),
+];
+
+/// Backward-compatible O(1) terrain sampler (defaults to `"Village"`).
 pub fn sample_base_tile(seed: u32, terrain_type: &str, x: i32, y: i32) -> TileType {
-    // 1. Guaranteed walkable spawn clearing around (0, 0)
-    if x.abs() <= 3 && y.abs() <= 3 {
-        return if terrain_type.eq_ignore_ascii_case("desert") {
-            TileType::Sand
-        } else {
-            TileType::Grass
-        };
+    sample_base_tile_for_mode(seed, terrain_type, "Village", x, y)
+}
+
+/// Pure O(1) coordinate-based terrain sampler with full `"None"` / `"Village"` / `"City"` support
+/// and Automatic Road-to-Building Connection Mapping!
+pub fn sample_base_tile_for_mode(
+    seed: u32,
+    terrain_type: &str,
+    structure_type: &str,
+    x: i32,
+    y: i32,
+) -> TileType {
+    let flat_ground = if terrain_type.eq_ignore_ascii_case("desert") {
+        TileType::Sand
+    } else {
+        TileType::Grass
+    };
+    let mode_low = structure_type.to_lowercase();
+
+    // =========================================================================
+    // MODE A: "None" (Kosong / Alam Liar Perintis) — pure nature + safe clearing
+    // =========================================================================
+    if mode_low == "none" {
+        if x.abs() <= 7 && y.abs() <= 7 {
+            return flat_ground;
+        }
+    }
+    // =========================================================================
+    // MODE B: "City" (Kota Modern) — Aspal Jalan Raya, Trotoar, Grand Plaza & 8 Gedung Modern!
+    // =========================================================================
+    else if mode_low == "city" {
+        if x.abs() <= 22 && y.abs() <= 22 {
+            // Grand Plaza 7x7 at origin (0, 0) paved with clean Sidewalk marble/stone!
+            if x.abs() <= 3 && y.abs() <= 3 {
+                return TileType::Sidewalk;
+            }
+            // Main Asphalt Boulevard (center lane x=0 or y=0, 1 tile wide with sidewalks flanking!)
+            if (x == 0 && y.abs() <= 18) || (y == 0 && x.abs() <= 18) {
+                return TileType::Asphalt;
+            }
+            // Outer City Asphalt Ring Road at |x|=14 or |y|=14
+            if (x.abs() == 14 && y.abs() <= 14) || (y.abs() == 14 && x.abs() <= 14) {
+                return TileType::Asphalt;
+            }
+            // Flanking Boulevard Sidewalks (|x|=1 or |y|=1) & Ring Road Sidewalks (|x|=13/15 or |y|=13/15)
+            if (x.abs() == 1 && y.abs() <= 18)
+                || (y.abs() == 1 && x.abs() <= 18)
+                || ((x.abs() == 13 || x.abs() == 15) && y.abs() <= 15)
+                || ((y.abs() == 13 || y.abs() == 15) && x.abs() <= 15)
+            {
+                return TileType::Sidewalk;
+            }
+            // Auto-connect every City building doorstep cleanly to the Boulevard or Ring Road via Sidewalk!
+            for &(bx, by, _, _) in CITY_LOTS {
+                if x == bx {
+                    if by == -6 && y >= by + 1 && y <= -1 {
+                        return TileType::Sidewalk;
+                    }
+                    if by == 7 && y >= 1 && y <= by + 1 {
+                        return TileType::Sidewalk;
+                    }
+                    if by == -12 && y >= -14 && y <= by + 1 {
+                        return TileType::Sidewalk;
+                    }
+                    if by == 12 && y >= by + 1 && y <= 14 {
+                        return TileType::Sidewalk;
+                    }
+                }
+                if (by == -12 || by == 12)
+                    && y == by + 1
+                    && ((bx < 0 && x >= bx && x <= -1) || (bx > 0 && x >= 1 && x <= bx))
+                {
+                    return TileType::Sidewalk;
+                }
+            }
+            // City Park flower beds beside plaza (lush manicured grass)
+            return flat_ground;
+        }
+    }
+    // =========================================================================
+    // MODE C: "Village" (Desa + Peternakan Kakek Darma) — Zero-Overlap Auto-Connected Layout
+    // =========================================================================
+    else {
+        // 1. Starter Fenced Ranch Compound (-7..=4, -4..=3) + Negative-Prompt Buffer (-11..=8, -8..=7)
+        if x >= -11 && x <= 8 && y >= -8 && y <= 7 {
+            if x >= -6 && x <= -4 && y >= 1 && y <= 2 {
+                return TileType::Dirt; // Neglected ranch soil waiting to be revived!
+            }
+            // Clean connected cobblestone path: Gubuk door (-4,0) -> Grandpa door (2,0) -> East Gate -> Village Road (y=0)!
+            if (y == 0 && x >= -4 && x <= 8) || (x == -1 && y >= 0 && y <= 5) {
+                return TileType::Road;
+            }
+            return flat_ground;
+        }
+        // Straight Village Connector Highway from Ranch East Gate (x=4..=14, y=0) into Starter Village (20, 0)
+        // + Clinic yard & connected path at (11, -4) -> (11, 0)!
+        if (x >= 4 && x <= 14 && y >= -2 && y <= 2) || (x >= 8 && x <= 14 && y >= -7 && y <= -1) {
+            if y == 0 || (x == 11 && y >= -3 && y <= 0) {
+                return TileType::Road;
+            }
+            return flat_ground;
+        }
     }
 
-    // 2. Check nearby village regions (current region + 1-neighbor overlap for crossroads/yards)
-    let rx0 = x.div_euclid(INF_REGION_SIZE);
-    let ry0 = y.div_euclid(INF_REGION_SIZE);
-    for dry in -1..=1 {
-        for drx in -1..=1 {
-            if let Some((vx, vy)) = region_village_center(seed, rx0 + drx, ry0 + dry) {
-                let dx = x - vx;
-                let dy = y - vy;
-                if dx.abs() <= 11 && dy.abs() <= 11 {
-                    // Central 5x5 cobblestone plaza
-                    if dx.abs() <= 2 && dy.abs() <= 2 {
-                        return TileType::Road;
-                    }
-                    // Main crossroads (9 tiles N/S/E/W)
-                    if (dx == 0 && dy.abs() <= 9) || (dy == 0 && dx.abs() <= 9) {
-                        return TileType::Road;
-                    }
-                    // Communal wheat garden (4x3 Dirt east of plaza)
-                    if dx >= 4 && dx <= 7 && dy >= -1 && dy <= 1 {
-                        return TileType::Dirt;
-                    }
-                    // 4 cottage yards & doorstep paths
-                    let house_doors = [(-5, -3), (5, -3), (-5, 5), (5, 5)];
-                    for (hdx, hdy) in house_doors {
-                        // Path connecting doorstep to crossroad
-                        if dx == hdx {
-                            if hdy < 0 && dy >= hdy + 1 && dy <= 0 {
-                                return TileType::Road;
-                            }
-                            if hdy > 0 && dy >= 0 && dy <= hdy + 1 {
-                                return TileType::Road;
+    // 2. Check nearby village regions (enabled for "Village" & "City" outside central city; disabled for "None")
+    if mode_low != "none" {
+        let rx0 = x.div_euclid(INF_REGION_SIZE);
+        let ry0 = y.div_euclid(INF_REGION_SIZE);
+        for dry in -1..=1 {
+            for drx in -1..=1 {
+                let rx = rx0 + drx;
+                let ry = ry0 + dry;
+                if mode_low == "city" && rx == 0 && ry == 0 {
+                    continue; // Origin region is the Grand City!
+                }
+                if let Some((vx, vy)) = region_village_center(seed, rx, ry) {
+                    let dx = x - vx;
+                    let dy = y - vy;
+                    if dx.abs() <= 14 && dy.abs() <= 14 {
+                        // Central 5x5 cobblestone plaza
+                        if dx.abs() <= 2 && dy.abs() <= 2 {
+                            return TileType::Road;
+                        }
+                        // Main crossroads (10 tiles N/S/E/W)
+                        if (dx == 0 && dy.abs() <= 10) || (dy == 0 && dx.abs() <= 10) {
+                            return TileType::Road;
+                        }
+                        // Communal wheat garden (3x3 Dirt east of plaza, cleanly north of road)
+                        if dx >= 4 && dx <= 6 && dy >= 2 && dy <= 4 {
+                            return TileType::Dirt;
+                        }
+                        // 4 symmetrical cottage/shop lots with AUTOMATIC doorstep-to-avenue road mapping!
+                        let house_doors = [(-6, -4), (6, -4), (-6, 5), (6, 5)];
+                        for (hdx, hdy) in house_doors {
+                            if dx == hdx {
+                                // Straight cobblestone walkway connecting door (hdx, hdy+1) directly to main road (dy=0)
+                                if hdy < 0 && dy >= hdy + 1 && dy <= 0 {
+                                    return TileType::Road;
+                                }
+                                if hdy > 0 && dy >= 0 && dy <= hdy + 1 {
+                                    return TileType::Road;
+                                }
                             }
                         }
-                        // Flat lush grass yard around cottage
-                        if dx >= hdx - 2 && dx <= hdx + 2 && dy >= hdy - 3 && dy <= hdy + 1 {
-                            return TileType::Grass;
-                        }
+                        // Entire ±14 village sanctuary stays flat safe ground (NO mountains/water!)
+                        return flat_ground;
                     }
                 }
             }
         }
     }
 
-    // 3. Mod custom structures (deterministic per region!)
-    let mod_structures = crate::game::mods::get_mod_structures();
-    if !mod_structures.is_empty() {
-        let t_low = terrain_type.to_lowercase();
-        for (s_idx, s) in mod_structures.iter().enumerate() {
-            let b_low = s.biome.to_lowercase();
-            if b_low != "any" && b_low != t_low {
-                continue;
-            }
-            let sh = s.layout.len() as i32;
-            let sw = s.layout.iter().map(|r| r.len()).max().unwrap_or(0) as i32;
-            if sw == 0 || sh == 0 {
-                continue;
-            }
-            let h = hash_coords(seed.wrapping_add(9090 + s_idx as u32 * 31), rx0, ry0);
-            let roll = (h % 1000) as f32 / 1000.0;
-            if roll <= s.spawn_chance.clamp(0.0, 1.0) {
-                let sx = rx0 * INF_REGION_SIZE + 4 + ((h >> 12) % ((INF_REGION_SIZE - sw - 8).max(1) as u64)) as i32;
-                let sy = ry0 * INF_REGION_SIZE + 4 + ((h >> 24) % ((INF_REGION_SIZE - sh - 8).max(1) as u64)) as i32;
-                if x >= sx && x < sx + sw && y >= sy && y < sy + sh && (sx.abs() > 6 || sy.abs() > 6) {
-                    if let Some(row) = s.layout.get((y - sy) as usize) {
-                        if let Some(ch) = row.chars().nth((x - sx) as usize) {
-                            match ch {
-                                '#' => return TileType::Wall,
-                                '.' | 'D' => return TileType::Floor,
-                                'R' => return TileType::Road,
-                                'G' => return TileType::Dirt,
-                                _ => {}
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
+    // 3. Mod custom structures are spawned as Stardew top-down building sprites in generate_infinite_chunk()
+    //    (NEVER stamped as hollow tile walls/floors on the overworld!).
 
     // 4. Infinite Perlin noise terrain
     let perlin = Perlin::new(seed);
@@ -185,14 +265,35 @@ pub fn sample_base_tile(seed: u32, terrain_type: &str, x: i32, y: i32) -> TileTy
     }
 }
 
-/// Checks if `(x, y)` is inside any village cottage yard so random trees don't block doors.
-fn is_in_any_village_yard(seed: u32, x: i32, y: i32) -> bool {
+/// Checks if `(x, y)` is inside any village/city/pioneer sanctuary so random trees/boulders don't block doors.
+fn is_in_any_village_yard(seed: u32, structure_type: &str, x: i32, y: i32) -> bool {
+    let mode_low = structure_type.to_lowercase();
+    if mode_low == "none" {
+        return x.abs() <= 6 && y.abs() <= 6;
+    }
+    if mode_low == "city" && x.abs() <= 21 && y.abs() <= 21 {
+        return true;
+    }
+    if mode_low != "city" {
+        // Ranch sanctuary + highway connector + Village Clinic yard
+        if (x >= -10 && x <= 7 && y >= -7 && y <= 6)
+            || (x >= 4 && x <= 14 && y >= -2 && y <= 2)
+            || (x >= 8 && x <= 14 && y >= -7 && y <= -1)
+        {
+            return true;
+        }
+    }
     let rx0 = x.div_euclid(INF_REGION_SIZE);
     let ry0 = y.div_euclid(INF_REGION_SIZE);
     for dry in -1..=1 {
         for drx in -1..=1 {
-            if let Some((vx, vy)) = region_village_center(seed, rx0 + drx, ry0 + dry) {
-                if (x - vx).abs() <= 9 && (y - vy).abs() <= 9 {
+            let rx = rx0 + drx;
+            let ry = ry0 + dry;
+            if mode_low == "city" && rx == 0 && ry == 0 {
+                continue;
+            }
+            if let Some((vx, vy)) = region_village_center(seed, rx, ry) {
+                if (x - vx).abs() <= 13 && (y - vy).abs() <= 13 {
                     return true;
                 }
             }
@@ -201,10 +302,35 @@ fn is_in_any_village_yard(seed: u32, x: i32, y: i32) -> bool {
     false
 }
 
-/// Generates a single 16x16 chunk (tiles + deterministic entities) on-the-fly in <0.5ms!
+/// Backward-compatible chunk generator (defaults to `"Village"`).
 pub fn generate_infinite_chunk(
     seed: u32,
     terrain_type: &str,
+    cx: i32,
+    cy: i32,
+    tile_overrides: &HashMap<(i32, i32), i32>,
+    removed_ids: &HashSet<String>,
+    extra_entities: &[EntityInstance],
+) -> StreamedChunk {
+    generate_infinite_chunk_for_mode(
+        seed,
+        terrain_type,
+        "Village",
+        cx,
+        cy,
+        tile_overrides,
+        removed_ids,
+        extra_entities,
+    )
+}
+
+/// Generates a single 16x16 chunk (tiles + deterministic entities) on-the-fly in <0.5ms
+/// tailored to `"None"` (Wilderness), `"Village"` (Ranch + Villages), or `"City"` (Grand City)!
+#[allow(clippy::too_many_arguments)]
+pub fn generate_infinite_chunk_for_mode(
+    seed: u32,
+    terrain_type: &str,
+    structure_type: &str,
     cx: i32,
     cy: i32,
     tile_overrides: &HashMap<(i32, i32), i32>,
@@ -215,6 +341,7 @@ pub fn generate_infinite_chunk(
     let start_y = cy * INF_CHUNK_SIZE;
     let mut tiles = Vec::with_capacity((INF_CHUNK_SIZE * INF_CHUNK_SIZE) as usize);
     let mut entities = Vec::new();
+    let mode_low = structure_type.to_lowercase();
 
     // 1. Sample 16x16 tiles (applying any player overrides like tilled Dirt)
     for ly in 0..INF_CHUNK_SIZE {
@@ -224,14 +351,12 @@ pub fn generate_infinite_chunk(
             let tid = if let Some(&ov) = tile_overrides.get(&(wx, wy)) {
                 ov
             } else {
-                sample_base_tile(seed, terrain_type, wx, wy) as i32
+                sample_base_tile_for_mode(seed, terrain_type, structure_type, wx, wy) as i32
             };
             tiles.push(tid);
         }
     }
 
-    // 2. Place deterministic Village Landmarks (Well, 4 Cottages, 4 Street Lamps, Campfire, Crops)
-    //    for any village whose features land inside this 16x16 chunk!
     let rx0 = start_x.div_euclid(INF_REGION_SIZE);
     let ry0 = start_y.div_euclid(INF_REGION_SIZE);
     let house_styles = ["structure.house.red", "structure.house.blue", "structure.house.green", "structure.house.red"];
@@ -240,10 +365,159 @@ pub fn generate_infinite_chunk(
         wx >= start_x && wx < start_x + INF_CHUNK_SIZE && wy >= start_y && wy < start_y + INF_CHUNK_SIZE
     };
 
+    // =========================================================================
+    // 1.5. Mode-specific Origin Landmarks ("None" vs "City" vs "Village")
+    // =========================================================================
+    if mode_low == "none" {
+        // Pure Wilderness Pioneer Start: only a warm starter campfire at (1, -1)!
+        if in_chunk(1, -1) && !removed_ids.contains("pioneer_campfire") {
+            entities.push(EntityInstance {
+                entity_id: "pioneer_campfire".into(),
+                definition_id: "structure.campfire.lit".into(),
+                x: 1,
+                y: -1,
+                state: "lit".into(),
+                persistent: true,
+            });
+        }
+    } else if mode_low == "city" {
+        // Grand City Center at Origin (0, 0) — Modern Marble Fountain!
+        if in_chunk(0, 0) && !removed_ids.contains("city_grand_fountain") {
+            entities.push(EntityInstance {
+                entity_id: "city_grand_fountain".into(),
+                definition_id: "structure.city.fountain".into(),
+                x: 0,
+                y: 0,
+                state: "normal".into(),
+                persistent: true,
+            });
+        }
+        // 8 Symmetrical Modern City Buildings (all auto-connected via Sidewalk to Asphalt Boulevard & Ring Road!)
+        for (idx, &(bx, by, def_id, label)) in CITY_LOTS.iter().enumerate() {
+            if in_chunk(bx, by) {
+                let id = format!("city_bldg_{}", idx);
+                if !removed_ids.contains(&id) {
+                    entities.push(EntityInstance {
+                        entity_id: id,
+                        definition_id: def_id.into(),
+                        x: bx,
+                        y: by,
+                        state: label.into(),
+                        persistent: true,
+                    });
+                }
+            }
+        }
+        // Modern City Street Lamps lining the Sidewalks!
+        let city_lamps = [
+            (-3, -3), (3, -3), (-3, 3), (3, 3),
+            (-2, -9), (2, -9), (-2, 9), (2, 9),
+            (-11, -2), (11, -2), (-11, 2), (11, 2),
+        ];
+        for (l_idx, &(lx, ly)) in city_lamps.iter().enumerate() {
+            if in_chunk(lx, ly) {
+                let id = format!("city_lamp_{}", l_idx);
+                if !removed_ids.contains(&id) {
+                    entities.push(EntityInstance {
+                        entity_id: id,
+                        definition_id: "structure.city.lamp".into(),
+                        x: lx,
+                        y: ly,
+                        state: "lit".into(),
+                        persistent: true,
+                    });
+                }
+            }
+        }
+        // City Park flower beds beside Grand Plaza
+        for &(fx, fy) in &[(-4, -4), (4, -4), (-4, 4), (4, 4), (-5, -4), (5, -4), (-5, 4), (5, 4)] {
+            if in_chunk(fx, fy) {
+                let id = format!("city_flower_{}_{}", fx, fy);
+                if !removed_ids.contains(&id) {
+                    entities.push(EntityInstance {
+                        entity_id: id,
+                        definition_id: "vegetation.flower.patch".into(),
+                        x: fx,
+                        y: fy,
+                        state: "normal".into(),
+                        persistent: true,
+                    });
+                }
+            }
+        }
+    } else {
+        // Default "Village" Mode: Curated Starter Fenced Ranch Compound at Origin (0, 0)
+        // Gubuk Perantau (-4, -1, golden straw roof), Rumah Kakek Darma (2, -1, terracotta red roof), & shared wooden perimeter fence!
+        if in_chunk(-4, -1) && !removed_ids.contains("starter_cabin_perantau") {
+            entities.push(EntityInstance {
+                entity_id: "starter_cabin_perantau".into(),
+                definition_id: "structure.house.cabin".into(),
+                x: -4,
+                y: -1,
+                state: "Gubuk Perantau (Rumahmu)".into(),
+                persistent: true,
+            });
+        }
+        if in_chunk(2, -1) && !removed_ids.contains("starter_house_kakek_darma") {
+            entities.push(EntityInstance {
+                entity_id: "starter_house_kakek_darma".into(),
+                definition_id: "structure.house.red".into(),
+                x: 2,
+                y: -1,
+                state: "Rumah Kakek Darma".into(),
+                persistent: true,
+            });
+        }
+        // Village Medical Clinic along the highway connecting Ranch -> Village (11, -4)!
+        if in_chunk(11, -4) && !removed_ids.contains("starter_village_clinic") {
+            entities.push(EntityInstance {
+                entity_id: "starter_village_clinic".into(),
+                definition_id: "structure.clinic.main".into(),
+                x: 11,
+                y: -4,
+                state: "Klinik Desa Lembah Pinus".into(),
+                persistent: true,
+            });
+        }
+        // Shared wooden fence surrounding both houses (with open south gate & east village highway gate!)
+        for fy in -4..=3 {
+            for fx in -7..=4 {
+                let on_edge = fx == -7 || fx == 4 || fy == -4 || fy == 3;
+                if !on_edge {
+                    continue;
+                }
+                let is_south_gate = fy == 3 && (fx == -2 || fx == -1 || fx == 0);
+                let is_east_gate = fx == 4 && (fy == -1 || fy == 0 || fy == 1);
+                if is_south_gate || is_east_gate {
+                    continue;
+                }
+                if in_chunk(fx, fy) {
+                    let fid = format!("ranch_fence_{}_{}", fx, fy);
+                    if !removed_ids.contains(&fid) {
+                        entities.push(EntityInstance {
+                            entity_id: fid,
+                            definition_id: "structure.fence.wood".into(),
+                            x: fx,
+                            y: fy,
+                            state: "ranch".into(),
+                            persistent: true,
+                        });
+                    }
+                }
+            }
+        }
+    }
+
+    // 2. Place deterministic Village Landmarks (Well, 4 Auto-Connected Cottages/Koperasi, Lamps, Campfire, Crops)
+    //    Disabled in "None" mode; skipped for origin region (0, 0) in "City" mode!
+    if mode_low != "none" {
     for dry in -1..=1 {
         for drx in -1..=1 {
             let rx = rx0 + drx;
             let ry = ry0 + dry;
+            if mode_low == "city" && rx == 0 && ry == 0 {
+                continue;
+            }
             if let Some((vx, vy)) = region_village_center(seed, rx, ry) {
                 let vtag = format!("r{}_{}", rx, ry);
 
@@ -261,19 +535,39 @@ pub fn generate_infinite_chunk(
                     }
                 }
 
-                // 4 Stardew exterior cottages
-                let house_doors = [(vx - 5, vy - 3), (vx + 5, vy - 3), (vx - 5, vy + 5), (vx + 5, vy + 5)];
+                // 4 Stardew exterior cottages with explicit ownership metadata & auto-connected roads!
+                // SE lot (index 3) is ALWAYS the Village Cooperative Shop ("Koperasi Desa") — 1 per village!
+                let house_doors = [(vx - 6, vy - 4), (vx + 6, vy - 4), (vx - 6, vy + 5), (vx + 6, vy + 5)];
+                let starter_owners = [
+                    "Rumah Maya Lestari",
+                    "Rumah Bram Wijaya",
+                    "Rumah Kakek Oren",
+                    "Koperasi Desa",
+                ];
                 for (h_idx, (hx, hy)) in house_doors.iter().enumerate() {
                     if in_chunk(*hx, *hy) {
                         let id = format!("house_{}_{}", vtag, h_idx);
                         if !removed_ids.contains(&id) {
-                            let style_idx = ((rx.abs() + ry.abs()) as usize + h_idx) % house_styles.len();
+                            let is_coop = h_idx == 3;
+                            let def_id = if is_coop {
+                                "structure.shop.koperasi"
+                            } else {
+                                let style_idx = ((rx.abs() + ry.abs()) as usize + h_idx) % house_styles.len();
+                                house_styles[style_idx]
+                            };
+                            let label = if rx == 0 && ry == 0 {
+                                starter_owners[h_idx].to_string()
+                            } else if is_coop {
+                                format!("Koperasi Desa ({},{})", rx, ry)
+                            } else {
+                                format!("Rumah Warga ({},{}) #{}", rx, ry, h_idx + 1)
+                            };
                             entities.push(EntityInstance {
                                 entity_id: id,
-                                definition_id: house_styles[style_idx].into(),
+                                definition_id: def_id.into(),
                                 x: *hx,
                                 y: *hy,
-                                state: format!("Rumah Desa ({},{}) #{}", rx, ry, h_idx + 1),
+                                state: label,
                                 persistent: true,
                             });
                         }
@@ -312,9 +606,9 @@ pub fn generate_infinite_chunk(
                     }
                 }
 
-                // Village communal wheat garden crops
-                for gdy in -1..=1 {
-                    for gdx in 4..=7 {
+                // Village communal wheat garden crops (cleanly south-east of plaza, never touching roads!)
+                for gdy in 2..=4 {
+                    for gdx in 4..=6 {
                         let gx = vx + gdx;
                         let gy = vy + gdy;
                         if in_chunk(gx, gy) {
@@ -335,6 +629,7 @@ pub fn generate_infinite_chunk(
             }
         }
     }
+    } // end if mode_low != "none"
 
     // 3. Deterministic natural flora, giant trees, iron ore veins, and hidden treasure chests
     let chunk_seed = hash_coords(seed.wrapping_add(1000), cx, cy);
@@ -344,10 +639,8 @@ pub fn generate_infinite_chunk(
         for lx in 0..INF_CHUNK_SIZE {
             let wx = start_x + lx;
             let wy = start_y + ly;
-            if wx.abs() <= 3 && wy.abs() <= 3 {
-                continue;
-            }
-            if is_in_any_village_yard(seed, wx, wy) {
+            // Negative-Prompt Exclusion Zone: keep settlements/ranch/city free of blocking trees/boulders!
+            if is_in_any_village_yard(seed, structure_type, wx, wy) {
                 continue;
             }
 
@@ -372,7 +665,7 @@ pub fn generate_infinite_chunk(
                 continue;
             }
 
-            if roll < 0.015 && sample_base_tile(seed, terrain_type, wx + 1, wy) == TileType::Grass {
+            if roll < 0.015 && sample_base_tile_for_mode(seed, terrain_type, structure_type, wx + 1, wy) == TileType::Grass {
                 let def = if rng.gen_bool(0.6) { "vegetation.tree.giant_oak" } else { "vegetation.tree.giant_pine" };
                 entities.push(EntityInstance { entity_id: id, definition_id: def.into(), x: wx, y: wy, state: "normal".into(), persistent: false });
             } else if roll < 0.075 {
@@ -419,5 +712,61 @@ pub fn generate_infinite_chunk(
         size: INF_CHUNK_SIZE,
         tiles,
         entities,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_infinite_chunk_math_and_determinism() {
+        // Negative & positive Euclidean chunk coordinates must map cleanly without off-by-one
+        assert_eq!((-1i32).div_euclid(INF_CHUNK_SIZE), -1);
+        assert_eq!((-16i32).div_euclid(INF_CHUNK_SIZE), -1);
+        assert_eq!((-17i32).div_euclid(INF_CHUNK_SIZE), -2);
+        assert_eq!((0i32).div_euclid(INF_CHUNK_SIZE), 0);
+        assert_eq!((15i32).div_euclid(INF_CHUNK_SIZE), 0);
+        assert_eq!((16i32).div_euclid(INF_CHUNK_SIZE), 1);
+
+        // Same seed + coords always yields identical chunk tiles
+        let a = generate_infinite_chunk(42, "Forest", -3, 2, &HashMap::new(), &HashSet::new(), &[]);
+        let b = generate_infinite_chunk(42, "Forest", -3, 2, &HashMap::new(), &HashSet::new(), &[]);
+        assert_eq!(a.tiles.len(), (INF_CHUNK_SIZE * INF_CHUNK_SIZE) as usize);
+        assert_eq!(a.tiles, b.tiles);
+    }
+
+    #[test]
+    fn test_world_bounds_finite_and_infinite() {
+        assert!(is_within_world_bounds(0, 0, 50, 50));
+        assert!(is_within_world_bounds(-25, 24, 50, 50));
+        assert!(!is_within_world_bounds(25, 0, 50, 50));
+        assert!(is_within_world_bounds(-29_000_000, 29_000_000, WORLD_BORDER, WORLD_BORDER));
+        assert!(!is_within_world_bounds(WORLD_BORDER + 1, 0, WORLD_BORDER, WORLD_BORDER));
+    }
+
+    #[test]
+    fn test_settlement_modes_and_auto_road_connection() {
+        // 1. Village mode: continuous highway connects Ranch east gate (4, 0) to Starter Village plaza (20, 0)
+        for x in -4..=20 {
+            assert_eq!(sample_base_tile_for_mode(42, "Forest", "Village", x, 0), TileType::Road);
+        }
+        // 2. City mode: Grand Plaza (Sidewalk) + Asphalt Boulevard & Ring Road + every City Lot doorstep connected to Sidewalk!
+        assert_eq!(sample_base_tile_for_mode(42, "Forest", "City", 0, 0), TileType::Sidewalk);
+        assert_eq!(sample_base_tile_for_mode(42, "Forest", "City", 0, 8), TileType::Asphalt);
+        assert_eq!(sample_base_tile_for_mode(42, "Forest", "City", 14, 0), TileType::Asphalt);
+        for &(bx, by, _, _) in CITY_LOTS {
+            assert_eq!(
+                sample_base_tile_for_mode(42, "Forest", "City", bx, by + 1),
+                TileType::Sidewalk,
+                "City lot ({}, {}) doorstep must connect to Sidewalk!",
+                bx,
+                by
+            );
+        }
+        // 3. None mode: safe clearing at origin, zero village houses spawned!
+        assert_eq!(sample_base_tile_for_mode(42, "Forest", "None", 0, 0), TileType::Grass);
+        let c = generate_infinite_chunk_for_mode(42, "Forest", "None", 0, 0, &HashMap::new(), &HashSet::new(), &[]);
+        assert!(c.entities.iter().all(|e| !e.definition_id.contains("structure.house.")));
     }
 }

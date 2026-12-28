@@ -10,16 +10,17 @@ export interface SkinDef {
     id: string;
     name: string;
     desc: string;
+    gender: 'Laki-laki' | 'Perempuan';
     url: string;
 }
 
 export const BUILTIN_SKINS: SkinDef[] = [
-    { id: 'skin_farmer', name: 'Petani Klasik', desc: 'Topi jerami, kemeja merah & overall biru.', url: skinFarmer },
-    { id: 'skin_florist', name: 'Florist Ceria', desc: 'Rambut pirang berpita merah & gaun hijau.', url: skinFlorist },
-    { id: 'skin_blacksmith', name: 'Pandai Besi', desc: 'Tunik terakota, janggut & apron kulit.', url: skinBlacksmith },
-    { id: 'skin_knight', name: 'Kesatria Baja', desc: 'Rambut perak, zirah baja & jubah biru.', url: skinKnight },
-    { id: 'skin_mage', name: 'Penyihir Hutan', desc: 'Rambut ungu gelap & jubah ungu emas.', url: skinMage },
-    { id: 'skin_adventurer', name: 'Petualang Rimba', desc: 'Jaket hijau zamrud & celana petualang.', url: skinAdventurer },
+    { id: 'skin_farmer', name: 'Petani Klasik (♂)', desc: 'Topi jerami, poni rapi, kemeja merah & overall biru.', gender: 'Laki-laki', url: skinFarmer },
+    { id: 'skin_florist', name: 'Florist Ceria (♀)', desc: 'Rambut pirang panjang berpita pink & rok hijau zamrud.', gender: 'Perempuan', url: skinFlorist },
+    { id: 'skin_blacksmith', name: 'Pandai Besi (♂)', desc: 'Rambut gelap messy, tunik terakota & sabuk kulit.', gender: 'Laki-laki', url: skinBlacksmith },
+    { id: 'skin_knight', name: 'Kesatria Baja (♂)', desc: 'Rambut perak anime, zirah baja & jubah biru berkibar.', gender: 'Laki-laki', url: skinKnight },
+    { id: 'skin_mage', name: 'Penyihir Hutan (♀)', desc: 'Rambut ungu panjang, topi penyihir & jubah ungu emas.', gender: 'Perempuan', url: skinMage },
+    { id: 'skin_adventurer', name: 'Petualang Rimba (♂)', desc: 'Rambut coklat gelap berponi, jaket hijau zamrud & boots.', gender: 'Laki-laki', url: skinAdventurer },
 ];
 
 export const STORAGE_SKIN_KEY = 'pinenova_selected_skin';
@@ -27,6 +28,12 @@ export const STORAGE_CUSTOM_SKIN_URL = 'pinenova_custom_skin_dataurl';
 
 export function getSelectedSkinId(): string {
     return localStorage.getItem(STORAGE_SKIN_KEY) || 'skin_farmer';
+}
+
+export function getSelectedSkinGender(): 'Laki-laki' | 'Perempuan' {
+    const id = getSelectedSkinId();
+    const found = BUILTIN_SKINS.find((s) => s.id === id);
+    return found ? found.gender : 'Laki-laki';
 }
 
 export function getCustomSkinDataUrl(): string | null {

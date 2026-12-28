@@ -1,7 +1,7 @@
 {
-  "productName": "pinenova",
-  "version": "0.1.0",
-  "identifier": "com.pinenova.dev",
+  "productName": "Pinenova",
+  "version": "0.5.0",
+  "identifier": "com.pinenova.game",
   "build": {
     "beforeDevCommand": "npm run dev",
     "beforeBuildCommand": "npm run build",
@@ -12,11 +12,25 @@
     "windows": [
       {
         "title": "Pinenova",
-        "width": 800,
-        "height": 600,
+        "width": 1280,
+        "height": 720,
         "resizable": true,
         "fullscreen": true
       }
+    ]
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["deb", "rpm", "appimage", "nsis", "msi", "dmg", "app"],
+    "category": "Game",
+    "shortDescription": "2D Open-World Sandbox, Life-Simulation & Town-Building RPG",
+    "longDescription": "Pinenova adalah game 2D open-world sandbox, life-simulation, dan town-building RPG dengan dunia tak terbatas, sistem hubungan & keluarga realistis, Cetak Biru Arsitek, serta ekosistem ekonomi & mod modular.",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
     ]
   }
 }

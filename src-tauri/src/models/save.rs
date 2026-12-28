@@ -3,6 +3,7 @@ use crate::models::player::PlayerData;
 use crate::models::entity::EntityInstance;
 use crate::game::inventory::InventorySlot;
 use crate::game::npc::NpcData;
+use crate::game::building::PlacedBuilding;
 
 fn default_game_mode() -> String {
     "survival".to_string()
@@ -69,10 +70,16 @@ pub struct SaveData {
     /// "survival" | "creative"
     #[serde(default = "default_game_mode")]
     pub game_mode: String,
+    /// Player-built custom Blueprint structures & TARDIS interiors
+    #[serde(default)]
+    pub buildings: Vec<PlacedBuilding>,
+    /// Player's emotional Home Base anchor coordinates
+    #[serde(default)]
+    pub home_base: (i32, i32),
 }
 
 impl SaveData {
     pub fn current_save_version() -> i32 {
-        3
+        4
     }
 }

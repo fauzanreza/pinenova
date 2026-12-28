@@ -232,6 +232,31 @@ pub fn get_item_def(item_id: &str) -> Option<ItemDef> {
             description: "Pasang di mana saja untuk menghangatkan malam & tidur sampai pagi!".into(),
             max_stack: 99, hunger_restore: 0.0, health_restore: 0.0,
         },
+        "herbal_medicine" => ItemDef {
+            item_id: "herbal_medicine".into(), name: "Jamu / Obat Herbal".into(), category: "food".into(),
+            description: "Obat darurat dari Klinik! Langsung menyembuhkan sakit & +40 Nyawa.".into(),
+            max_stack: 99, hunger_restore: 10.0, health_restore: 40.0,
+        },
+        "corn_seed" => ItemDef {
+            item_id: "corn_seed".into(), name: "Benih Jagung Emas".into(), category: "seed".into(),
+            description: "Tanam di tanah cangkulan — panen Jagung Emas (jual 70 G)!".into(),
+            max_stack: 99, hunger_restore: 0.0, health_restore: 0.0,
+        },
+        "corn" => ItemDef {
+            item_id: "corn".into(), name: "Jagung Emas".into(), category: "food".into(),
+            description: "Hasil panen favorit pasar (+35 Lapar, +15 Nyawa, jual 70 G)!".into(),
+            max_stack: 99, hunger_restore: 35.0, health_restore: 15.0,
+        },
+        "coffee_seed" => ItemDef {
+            item_id: "coffee_seed".into(), name: "Benih Kopi Pinus".into(), category: "seed".into(),
+            description: "Komoditas ekspor mahal! Panen Biji Kopi Premium (jual 125 G)!".into(),
+            max_stack: 99, hunger_restore: 0.0, health_restore: 0.0,
+        },
+        "coffee_bean" => ItemDef {
+            item_id: "coffee_bean".into(), name: "Biji Kopi Premium".into(), category: "resource".into(),
+            description: "Biji kopi aromatik kelas atas! Jual 125 G di Pasar (lebih tinggi saat tren!).".into(),
+            max_stack: 99, hunger_restore: 0.0, health_restore: 0.0,
+        },
         _ => return crate::game::mods::get_mod_item(item_id),
     };
     Some(def)
@@ -373,12 +398,20 @@ pub struct ShopOffer {
 
 pub fn get_shop_offers() -> Vec<ShopOffer> {
     vec![
-        ShopOffer { item_id: "wheat_seed".into(), name: "Benih Gandum".into(), description: "Tanam di tanah cangkulan.".into(), buy_price: 15 },
-        ShopOffer { item_id: "strawberry_seed".into(), name: "Benih Stroberi".into(), description: "Panen Stroberi manis bernilai tinggi (jual 55 G)!".into(), buy_price: 35 },
-        ShopOffer { item_id: "bread".into(), name: "Roti Hangat".into(), description: "Pulihkan +55 Lapar & +20 Nyawa.".into(), buy_price: 30 },
-        ShopOffer { item_id: "berry_jam".into(), name: "Selai Beri".into(), description: "Pulihkan +45 Lapar & +25 Nyawa (juga syarat lamaran!).".into(), buy_price: 45 },
-        ShopOffer { item_id: "campfire".into(), name: "Api Unggun".into(), description: "Pasang di mana saja untuk berkemah.".into(), buy_price: 40 },
-        ShopOffer { item_id: "fence".into(), name: "Pagar Kayu".into(), description: "Hias halaman rumah & kebunmu.".into(), buy_price: 20 },
+        // 🌾 Koperasi & Benih Beragam
+        ShopOffer { item_id: "wheat_seed".into(), name: "Benih Gandum".into(), description: "🌾 Koperasi: Tanam di tanah cangkulan (panen 25 G).".into(), buy_price: 15 },
+        ShopOffer { item_id: "strawberry_seed".into(), name: "Benih Stroberi".into(), description: "🌾 Koperasi: Panen Stroberi manis (jual 55 G)!".into(), buy_price: 35 },
+        ShopOffer { item_id: "corn_seed".into(), name: "Benih Jagung Emas".into(), description: "🌾 Koperasi: Panen Jagung Emas bernilai tinggi (jual 70 G)!".into(), buy_price: 40 },
+        ShopOffer { item_id: "coffee_seed".into(), name: "Benih Kopi Pinus".into(), description: "🌾 Koperasi: Komoditas premium ekspor (jual 125 G)!".into(), buy_price: 70 },
+        ShopOffer { item_id: "herbal_medicine".into(), name: "Jamu / Obat Herbal".into(), description: "💊 Kesehatan: Sembuhkan sakit di mana saja +40 Nyawa!".into(), buy_price: 30 },
+        ShopOffer { item_id: "bread".into(), name: "Roti Hangat".into(), description: "🍞 Makanan: Pulihkan +55 Lapar & +20 Nyawa.".into(), buy_price: 30 },
+        ShopOffer { item_id: "berry_jam".into(), name: "Selai Beri".into(), description: "🍓 Makanan: +45 Lapar, +25 Nyawa (syarat lamaran!).".into(), buy_price: 45 },
+        // 🧱 Toko Bahan Bangunan (untuk Cetak Biru [B] & renovasi!)
+        ShopOffer { item_id: "wood".into(), name: "Kayu Bangunan".into(), description: "🧱 Toko Bangunan: Bahan utama dinding & atap Cetak Biru [B].".into(), buy_price: 12 },
+        ShopOffer { item_id: "stone".into(), name: "Batu Pondasi".into(), description: "🧱 Toko Bangunan: Bahan pondasi & dinding batu Cetak Biru [B].".into(), buy_price: 15 },
+        ShopOffer { item_id: "iron_ore".into(), name: "Biji Besi Proyek".into(), description: "🧱 Toko Bangunan: Bahan rangka besi proyek & peralatan.".into(), buy_price: 45 },
+        ShopOffer { item_id: "fence".into(), name: "Pagar Kayu".into(), description: "🧱 Toko Bangunan: Hias halaman rumah & kebunmu.".into(), buy_price: 20 },
+        ShopOffer { item_id: "campfire".into(), name: "Api Unggun".into(), description: "🏕️ Peralatan: Pasang di mana saja untuk berkemah.".into(), buy_price: 40 },
     ]
 }
 
@@ -397,6 +430,9 @@ pub fn get_sell_price(item_id: &str) -> i32 {
         "bread" => 28,
         "wheat" => 25,
         "strawberry" => 55,
+        "corn" => 70,
+        "coffee_bean" => 125,
+        "herbal_medicine" => 20,
         "fish_carp" => 35,
         "fish_salmon" => 65,
         "fish_golden_koi" => 180,
@@ -506,4 +542,23 @@ pub fn consume_from_slot(inventory: &mut Vec<Option<InventorySlot>>, slot_idx: u
         return true;
     }
     false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_inventory_no_duplication_and_stack_conservation() {
+        let mut inv = vec![None; INVENTORY_SIZE];
+        assert!(add_item(&mut inv, "wood", 50));
+        assert_eq!(count_item(&inv, "wood"), 50);
+        assert!(add_item(&mut inv, "wood", 60)); // splits cleanly across 2 stacks (99 + 11)
+        assert_eq!(count_item(&inv, "wood"), 110);
+        assert!(consume_item(&mut inv, "wood", 35));
+        assert_eq!(count_item(&inv, "wood"), 75);
+        // Consuming more than owned must fail cleanly without partial loss
+        assert!(!consume_item(&mut inv, "wood", 999));
+        assert_eq!(count_item(&inv, "wood"), 75);
+    }
 }

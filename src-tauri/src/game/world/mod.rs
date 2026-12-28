@@ -1,5 +1,6 @@
 pub mod chunk;
 pub mod infinite;
+pub mod culture;
 
 use noise::{NoiseFn, Perlin};
 use rand::rngs::StdRng;
@@ -211,6 +212,7 @@ pub fn generate_world(seed: u32, width: i32, height: i32, terrain_type: &str, st
         height,
         tile_size: 32,
         terrain_type: terrain_type.to_string(),
+        structure_type: "Village".to_string(),
         chunks: vec![chunk],
     }
 }

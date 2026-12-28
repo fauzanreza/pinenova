@@ -8,6 +8,10 @@ fn default_gold() -> i32 {
     120
 }
 
+fn default_player_gender() -> String {
+    "Laki-laki".to_string()
+}
+
 /// Canonical direction for entity facing.
 /// All gameplay and rendering code must use this enum,
 /// never raw strings for direction.
@@ -70,6 +74,15 @@ pub struct PlayerData {
     /// Economy: Gold coins (Stardew-style)
     #[serde(default = "default_gold")]
     pub gold: i32,
+    /// Rare random illness (e.g. "Demam Ringan" | "Flu Hutan") treated at the Clinic!
+    #[serde(default)]
+    pub illness: Option<String>,
+    /// Owned businesses/ventures for daily passive income ("market_stall", "coffee_shop", etc.)
+    #[serde(default)]
+    pub owned_businesses: Vec<String>,
+    /// Player gender ("Laki-laki" | "Perempuan") synced from chosen skin/profile!
+    #[serde(default = "default_player_gender")]
+    pub gender: String,
 }
 
 impl Default for PlayerData {
@@ -87,6 +100,9 @@ impl Default for PlayerData {
             hunger: 100.0,
             max_hunger: 100.0,
             gold: 120,
+            illness: None,
+            owned_businesses: Vec::new(),
+            gender: default_player_gender(),
         }
     }
 }

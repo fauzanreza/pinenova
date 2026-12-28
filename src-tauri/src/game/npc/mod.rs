@@ -225,6 +225,21 @@ pub struct NpcData {
     /// Consecutive days in relationship crisis (low intimacy/commitment). At >= 2 -> autonomous breakup/divorce!
     #[serde(default)]
     pub crisis_days: i32,
+    /// True when the NPC has walked home and entered their house for the night!
+    #[serde(default)]
+    pub is_indoors: bool,
+    /// Name of the house this NPC owns / lives in (matches house entity state)
+    #[serde(default)]
+    pub home_name: String,
+    /// Realistic Pregnancy Cycle: "" | "early_signs" | "trimester_1" | "trimester_2" | "trimester_3" | "labor"
+    #[serde(default)]
+    pub pregnancy_stage: String,
+    /// Days pregnant (1 in-game day = 1 month; reaches labor at Day 9!)
+    #[serde(default)]
+    pub pregnancy_days: i32,
+    /// True when a newborn baby (`age_stage == "baby"`) is resting in the home crib (vs carried in player's arms!)
+    #[serde(default)]
+    pub in_crib: bool,
     #[serde(skip)]
     pub greet_cooldown: f32,
     #[serde(skip)]
@@ -347,6 +362,11 @@ impl NpcData {
             partner_desire_text: None,
             days_since_talked: 0,
             crisis_days: 0,
+            is_indoors: false,
+            home_name: String::new(),
+            pregnancy_stage: String::new(),
+            pregnancy_days: 0,
+            in_crib: false,
             greet_cooldown: 2.0,
             emote_timer: 0.0,
             move_timer: 0.4,
@@ -401,7 +421,13 @@ impl NpcData {
         };
         let trait_name = TRAITS[rng.gen_range(0..TRAITS.len())];
         let (fav_id, fav_name) = FAV_GIFTS[rng.gen_range(0..FAV_GIFTS.len())];
-        let sprite = if is_female { "npc_maya" } else { "npc_bram" };
+        let female_pool = ["npc_nala", "skin_florist", "npc_sinta", "npc_maya"];
+        let male_pool = ["npc_bima", "npc_bram", "skin_adventurer", "skin_blacksmith"];
+        let sprite = if is_female {
+            female_pool[rng.gen_range(0..female_pool.len())]
+        } else {
+            male_pool[rng.gen_range(0..male_pool.len())]
+        };
         let full_name = format!("{} {}", first, family_name);
 
         let lines = if is_player_child {
@@ -439,6 +465,35 @@ impl NpcData {
         child.relationship_points = if is_player_child { 600 } else { 200 };
         child.relationship_status = if is_player_child { "Anak".to_string() } else { "Kenalan".to_string() };
         child
+    }
+
+    /// Spawns a newborn baby (`age_stage = "baby"`, resting inside the home crib!)
+    /// Delivered at the Clinic after a full 9-day (9-month) pregnancy cycle!
+    pub fn spawn_newborn_baby(
+        child_num: usize,
+        family_name: &str,
+        parent_a_name: &str,
+        parent_b_name: &str,
+        home_x: i32,
+        home_y: i32,
+        home_name: &str,
+    ) -> Self {
+        let mut baby = Self::spawn_child(child_num, family_name, parent_a_name, parent_b_name, true, home_x, home_y);
+        baby.age_stage = "baby".to_string();
+        baby.age_days = 0;
+        baby.age_years = 0;
+        baby.in_crib = true;
+        baby.is_indoors = true;
+        baby.home_x = home_x;
+        baby.home_y = home_y;
+        baby.home_name = home_name.to_string();
+        baby.job = "Bayi Baru Lahir".to_string();
+        baby.current_activity = format!("Tidur pulas di boks bayi ({})", home_name);
+        baby.dialogue = vec![
+            "Goo-goo~ gaa-gaa~ ♥".to_string(),
+            "*Bayi tersenyum manis melihatmu!* 👶✨".to_string(),
+        ];
+        baby
     }
 
     /// Applies explicit lightweight JSON/profile metadata directly in O(1) (no guessing!).
@@ -548,8 +603,49 @@ impl NpcData {
     }
 
     /// Generates a fresh, emotionally meaningful Partner Desire / Mini-Quest!
+    /// During pregnancy, automatically generates real-world prenatal support quests & education for the husband!
     pub fn roll_partner_desire(&mut self) {
         if !self.is_romantic_partner() {
+            return;
+        }
+        if !self.pregnancy_stage.is_empty() {
+            let (kind, target, text) = match self.pregnancy_stage.as_str() {
+                "early_signs" => (
+                    "clinic_check",
+                    "clinic",
+                    "Aku agak mual & pusing pagi ini... temani aku periksa ke Klinik ya sayang? 🩺".to_string(),
+                ),
+                "trimester_1" => {
+                    let mut rng = rand::thread_rng();
+                    if rng.gen_bool(0.5) {
+                        ("item", "apple", "🤰 Trimester 1 (Mual Pagi): Lagi ngidam buah segar! Bawakan 1x Apel Hutan ya sayang 🍎".to_string())
+                    } else {
+                        ("hug", "hug", "🤰 Trimester 1 (Hormon Sensitif): Aku agak lemas & cemas... peluk aku dong [H] 🤗".to_string())
+                    }
+                }
+                "trimester_2" => {
+                    let mut rng = rand::thread_rng();
+                    if rng.gen_bool(0.5) {
+                        ("item", "bread", "🤰 Trimester 2 (Ngidam): Lagi ingin banget makan 1x Roti Hangat! 🍞".to_string())
+                    } else {
+                        ("follow", "follow", "🤰 Trimester 2 (Jalan Santai): Ajak aku jalan santai bergandengan [G] biar sehat ya sayang! 🤝".to_string())
+                    }
+                }
+                "trimester_3" => (
+                    "hug",
+                    "hug",
+                    "🤰 Trimester 3 (Menjelang Lahiran): Pinggangku pegal & agak gugup... peluk & tenangkan aku ya sayang [H] ♥".to_string(),
+                ),
+                "labor" => (
+                    "clinic_labor",
+                    "clinic",
+                    "🏥 KONTRAKSI! Sudah waktunya melahirkan! Segera ke Klinik untuk proses persalinan!! 👶".to_string(),
+                ),
+                _ => ("hug", "hug", "Peluk aku ya sayang [H] 🤗".to_string()),
+            };
+            self.partner_desire_kind = Some(kind.to_string());
+            self.partner_desire_target = Some(target.to_string());
+            self.partner_desire_text = Some(text);
             return;
         }
         let mut rng = rand::thread_rng();
@@ -588,12 +684,14 @@ impl NpcData {
     }
 
     /// Adds relationship points and updates automatic friendship tiers.
+    /// Note: "Keluarga" (e.g. Kakek Darma) stays "Keluarga" all the way up to 10/10 hearts!
     pub fn add_affinity(&mut self, delta: i32) {
         self.relationship_points = (self.relationship_points + delta).clamp(0, 1000);
         if self.is_animal
             || self.relationship_status == "Pacar"
             || self.relationship_status == "Pasangan"
             || self.relationship_status == "Anak"
+            || self.relationship_status == "Keluarga"
             || self.relationship_status == "Menikah"
         {
             return;
@@ -672,12 +770,16 @@ impl NpcData {
 
     /// Advance NPC AI step-by-step using O(1) infinite terrain sampling + Smart Player Awareness!
     /// Automatically sleeps NPCs farther than 96 tiles from the player for zero distant CPU cost.
+    #[allow(clippy::too_many_arguments)]
     pub fn tick(
         &mut self,
         dt: f32,
         current_hour: f32,
         seed: u32,
         terrain_type: &str,
+        structure_type: &str,
+        world_w: i32,
+        world_h: i32,
         player_pos: (i32, i32),
         held_item_id: Option<&str>,
         other_positions: &[(i32, i32)],
@@ -739,7 +841,9 @@ impl NpcData {
                 if (nx, ny) == player_pos || other_positions.contains(&(nx, ny)) {
                     continue;
                 }
-                if infinite::sample_base_tile(seed, terrain_type, nx, ny).is_walkable() {
+                if infinite::is_within_world_bounds(nx, ny, world_w, world_h)
+                    && infinite::sample_base_tile_for_mode(seed, terrain_type, structure_type, nx, ny).is_walkable()
+                {
                     self.x = nx;
                     self.y = ny;
                     self.direction = dir.to_string();
@@ -748,6 +852,53 @@ impl NpcData {
                 }
             }
             return;
+        }
+
+        if !self.is_animal && self.age_stage == "baby" {
+            self.is_indoors = true;
+            self.x = self.home_x;
+            self.y = self.home_y;
+            self.state = "idle".to_string();
+            return;
+        }
+
+        if !self.is_animal && !self.following_player {
+            let is_player_spouse = self.spouse_id.as_deref() == Some("player");
+            // Married spouse stays home evenings & mornings (respecting their real career hours!)
+            let is_sleep_time = if is_player_spouse {
+                let is_shopkeeper = self.job.to_lowercase().contains("koperasi");
+                if is_shopkeeper {
+                    current_hour >= 18.5 || current_hour < 7.75
+                } else {
+                    current_hour >= 18.5 || current_hour < 8.5
+                }
+            } else {
+                current_hour >= 19.5 || current_hour < 6.5
+            };
+            if is_sleep_time {
+                let dist_home = (self.x - self.home_x).abs() + (self.y - self.home_y).abs();
+                if dist_home <= 1 {
+                    self.is_indoors = true;
+                    self.state = "idle".to_string();
+                    self.current_activity = if is_player_spouse {
+                        format!("Menunggumu di dalam {}", self.home_name)
+                    } else {
+                        format!("Istirahat di {}", self.home_name)
+                    };
+                    return;
+                } else {
+                    self.is_indoors = false;
+                    self.target_x = self.home_x;
+                    self.target_y = self.home_y;
+                    self.current_activity = format!("Pulang ke {}", self.home_name);
+                }
+            } else if self.is_indoors {
+                // Morning wakeup: step back outside!
+                self.is_indoors = false;
+                self.current_activity = format!("Keluar dari {} pagi hari", self.home_name);
+            }
+        } else {
+            self.is_indoors = false;
         }
 
         // Smart Player-Aware Social AI: notice player within 3 tiles, face them, react by relationship tier!
@@ -785,6 +936,14 @@ impl NpcData {
                                 "Hehe, kamu makin manis aja hari ini 💕",
                             ];
                             self.trigger_reaction("blush", lines[rng.gen_range(0..lines.len())], 4.2);
+                        }
+                        "Keluarga" => {
+                            let lines = [
+                                "Sudah makan belum, nak? Jangan terlalu memaksakan diri bekerja ya ♥",
+                                "Kakek senang sekali melihatmu bersemangat di halaman ini, nak!",
+                                "Kalau lelah, istirahatlah di gubukmu atau mampir minum teh bersama kakek.",
+                            ];
+                            self.trigger_reaction("happy", lines[rng.gen_range(0..lines.len())], 4.2);
                         }
                         "Anak" => {
                             let lines = [
@@ -891,10 +1050,10 @@ impl NpcData {
         for (sx, sy, dir) in candidates {
             let nx = self.x + sx;
             let ny = self.y + sy;
-            if nx.abs() > max_coord || ny.abs() > max_coord {
+            if !infinite::is_within_world_bounds(nx, ny, world_w, world_h) {
                 continue;
             }
-            if !infinite::sample_base_tile(seed, terrain_type, nx, ny).is_walkable() {
+            if !infinite::sample_base_tile_for_mode(seed, terrain_type, structure_type, nx, ny).is_walkable() {
                 continue;
             }
             if (nx, ny) == player_pos || other_positions.contains(&(nx, ny)) {
@@ -1029,9 +1188,83 @@ pub fn simulate_village_day(npcs: &mut Vec<NpcData>, seed: u32, terrain_type: &s
                 }
             }
         }
-        if npc.age_stage == "child" && npc.age_days >= 6 {
+        // Realistic 9-Day (= 9-Month) Pregnancy Cycle progression!
+        if !npc.pregnancy_stage.is_empty() && npc.spouse_id.as_deref() == Some("player") {
+            match npc.pregnancy_stage.as_str() {
+                "early_signs" => {
+                    npc.pregnancy_days += 1;
+                    npc.roll_partner_desire();
+                    npc.trigger_reaction(
+                        "wave",
+                        "Sayang... pagi ini aku mual dan agak pusing. Coba temani aku periksa ke Klinik yuk? 🩺",
+                        6.0,
+                    );
+                    news.push(format!(
+                        "🩺 {} merasa mual pagi ini! Pergilah ke Klinik (Dokter Sari) untuk memeriksakannya.",
+                        npc.name
+                    ));
+                }
+                "trimester_1" | "trimester_2" | "trimester_3" => {
+                    npc.pregnancy_days += 1;
+                    let month = npc.pregnancy_days.min(9);
+                    if npc.pregnancy_days >= 9 {
+                        npc.pregnancy_stage = "labor".to_string();
+                        npc.roll_partner_desire();
+                        npc.trigger_reaction(
+                            "sparkle",
+                            "Sayang!! Perutku kontraksi! Bayi kita mau lahir sekarang! Bawa aku ke Klinik!! 🏥👶",
+                            7.0,
+                        );
+                        news.push(format!(
+                            "🚨🏥 PERSALINAN! {} memasuki Bulan ke-9 & siap melahirkan! Segera ke Klinik sekarang!",
+                            npc.name
+                        ));
+                    } else if npc.pregnancy_days >= 7 {
+                        npc.pregnancy_stage = "trimester_3".to_string();
+                        npc.roll_partner_desire();
+                        news.push(format!(
+                            "🤰 Kehamilan {} memasuki Bulan ke-{} (Trimester 3). Dampingi & tenangkan hatinya menjelang persalinan!",
+                            npc.name, month
+                        ));
+                    } else if npc.pregnancy_days >= 4 {
+                        npc.pregnancy_stage = "trimester_2".to_string();
+                        npc.roll_partner_desire();
+                        news.push(format!(
+                            "🤰 Kehamilan {} memasuki Bulan ke-{} (Trimester 2). Penuhi ngidamnya & ajak jalan santai!",
+                            npc.name, month
+                        ));
+                    } else {
+                        npc.roll_partner_desire();
+                        news.push(format!(
+                            "🤰 Kehamilan {} memasuki Bulan ke-{} (Trimester 1). Beri perhatian, pelukan, & buah segar!",
+                            npc.name, month
+                        ));
+                    }
+                }
+                "labor" => {
+                    npc.roll_partner_desire();
+                    news.push(format!(
+                        "🚨🏥 {} masih menunggu proses persalinan! Segera pergi ke Klinik untuk melahirkan bayi kalian!",
+                        npc.name
+                    ));
+                }
+                _ => {}
+            }
+        }
+
+        // Realistic, steady child growth: Baby (0-5 days) -> Child (6-17 days) -> Adult (18+ days)!
+        if npc.age_stage == "baby" && npc.age_days >= 6 {
+            npc.age_stage = "child".to_string();
+            npc.age_years = 4;
+            npc.in_crib = false;
+            npc.is_indoors = false;
+            npc.job = "Anak Kecil".to_string();
+            npc.current_activity = "Belajar berjalan & bermain ceria".to_string();
+            news.push(format!("👣 {} kini mulai belajar berjalan & tumbuh menjadi balita ceria!", npc.name));
+        } else if npc.age_stage == "child" && npc.age_days >= 18 {
             npc.age_stage = "adult".to_string();
             npc.age_years = 18;
+            npc.job = "Warga Muda".to_string();
             news.push(format!("🎂 {} kini sudah tumbuh dewasa (18 thn)!", npc.name));
         }
     }
@@ -1170,43 +1403,59 @@ pub fn ensure_village_npcs_for_region(
         };
         let fam = FAMILY_NAMES[((sh >> 8) as usize) % FAMILY_NAMES.len()];
         let (fav_id, fav_name) = FAV_GIFTS[((sh >> 16) as usize) % FAV_GIFTS.len()];
-        let (job, act) = JOBS[((sh >> 24) as usize) % JOBS.len()];
+        let (job, act) = if slot == 0 {
+            ("Penjaga Koperasi", "Melayani warga di Koperasi Desa (08:00-18:00)")
+        } else {
+            JOBS[((sh >> 24) as usize) % JOBS.len()]
+        };
         let trait_name = TRAITS[((sh >> 32) as usize) % TRAITS.len()];
         let age_years = 19 + (((sh >> 40) % 24) as i32);
+        let female_sprites = ["npc_maya", "npc_ratna", "npc_sinta", "npc_nala", "skin_florist"];
+        let male_sprites = ["npc_bram", "npc_bima", "skin_blacksmith", "skin_adventurer", "npc_oren"];
         let sprite = if is_female {
-            "npc_maya"
-        } else if age_years >= 40 {
+            female_sprites[((sh >> 44) as usize) % female_sprites.len()]
+        } else if age_years >= 42 {
             "npc_oren"
         } else {
-            "npc_bram"
+            male_sprites[((sh >> 44) as usize) % (male_sprites.len() - 1)]
         };
-        let (nx, ny) = find_walkable_near(seed, terrain_type, vx + (slot as i32 - 1) * 2, vy + 2);
-
-        npcs.push(
-            NpcData::new_villager_with_job(
-                &id,
-                &format!("{} {}", first, fam),
-                fam,
-                trait_name,
-                job,
-                act,
-                fav_id,
-                fav_name,
-                sprite,
-                nx,
-                ny,
-                v_garden_x,
-                v_garden_y,
-                vx,
-                vy,
-                vec![
-                    format!("Selamat datang di Desa ({},{})! Aku {} {}, seorang {}.", rx, ry, first, fam, job),
-                    format!("Kalau kamu mampir lagi, aku suka sekali {} lho!", fav_name),
-                    "Luar biasa kamu menjelajah sejauh ini di dunia tak terbatas Pinenova!".to_string(),
-                ],
-            )
-            .with_metadata(gender, age_years, None, None),
-        );
+        let (home_dx, home_dy) = match slot {
+            0 => (5, 6),   // Koperasi Desa
+            1 => (-5, -2), // NW Cottage
+            _ => (5, -2),  // NE Cottage
+        };
+        let (nx, ny) = find_walkable_near(seed, terrain_type, vx + home_dx, vy + home_dy);
+        let mut villager = NpcData::new_villager_with_job(
+            &id,
+            &format!("{} {}", first, fam),
+            fam,
+            trait_name,
+            job,
+            act,
+            fav_id,
+            fav_name,
+            sprite,
+            nx,
+            ny,
+            v_garden_x,
+            v_garden_y,
+            vx,
+            vy,
+            vec![
+                format!("Selamat datang di Desa ({},{})! Aku {} {}, seorang {}.", rx, ry, first, fam, job),
+                format!("Kalau kamu mampir lagi, aku suka sekali {} lho!", fav_name),
+                "Luar biasa kamu menjelajah sejauh ini di dunia tak terbatas Pinenova!".to_string(),
+            ],
+        )
+        .with_metadata(gender, age_years, None, None);
+        villager.home_x = vx + home_dx;
+        villager.home_y = vy + home_dy;
+        villager.home_name = if slot == 0 {
+            format!("Koperasi Desa ({},{})", rx, ry)
+        } else {
+            format!("Rumah {} {}", first, fam)
+        };
+        npcs.push(villager);
     }
 
     // 2 farm animals per discovered village
@@ -1222,17 +1471,294 @@ pub fn ensure_village_npcs_for_region(
     }
 }
 
-/// Spawns starter villagers (plus 2 extra generatively named villagers!), Mod NPCs,
-/// farm/meadow animals, and 3 forest slimes right around the Starter Village `(7, -6)` & spawn `(0, 0)`.
+/// Backward-compatible default NPC spawner (defaults to `"Village"` mode).
 pub fn spawn_default_npcs(seed: u32, terrain_type: &str) -> Vec<NpcData> {
-    let (cx, cy) = (0, 0);
-    let (plaza_x, plaza_y) = infinite::region_village_center(seed, 0, 0).unwrap_or((7, -6));
-    let garden_x = plaza_x + 5;
-    let garden_y = plaza_y;
+    spawn_default_npcs_for_mode(seed, terrain_type, "Village")
+}
 
-    let (mx, my) = find_walkable_near(seed, terrain_type, plaza_x - 1, plaza_y + 1);
-    let (bx, by) = find_walkable_near(seed, terrain_type, plaza_x - 5, plaza_y - 4);
-    let (ox, oy) = find_walkable_near(seed, terrain_type, plaza_x + 1, plaza_y + 1);
+/// Spawns mode-appropriate starter NPCs & wildlife:
+/// - `"None"` (Wilderness): pure nature wildlife + slimes, ZERO villagers/Grandpa!
+/// - `"City"` (Grand City): Mayor Ardi + urban citizens, shopkeepers, & city kids (NO Grandpa Darma)!
+/// - `"Village"` (Default): Grandpa Darma + Surya + Starter Village at `(20, 0)`!
+pub fn spawn_default_npcs_for_mode(seed: u32, terrain_type: &str, structure_type: &str) -> Vec<NpcData> {
+    let mode_low = structure_type.to_lowercase();
+
+    // =========================================================================
+    // MODE A: "None" (Alam Liar Kosong) — No starter villagers, only nature & wildlife!
+    // =========================================================================
+    if mode_low == "none" {
+        let mut list = vec![
+            NpcData::new_animal("animal_wild_horse", "Kuda Liar", "animal_horse", -5, 2, vec!["*Kuda liar mengendus angin bebas* 🐴✨".into()]),
+            NpcData::new_animal("animal_rabbit_1", "Kelinci Liar", "animal_rabbit", 4, 2, vec!["*lompat lincah* ♥".into()]),
+            NpcData::new_animal("animal_rabbit_2", "Kelinci Liar", "animal_rabbit", -3, -4, vec!["*telinga bergerak lucu* ♥".into()]),
+            NpcData::new_animal("animal_sheep_1", "Domba Gunung", "animal_sheep", 6, -3, vec!["Mbeee~ ♥".into()]),
+            NpcData::new_animal("animal_chicken_1", "Ayam Hutan", "animal_chicken", -6, -2, vec!["Petok petok~ ♥".into()]),
+        ];
+        for (idx, (ox, oy)) in [(-11, -9), (12, 10), (-10, 11)].iter().enumerate() {
+            let (sx, sy) = find_walkable_near(seed, terrain_type, *ox, *oy);
+            let mut slime = NpcData::new_animal(
+                &format!("mob_slime_{}", idx + 1),
+                "Slime Hijau",
+                "mob_slime",
+                sx,
+                sy,
+                vec!["*boing boing* (Gunakan Pedang untuk melawannya!)".into()],
+            );
+            slime.definition_id = "character.mob.slime".to_string();
+            slime.relationship_status = "Monster".to_string();
+            list.push(slime);
+        }
+        return list;
+    }
+
+    // =========================================================================
+    // MODE B: "City" (Kota Pinenova) — Mayor Ardi, Urban Citizens, Co-op, & City Kids (NO Kakek Darma!)
+    // =========================================================================
+    if mode_low == "city" {
+        let mut list = vec![
+            {
+                let mut n = NpcData::new_villager_with_job(
+                    "npc_mayor_ardi",
+                    "Wali Kota Ardi",
+                    "Nugraha",
+                    "Bijaksana",
+                    "Wali Kota",
+                    "Memimpin revitalisasi di Balai Kota",
+                    "bread",
+                    "Roti Hangat",
+                    "npc_oren",
+                    8,
+                    -5,
+                    2,
+                    2,
+                    0,
+                    2,
+                    vec![
+                        "Selamat datang di Kota Pinenova, nak! Terima kasih sudah menjawab surat panggilanku.".to_string(),
+                        "Rumah Kota di sudut barat laut boulevard (-8, -6) sekarang resmi jadi rumah pertamamu!".to_string(),
+                        "Gunakan Cetak Biru [B] kapan saja untuk merancang bangunan baru dan menghidupkan kembali kota ini!".to_string(),
+                    ],
+                ).with_metadata("Laki-laki", 48, Some("Aman"), Some("Waktu Berkualitas"));
+                n.home_name = "Balai Kota (Wali Kota Ardi)".to_string();
+                n.relationship_points = 400;
+                n.relationship_status = "Sahabat".to_string();
+                n
+            },
+            {
+                let mut n = NpcData::new_villager_with_job(
+                    "npc_maya",
+                    "Maya Lestari",
+                    "Lestari",
+                    "Ceria",
+                    "Pemilik Kafe & Bunga",
+                    "Meracik bunga & kopi di Kafe Kota",
+                    "flower",
+                    "Bunga Liar",
+                    "npc_maya",
+                    8,
+                    8,
+                    4,
+                    4,
+                    2,
+                    3,
+                    vec![
+                        "Hai arsitek baru! Kafe & Toko Bungaku ada di tenggara alun-alun kota lho!".to_string(),
+                        "Boulevard kota akhirnya terasa ramai lagi sejak kamu datang!".to_string(),
+                        "Kalau kamu punya Bunga Liar segar, aku suka banget!".to_string(),
+                    ],
+                ).with_metadata("Perempuan", 23, Some("Aman"), Some("Kata-Kata Afirmasi"));
+                n.home_name = "Kafe & Toko Bunga Maya".to_string();
+                n
+            },
+            {
+                let mut n = NpcData::new_villager_with_job(
+                    "npc_bram",
+                    "Bram Wijaya",
+                    "Wijaya",
+                    "Pekerja Keras",
+                    "Kontraktor & Pandai Besi",
+                    "Menyiapkan bahan bangunan kota",
+                    "iron_ore",
+                    "Biji Besi",
+                    "npc_bram",
+                    -8,
+                    -11,
+                    -3,
+                    -2,
+                    -2,
+                    2,
+                    vec![
+                        "Yo! Aku Bram, kontraktor di kota ini. Butuh bantuan bangun gedung baru?".to_string(),
+                        "Biji Besi dari luar lingkar kota sangat berharga buat proyek-proyek besar!".to_string(),
+                        "Senang akhirnya ada rekan kerja yang punya visi besar buat kota ini!".to_string(),
+                    ],
+                ).with_metadata("Laki-laki", 27, Some("Menghindar"), Some("Tindakan Melayani"));
+                n.home_name = "Rumah Bram Wijaya".to_string();
+                n
+            },
+            {
+                let mut n = NpcData::new_villager_with_job(
+                    "npc_ratna_shop",
+                    "Ibu Ratna",
+                    "Sari",
+                    "Ramah",
+                    "Penjaga Koperasi",
+                    "Melayani warga di Koperasi Pusat Kota (08:00-18:00)",
+                    "apple",
+                    "Apel Hutan",
+                    "npc_ratna",
+                    -8,
+                    8,
+                    -8,
+                    8,
+                    -8,
+                    8,
+                    vec![
+                        "Selamat datang di Koperasi Pusat Kota Pinenova! Kami buka setiap hari 08:00 - 18:00.".to_string(),
+                        "Semua benih, makanan hangat, dan hasil panen bisa diperjualbelikan di sini!".to_string(),
+                        "Semoga bisnismu di kota ini makin maju ya nak!".to_string(),
+                    ],
+                ).with_metadata("Perempuan", 38, Some("Aman"), Some("Tindakan Melayani"));
+                n.home_name = "Koperasi Pusat Kota".to_string();
+                n
+            },
+            {
+                let mut n = NpcData::new_villager_with_job(
+                    "npc_city_sinta",
+                    "Sinta Dewi",
+                    "Pratama",
+                    "Kreatif",
+                    "Pustakawan Kota",
+                    "Menjaga Perpustakaan & taman kota",
+                    "berry_jam",
+                    "Selai Beri",
+                    "npc_sinta",
+                    -8,
+                    13,
+                    8,
+                    13,
+                    -2,
+                    -3,
+                    vec![
+                        "Halo! Aku Sinta, aku suka membaca di taman boulevard sambil melihat bunga mekar.".to_string(),
+                        "Kalau kamu punya Selai Beri, itu camilan baca favoritku!".to_string(),
+                    ],
+                ).with_metadata("Perempuan", 24, Some("Cemas"), Some("Waktu Berkualitas"));
+                n.home_name = "Rumah Sinta & Raka".to_string();
+                n
+            },
+            {
+                let mut n = NpcData::new_villager_with_job(
+                    "npc_dokter_sari",
+                    "Dokter Sari",
+                    "Kusuma",
+                    "Penyayang",
+                    "Dokter Klinik",
+                    "Melayani pengobatan, cek kehamilan & persalinan di Klinik",
+                    "flower",
+                    "Bunga Liar",
+                    "npc_dokter",
+                    8,
+                    13,
+                    8,
+                    13,
+                    8,
+                    13,
+                    vec![
+                        "Selamat datang di Klinik Kota Pinenova! Kalau kamu sakit atau pasanganmu mual/siap melahirkan, temui aku ya!".to_string(),
+                        "Menjaga kesehatan & mendampingi istri selama hamil adalah bentuk cinta terbaik!".to_string(),
+                    ],
+                ).with_metadata("Perempuan", 31, Some("Aman"), Some("Tindakan Melayani"));
+                n.home_name = "Klinik Kota Pinenova".to_string();
+                n
+            },
+            {
+                let mut kid = NpcData::new_villager_with_job(
+                    "npc_kid_bima",
+                    "Bima Santoso",
+                    "Santoso",
+                    "Ceria",
+                    "Anak Kota",
+                    "Bermain di Alun-Alun Boulevard",
+                    "apple",
+                    "Apel Hutan",
+                    "npc_bima",
+                    2,
+                    -2,
+                    0,
+                    -2,
+                    -2,
+                    2,
+                    vec![
+                        "Kakak! Boulevard kota ini luas banget buat main kejar-kejaran!".to_string(),
+                        "Rumahku di timur laut jalan lingkar, kalau malam aku langsung pulang!".to_string(),
+                    ],
+                ).with_metadata("Laki-laki", 8, Some("Aman"), Some("Waktu Berkualitas"));
+                kid.age_stage = "child".to_string();
+                kid.home_x = 8;
+                kid.home_y = -11;
+                kid.home_name = "Rumah Keluarga Santoso".to_string();
+                kid
+            },
+            {
+                let mut kid = NpcData::new_villager_with_job(
+                    "npc_kid_nala",
+                    "Nala Lestari",
+                    "Lestari",
+                    "Ramah",
+                    "Anak Kota",
+                    "Melihat bunga di Taman Alun-Alun",
+                    "flower",
+                    "Bunga Liar",
+                    "npc_nala",
+                    -2,
+                    2,
+                    -4,
+                    4,
+                    2,
+                    2,
+                    vec![
+                        "Hai kakak arsitek! Aku Nala! Taman bunga di pinggir plaza cantik banget ya!".to_string(),
+                        "Nanti kakak bangun taman bermain juga ya di kota ini!".to_string(),
+                    ],
+                ).with_metadata("Perempuan", 7, Some("Aman"), Some("Kata-Kata Afirmasi"));
+                kid.age_stage = "child".to_string();
+                kid.home_x = 8;
+                kid.home_y = 8;
+                kid.home_name = "Kafe & Toko Bunga Maya".to_string();
+                kid
+            },
+        ];
+
+        // Friendly park animals + outskirts slimes
+        list.push(NpcData::new_animal("animal_rabbit_1", "Kelinci Taman", "animal_rabbit", -5, -5, vec!["*lompat lucu di taman kota* ♥".into()]));
+        list.push(NpcData::new_animal("animal_rabbit_2", "Kelinci Taman", "animal_rabbit", 5, 5, vec!["*mengendus bunga taman* ♥".into()]));
+        list.push(NpcData::new_animal("animal_horse_city", "Kuda Kota", "animal_horse", -11, -5, vec!["*meringkik gagah di tepi boulevard* 🐴♥".into()]));
+        for (idx, (ox, oy)) in [(-24, -18), (24, 18), (-24, 20)].iter().enumerate() {
+            let (sx, sy) = find_walkable_near(seed, terrain_type, *ox, *oy);
+            let mut slime = NpcData::new_animal(
+                &format!("mob_slime_{}", idx + 1),
+                "Slime Hijau",
+                "mob_slime",
+                sx,
+                sy,
+                vec!["*boing boing* (Gunakan Pedang untuk melawannya!)".into()],
+            );
+            slime.definition_id = "character.mob.slime".to_string();
+            slime.relationship_status = "Monster".to_string();
+            list.push(slime);
+        }
+        return list;
+    }
+
+    // =========================================================================
+    // MODE C: "Village" (Desa + Peternakan Kakek Darma) — Zero-Overlap Coordinates!
+    // =========================================================================
+    let (cx, cy) = (0, 0);
+    let (plaza_x, plaza_y) = infinite::region_village_center(seed, 0, 0).unwrap_or((20, 0));
+    let garden_x = plaza_x + 5;
+    let garden_y = plaza_y + 3;
+
     let (gx, gy) = find_walkable_near(seed, terrain_type, garden_x, garden_y);
     let (hx, hy) = find_walkable_near(seed, terrain_type, plaza_x + 5, plaza_y + 4);
 
@@ -1257,116 +1783,279 @@ pub fn spawn_default_npcs(seed: u32, terrain_type: &str) -> Vec<NpcData> {
     let (g2_job, g2_act) = JOBS[1]; // Penebang Kayu
 
     let mut list = vec![
-        NpcData::new_villager_with_job(
-            "npc_maya",
-            "Maya Lestari",
-            "Lestari",
-            "Ceria",
-            "Penjual Bunga",
-            "Merawat bunga liar di taman desa",
-            "flower",
-            "Bunga Liar",
-            "npc_maya",
-            mx,
-            my,
-            garden_x,
-            garden_y,
-            plaza_x,
-            plaza_y,
-            vec![
-                "Selamat pagi! Bunga liar di dekat kebun desa lagi mekar indah banget hari ini.".to_string(),
-                "Aku paling suka diberi Bunga Liar! Sore nanti biasanya aku santai di alun-alun.".to_string(),
-                "Senang melihat tetangga baru di Pinenova!".to_string(),
-            ],
-        ).with_metadata("Perempuan", 22, Some("Aman"), Some("Kata-Kata Afirmasi")),
-        NpcData::new_villager_with_job(
-            "npc_bram",
-            "Bram Wijaya",
-            "Wijaya",
-            "Pekerja Keras",
-            "Pandai Besi",
-            "Menempa alat di bengkel desa",
-            "iron_ore",
-            "Biji Besi",
-            "npc_bram",
-            bx,
-            by,
-            plaza_x - 5,
-            plaza_y - 4,
-            plaza_x,
-            plaza_y,
-            vec![
-                "Hei! Di atas gunung ada batu Biji Besi yang bagus banget buat ditempa di bengkelku.".to_string(),
-                "Pagi sampai sore aku kerja di bengkel, sore baru kumpul di dekat sumur desa.".to_string(),
-                "Kerja keras di pagi hari bikin sore terasa jauh lebih nikmat!".to_string(),
-            ],
-        ).with_metadata("Laki-laki", 27, Some("Menghindar"), Some("Tindakan Melayani")),
-        NpcData::new_villager_with_job(
-            "npc_oren",
-            "Kakek Oren",
-            "Santoso",
-            "Bijaksana",
-            "Kepala Desa",
-            "Mengawasi alun-alun & warga desa",
-            "berry_jam",
-            "Selai Beri",
-            "npc_oren",
-            ox,
-            oy,
-            plaza_x,
-            plaza_y,
-            plaza_x,
-            plaza_y,
-            vec![
-                "Haha, selamat datang di desa Pinenova, nak! Sumur di alun-alun ini jantung desa kita.".to_string(),
-                "Dunia ini tak terbatas ke segala arah! Jelajahi desa-desa baru di utara, selatan, barat, dan timur.".to_string(),
-                "Selai Beri buatan sendiri itu favoritku di sore hari!".to_string(),
-            ],
-        ).with_metadata("Laki-laki", 62, Some("Aman"), Some("Waktu Berkualitas")),
-        NpcData::new_villager_with_job(
-            "npc_gen_1",
-            &format!("{} {}", gen1_first, gen1_fam),
-            gen1_fam,
-            TRAITS[rng.gen_range(0..TRAITS.len())],
-            g1_job,
-            g1_act,
-            g1_fav,
-            g1_fav_name,
-            "npc_maya",
-            gx,
-            gy,
-            garden_x,
-            garden_y,
-            plaza_x,
-            plaza_y,
-            vec![
-                format!("Halo! Aku {} {}, seorang {} di desa ini.", gen1_first, gen1_fam, g1_job),
-                format!("Kalau kamu punya {}, itu favoritku lho!", g1_fav_name),
-                "Suasana desa Pinenova benar-benar damai ya!".to_string(),
-            ],
-        ).with_metadata("Perempuan", rng.gen_range(20..=29), None, None),
-        NpcData::new_villager_with_job(
-            "npc_gen_2",
-            &format!("{} {}", gen2_first, gen2_fam),
-            gen2_fam,
-            TRAITS[rng.gen_range(0..TRAITS.len())],
-            g2_job,
-            g2_act,
-            g2_fav,
-            g2_fav_name,
-            "npc_bram",
-            hx,
-            hy,
-            plaza_x - 8,
-            plaza_y + 4,
-            plaza_x,
-            plaza_y,
-            vec![
-                format!("Hai! Aku {} {}, kerjaku sebagai {}.", gen2_first, gen2_fam, g2_job),
-                format!("Aku suka sekali {}.", g2_fav_name),
-                "Semoga kita bisa jadi sahabat baik di desa ini!".to_string(),
-            ],
-        ).with_metadata("Laki-laki", rng.gen_range(21..=32), None, None),
+        {
+            let mut n = NpcData::new_villager_with_job(
+                "npc_maya",
+                "Maya Lestari",
+                "Lestari",
+                "Ceria",
+                "Penjual Bunga",
+                "Merawat bunga liar di taman desa",
+                "flower",
+                "Bunga Liar",
+                "npc_maya",
+                plaza_x - 6,
+                plaza_y - 3,
+                garden_x,
+                garden_y,
+                plaza_x,
+                plaza_y,
+                vec![
+                    "Selamat pagi! Bunga liar di dekat kebun desa lagi mekar indah banget hari ini.".to_string(),
+                    "Aku paling suka diberi Bunga Liar! Sore nanti biasanya aku santai di alun-alun.".to_string(),
+                    "Senang melihat tetangga baru di Pinenova!".to_string(),
+                ],
+            ).with_metadata("Perempuan", 22, Some("Aman"), Some("Kata-Kata Afirmasi"));
+            n.home_name = "Rumah Maya Lestari".to_string();
+            n
+        },
+        {
+            let mut n = NpcData::new_villager_with_job(
+                "npc_bram",
+                "Bram Wijaya",
+                "Wijaya",
+                "Pekerja Keras",
+                "Pandai Besi",
+                "Menempa alat di bengkel desa",
+                "iron_ore",
+                "Biji Besi",
+                "npc_bram",
+                plaza_x + 6,
+                plaza_y - 3,
+                plaza_x + 6,
+                plaza_y - 3,
+                plaza_x,
+                plaza_y,
+                vec![
+                    "Hei! Di atas gunung ada batu Biji Besi yang bagus banget buat ditempa di bengkelku.".to_string(),
+                    "Pagi sampai sore aku kerja di bengkel, sore baru kumpul di dekat sumur desa.".to_string(),
+                    "Kerja keras di pagi hari bikin sore terasa jauh lebih nikmat!".to_string(),
+                ],
+            ).with_metadata("Laki-laki", 27, Some("Menghindar"), Some("Tindakan Melayani"));
+            n.home_name = "Rumah Bram Wijaya".to_string();
+            n
+        },
+        {
+            let mut n = NpcData::new_villager_with_job(
+                "npc_darma",
+                "Kakek Darma",
+                "Wirawan",
+                "Penyayang",
+                "Peternak Tua",
+                "Mengurus peternakan lama & menemani Surya",
+                "bread",
+                "Roti Hangat",
+                "npc_darma",
+                2,
+                0,
+                -2,
+                1,
+                0,
+                1,
+                vec![
+                    "Ah, kamu sudah bangun nak? Jangan sungkan, gubuk di sebelah sana sekarang rumahmu.".to_string(),
+                    "Surya senang sekali akhirnya ada yang menemaninya lagi. Kakek sudah tak sekuat dulu...".to_string(),
+                    "Kalau halaman ini kembali hijau dan ramai, hati tua kakek sudah lebih dari bahagia.".to_string(),
+                ],
+            ).with_metadata("Laki-laki", 71, Some("Aman"), Some("Waktu Berkualitas"));
+            n.home_name = "Rumah Kakek Darma".to_string();
+            // Special family bond from the opening story: 4 Hearts ("Keluarga"), grows up to 10/10 Hearts as Family!
+            n.relationship_points = 400;
+            n.relationship_status = "Keluarga".to_string();
+            n
+        },
+        {
+            let mut n = NpcData::new_villager_with_job(
+                "npc_oren",
+                "Kakek Oren",
+                "Santoso",
+                "Bijaksana",
+                "Kepala Desa",
+                "Mengawasi alun-alun & warga desa",
+                "berry_jam",
+                "Selai Beri",
+                "npc_oren",
+                plaza_x - 6,
+                plaza_y + 6,
+                plaza_x,
+                plaza_y,
+                plaza_x,
+                plaza_y,
+                vec![
+                    "Haha, selamat datang di desa Pinenova, nak! Sumur di alun-alun ini jantung desa kita.".to_string(),
+                    "Kalau butuh benih atau menjual hasil panen, mampir ke Koperasi Desa milik Ibu Ratna (buka 08:00 - 18:00)!".to_string(),
+                    "Selai Beri buatan sendiri itu favoritku di sore hari!".to_string(),
+                ],
+            ).with_metadata("Laki-laki", 62, Some("Aman"), Some("Waktu Berkualitas"));
+            n.home_name = "Rumah Kakek Oren".to_string();
+            n
+        },
+        {
+            let mut n = NpcData::new_villager_with_job(
+                "npc_dokter_sari",
+                "Dokter Sari",
+                "Kusuma",
+                "Penyayang",
+                "Dokter Klinik",
+                "Melayani pengobatan, cek kehamilan & persalinan di Klinik Desa",
+                "flower",
+                "Bunga Liar",
+                "npc_dokter",
+                11,
+                -3,
+                11,
+                -3,
+                11,
+                -3,
+                vec![
+                    "Halo! Aku Dokter Sari di Klinik Desa Lembah Pinus. Kalau kamu sakit atau pasanganmu mual/mau melahirkan, datanglah ke Klinik!".to_string(),
+                    "Tips Suami Siaga: saat istri hamil, sabar menghadapi mual, penuhi ngidamnya, dan sering beri pelukan hangat ya!".to_string(),
+                ],
+            ).with_metadata("Perempuan", 31, Some("Aman"), Some("Tindakan Melayani"));
+            n.home_name = "Klinik Desa Lembah Pinus".to_string();
+            n
+        },
+        {
+            let mut n = NpcData::new_villager_with_job(
+                "npc_ratna_shop",
+                "Ibu Ratna",
+                "Sari",
+                "Ramah",
+                "Penjaga Koperasi",
+                "Melayani jual-beli di Koperasi Desa (08:00-18:00)",
+                "apple",
+                "Apel Hutan",
+                "npc_ratna",
+                plaza_x + 6,
+                plaza_y + 6,
+                plaza_x + 6,
+                plaza_y + 6,
+                plaza_x + 6,
+                plaza_y + 6,
+                vec![
+                    "Selamat datang di Koperasi Desa Lembah Pinus! Kami buka setiap hari pukul 08:00 - 18:00.".to_string(),
+                    "Kami menyediakan benih gandum, stroberi, roti hangat, dan membeli hasil panen serta ikanmu!".to_string(),
+                    "Kalau malam koperasi tutup ya nak, mampir lagi besok pagi!".to_string(),
+                ],
+            ).with_metadata("Perempuan", 38, Some("Aman"), Some("Tindakan Melayani"));
+            n.home_name = "Koperasi Desa".to_string();
+            n
+        },
+        {
+            let mut n = NpcData::new_villager_with_job(
+                "npc_gen_1",
+                &format!("{} {}", gen1_first, gen1_fam),
+                gen1_fam,
+                TRAITS[rng.gen_range(0..TRAITS.len())],
+                g1_job,
+                g1_act,
+                g1_fav,
+                g1_fav_name,
+                "npc_sinta",
+                gx,
+                gy,
+                garden_x,
+                garden_y,
+                plaza_x,
+                plaza_y,
+                vec![
+                    format!("Halo! Aku {} {}, seorang {} di desa ini.", gen1_first, gen1_fam, g1_job),
+                    format!("Kalau kamu punya {}, itu favoritku lho!", g1_fav_name),
+                    "Suasana desa Pinenova benar-benar damai ya!".to_string(),
+                ],
+            ).with_metadata("Perempuan", rng.gen_range(20..=29), None, None);
+            n.home_x = plaza_x - 5;
+            n.home_y = plaza_y - 2;
+            n.home_name = "Rumah Maya Lestari".to_string();
+            n
+        },
+        {
+            let mut n = NpcData::new_villager_with_job(
+                "npc_gen_2",
+                &format!("{} {}", gen2_first, gen2_fam),
+                gen2_fam,
+                TRAITS[rng.gen_range(0..TRAITS.len())],
+                g2_job,
+                g2_act,
+                g2_fav,
+                g2_fav_name,
+                "skin_blacksmith",
+                hx,
+                hy,
+                plaza_x - 8,
+                plaza_y + 4,
+                plaza_x,
+                plaza_y,
+                vec![
+                    format!("Hai! Aku {} {}, kerjaku sebagai {}.", gen2_first, gen2_fam, g2_job),
+                    format!("Aku suka sekali {}.", g2_fav_name),
+                    "Semoga kita bisa jadi sahabat baik di desa ini!".to_string(),
+                ],
+            ).with_metadata("Laki-laki", rng.gen_range(21..=32), None, None);
+            n.home_x = plaza_x + 5;
+            n.home_y = plaza_y - 2;
+            n.home_name = "Rumah Bram Wijaya".to_string();
+            n
+        },
+        // Village Children (Boy & Girl) who play around the village plaza and return to their family homes at dusk!
+        {
+            let mut kid = NpcData::new_villager_with_job(
+                "npc_kid_bima",
+                "Bima Santoso",
+                "Santoso",
+                "Ceria",
+                "Anak Desa",
+                "Bermain kejar-kejaran di alun-alun desa",
+                "apple",
+                "Apel Hutan",
+                "npc_bima",
+                plaza_x - 1,
+                plaza_y + 2,
+                plaza_x,
+                plaza_y + 1,
+                plaza_x - 2,
+                plaza_y + 2,
+                vec![
+                    "Kakak! Lihat deh aku bisa lari kenceng banget keliling sumur desa!".to_string(),
+                    "Kakek Oren bilang kalau sudah maghrib aku harus cepat pulang ke rumah.".to_string(),
+                    "Kalau kakak punya Apel Hutan, bagi satu dong kak! Hehe!".to_string(),
+                ],
+            ).with_metadata("Laki-laki", 8, Some("Aman"), Some("Waktu Berkualitas"));
+            kid.age_stage = "child".to_string();
+            kid.home_x = plaza_x - 5;
+            kid.home_y = plaza_y + 6;
+            kid.home_name = "Rumah Kakek Oren".to_string();
+            kid
+        },
+        {
+            let mut kid = NpcData::new_villager_with_job(
+                "npc_kid_nala",
+                "Nala Lestari",
+                "Lestari",
+                "Ramah",
+                "Anak Desa",
+                "Memetik bunga & bermain di taman desa",
+                "flower",
+                "Bunga Liar",
+                "npc_nala",
+                plaza_x + 1,
+                plaza_y + 2,
+                garden_x - 1,
+                garden_y + 1,
+                plaza_x + 1,
+                plaza_y + 1,
+                vec![
+                    "Hai kakak perantau! Aku Nala, adik sepupunya Kak Maya!".to_string(),
+                    "Aku suka sekali lihat kuda Surya di peternakan Kakek Darma!".to_string(),
+                    "Bunga liar di dekat kebun desa wangi banget lho kak!".to_string(),
+                ],
+            ).with_metadata("Perempuan", 7, Some("Aman"), Some("Kata-Kata Afirmasi"));
+            kid.age_stage = "child".to_string();
+            kid.home_x = plaza_x - 5;
+            kid.home_y = plaza_y - 2;
+            kid.home_name = "Rumah Maya Lestari".to_string();
+            kid
+        },
     ];
 
     // Spawn any custom NPCs from enabled Mod Add-Ons right in the Starter Village (with explicit JSON metadata!)
@@ -1399,6 +2088,19 @@ pub fn spawn_default_npcs(seed: u32, terrain_type: &str) -> Vec<NpcData> {
             ),
         );
     }
+
+    // Loyal Ranch Horse "Surya" right beside your starter cabin inside the fenced compound!
+    list.push(NpcData::new_animal(
+        "animal_horse_surya",
+        "Surya (Kuda)",
+        "animal_horse",
+        -4,
+        1,
+        vec![
+            "*Surya meringkik hangat dan menyandarkan kepalanya ke bahumu* 🐴♥".into(),
+            "*Surya mengibas ekornya dengan semangat melihatmu merawat peternakan!* 🐴✨".into(),
+        ],
+    ));
 
     // Farm & meadow animals
     list.push(NpcData::new_animal("animal_chicken_1", "Ayam", "animal_chicken", c1x, c1y, vec!["Petok petok~ ♥".into()]));

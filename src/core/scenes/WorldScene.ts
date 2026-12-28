@@ -3,7 +3,10 @@ import { Player } from '../entities/Player';
 import { Npc } from '../entities/Npc';
 import { TileRenderer } from '../rendering/TileRenderer';
 import { EntityChunkManager } from '../rendering/EntityChunkManager';
+import { BuildingRenderer } from '../rendering/BuildingRenderer';
 import { GameUI } from '../ui/GameUI';
+import { getSelectedSkinGender } from '../ui/SkinMenuUI';
+import { BlueprintDesignerUI } from '../ui/BlueprintDesignerUI';
 import { SoundFX } from '../utils/SoundFX';
 import { TauriBridge, WorldData, EntityData, StreamedChunk, GameTickPayload, ActionResult, SocialActionResult } from '../utils/TauriBridge';
 
@@ -16,6 +19,9 @@ export class WorldScene extends Phaser.Scene {
     private player!: Player;
     private npcs: Map<string, Npc> = new Map();
     private entityChunks!: EntityChunkManager;
+    private buildingRenderer!: BuildingRenderer;
+    private blueprintUI: BlueprintDesignerUI | null = null;
+    private hitstopUntil: number = 0;
     private butterflies: Phaser.GameObjects.Image[] = [];
     private dayNightOverlay: Phaser.GameObjects.Rectangle | null = null;
     private currentWeather: string = 'sunny';
@@ -24,6 +30,7 @@ export class WorldScene extends Phaser.Scene {
     private ui!: GameUI;
     private tileSize: number = 32;
     private moveKeys!: Record<string, Phaser.Input.Keyboard.Key>;
+    private nativeHeldDirs: Set<string> = new Set();
     private useKey!: Phaser.Input.Keyboard.Key;
     private rightActionKey!: Phaser.Input.Keyboard.Key;
     private moveCooldown: number = 0;
@@ -60,11 +67,13 @@ export class WorldScene extends Phaser.Scene {
         this.latestPlayerPos = { x: startX, y: startY, dir: initialPlayer?.direction || 'south' };
         this.tileSize = worldData?.tile_size || 32;
 
-        // Infinite 16x16 Chunk-Streamed Terrain & Entity Renderers!
+        // Infinite 16x16 Chunk-Streamed Terrain, Entities & Baked Composite Custom Buildings!
         this.tileRenderer = new TileRenderer(this, this.tileSize);
         this.entityChunks = new EntityChunkManager(this, this.tileSize);
+        this.buildingRenderer = new BuildingRenderer(this, this.tileSize);
+        this.refreshCustomBuildings();
 
-        // Mount unified Minecraft + Stardew HUD overlay (with Celebration & Wedding Ceremony hooks!)
+        // Mount unified Minecraft + Stardew HUD overlay (with Celebration, Wedding & Architect Blueprint hooks!)
         this.ui = new GameUI(
             (slotIdx) => {
                 TauriBridge.selectHotbarSlot(slotIdx).catch(console.error);
@@ -72,9 +81,12 @@ export class WorldScene extends Phaser.Scene {
             (_msg) => {
                 SoundFX.playAction('shop');
             },
-            (res) => this.handleCelebrationEvent(res)
+            (res) => this.handleCelebrationEvent(res),
+            () => this.openBlueprintDesigner()
         );
         this.handHoldGfx = this.add.graphics().setDepth(8400);
+        // Sync player gender from selected skin to backend (for realistic biological conception rules!)
+        TauriBridge.setPlayerGender(getSelectedSkinGender()).catch(() => {});
 
         // Load initial 5x5 chunks streamed during PreloadScene (instant frame 1, zero pop-in!)
         if (initialChunks && initialChunks.length > 0) {
@@ -125,13 +137,57 @@ export class WorldScene extends Phaser.Scene {
         // Disable browser right-click context menu
         this.input.mouse?.disableContextMenu();
 
+        this.events.on(Phaser.Scenes.Events.RESUME, () => {
+            this.moveCooldown = 0;
+            this.hitstopUntil = 0;
+            this.nativeHeldDirs.clear();
+            this.ui?.closeModal();
+            this.input.keyboard?.resetKeys();
+            if (document.activeElement instanceof HTMLElement) {
+                document.activeElement.blur();
+            }
+        });
+
+        // Reliable native window keydown/keyup fallback so WASD & Arrow keys NEVER freeze in WebKitGTK!
+        const mapKeyToDir = (key: string): string | null => {
+            const k = key.toLowerCase();
+            if (k === 'w' || k === 'arrowup') return 'north';
+            if (k === 's' || k === 'arrowdown') return 'south';
+            if (k === 'd' || k === 'arrowright') return 'east';
+            if (k === 'a' || k === 'arrowleft') return 'west';
+            return null;
+        };
+        const onWinKeyDown = (e: KeyboardEvent) => {
+            const tag = (e.target as HTMLElement | null)?.tagName;
+            if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+            const d = mapKeyToDir(e.key);
+            if (d) this.nativeHeldDirs.add(d);
+        };
+        const onWinKeyUp = (e: KeyboardEvent) => {
+            const d = mapKeyToDir(e.key);
+            if (d) this.nativeHeldDirs.delete(d);
+        };
+        const onWinBlur = () => this.nativeHeldDirs.clear();
+        window.addEventListener('keydown', onWinKeyDown);
+        window.addEventListener('keyup', onWinKeyUp);
+        window.addEventListener('blur', onWinBlur);
+        this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+            window.removeEventListener('keydown', onWinKeyDown);
+            window.removeEventListener('keyup', onWinKeyUp);
+            window.removeEventListener('blur', onWinBlur);
+        });
+
         // Minecraft-style mouse controls (ignore clicks that hit DOM HUD buttons/hotbar)
         this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
-            if (this.ui.isModalOpen()) return;
             const domTarget = pointer.event?.target as HTMLElement | null;
             if (domTarget && domTarget.closest && domTarget.closest('#pinenova-hud')) {
                 return;
             }
+            if (this.ui.isMiniMenuOpen()) {
+                this.ui.closeMiniNpcMenu();
+                return;
+            }
+            if (this.ui.isBlockingModalOpen() || this.blueprintUI) return;
             if (pointer.rightButtonDown()) {
                 this.handleRightClickAction();
             } else if (pointer.leftButtonDown()) {
@@ -141,7 +197,7 @@ export class WorldScene extends Phaser.Scene {
 
         // Mouse wheel scrolls hotbar 1–9
         this.input.on('wheel', (_pointer: Phaser.Input.Pointer, _gos: any, _dx: number, deltaY: number) => {
-            if (this.ui.isModalOpen()) return;
+            if (this.ui.isModalOpen() || this.blueprintUI) return;
             const cur = this.ui.getSelectedSlot();
             const next = deltaY > 0 ? (cur + 1) % 9 : (cur + 8) % 9;
             TauriBridge.selectHotbarSlot(next).catch(console.error);
@@ -188,6 +244,15 @@ export class WorldScene extends Phaser.Scene {
             // G: Toggle Hand-Holding / Walking Together with nearby Friend / Partner / Child!
             this.input.keyboard.on('keydown-G', () => {
                 if (!this.ui.isModalOpen()) this.handleToggleFollowNearest();
+            });
+
+            // B: Open Architect Blueprint Designer!
+            this.input.keyboard.on('keydown-B', () => {
+                if (this.blueprintUI) {
+                    this.blueprintUI.destroy();
+                } else if (!this.ui.isModalOpen()) {
+                    this.openBlueprintDesigner();
+                }
             });
 
             // E: Open/close unified Tas, Crafting, Sosial, Misi & Toko menu
@@ -244,6 +309,7 @@ export class WorldScene extends Phaser.Scene {
 
             this.currentWeather = payload.weather || 'sunny';
             this.ui.updateGoldAndWeather(payload.player.gold ?? 120, this.currentWeather);
+            this.ui.setCurrentHour(payload.hour);
             if (payload.game_mode) {
                 this.ui.setGameMode(payload.game_mode);
             }
@@ -264,6 +330,8 @@ export class WorldScene extends Phaser.Scene {
                 const visibleNpcIds = new Set<string>();
 
                 for (const npcState of payload.npcs) {
+                    // Hide NPC outdoors when they have walked home indoors for the night!
+                    if (npcState.is_indoors) continue;
                     const dist = Math.abs(npcState.x - px) + Math.abs(npcState.y - py);
                     if (dist <= 26) {
                         visibleNpcIds.add(npcState.entity_id);
@@ -310,7 +378,10 @@ export class WorldScene extends Phaser.Scene {
         });
         this.events.on(Phaser.Scenes.Events.RESUME, () => {
             this.ui.setVisible(true);
+            this.ui.applyUiScale();
             TauriBridge.setGameRunning(true).catch(console.error);
+            this.refreshCustomBuildings();
+            this.ui.refreshCivicBadge();
         });
 
         this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
@@ -325,6 +396,8 @@ export class WorldScene extends Phaser.Scene {
             this.npcs.clear();
             this.tileRenderer?.clearAll();
             this.entityChunks?.clearAll();
+            this.buildingRenderer?.clearAll();
+            this.blueprintUI?.destroy();
             for (const bf of this.butterflies) {
                 bf.destroy();
             }
@@ -492,6 +565,13 @@ export class WorldScene extends Phaser.Scene {
         }
 
         if (res.success) {
+            // Game Feel Micro-Juice: subtle camera shake on chop/mine/combat + brief 45ms hitstop on slime hit!
+            if (res.action_kind === 'chop' || res.action_kind === 'mine') {
+                this.cameras.main.shake(70, 0.0022);
+            } else if (res.action_kind === 'combat') {
+                this.cameras.main.shake(110, 0.004);
+                this.hitstopUntil = performance.now() + 45;
+            }
             this.spawnActionParticles(res.action_kind, res.target_x, res.target_y);
             if (res.popup_text) {
                 this.spawnFloatingPopup(res.popup_text, res.target_x, res.target_y);
@@ -538,14 +618,16 @@ export class WorldScene extends Phaser.Scene {
         return { tx: x - 1, ty: y };
     }
 
-    /** Finds a Stardew cottage whose front door is directly in front of the player (O(1) spatial chunk lookup!). */
+    /** Finds a Stardew cottage, Koperasi shop, City building, or Clinic whose front door is directly in front of the player! */
     private findAdjacentHouseDoor(): EntityData | undefined {
         const { x, y } = this.latestPlayerPos;
         const { tx, ty } = this.getFacingTile();
         const nearby = this.entityChunks.getNearbyEntities(x, y);
         return nearby.find(
             (e) =>
-                e.definition_id.includes('structure.house.') &&
+                (e.definition_id.includes('structure.house.') ||
+                    e.definition_id.includes('structure.shop.') ||
+                    e.definition_id.includes('structure.clinic.')) &&
                 ((e.x === tx && e.y === ty) || (e.x === x && e.y === y - 1))
         );
     }
@@ -593,15 +675,16 @@ export class WorldScene extends Phaser.Scene {
                 }
                 const hearts = Math.floor((nearNpc.relationship_points || 0) / 100);
                 const isCreative = this.ui.isCreativeMode();
-                if (isCreative || nearNpc.following_player || hearts >= 2 || nearNpc.relationship_status === 'Pacar' || nearNpc.relationship_status === 'Pasangan' || nearNpc.relationship_status === 'Anak') {
+                const isFamily = nearNpc.relationship_status === 'Keluarga' || nearNpc.relationship_status === 'Anak';
+                if (isCreative || nearNpc.following_player || hearts >= 2 || nearNpc.relationship_status === 'Pacar' || nearNpc.relationship_status === 'Pasangan' || isFamily) {
                     hints.push({
                         key: 'G',
                         label: nearNpc.following_player ? `👋 Lepas Gandengan ${nearNpc.name}` : `🤝 Gandeng Tangan ${nearNpc.name}`,
                     });
                 }
-                if (isCreative || nearNpc.relationship_status === 'Pacar' || nearNpc.relationship_status === 'Pasangan') {
+                if (!isFamily && nearNpc.age_stage !== 'child' && (isCreative || nearNpc.relationship_status === 'Pacar' || nearNpc.relationship_status === 'Pasangan')) {
                     hints.push({ key: 'H / K', label: `🤗 Peluk / 💋 Cium ${nearNpc.name}` });
-                } else if (hearts >= 5 || nearNpc.relationship_status === 'Anak') {
+                } else if (hearts >= 5 || isFamily) {
                     hints.push({ key: 'H', label: `🤗 Peluk ${nearNpc.name}` });
                 }
             }
@@ -764,25 +847,107 @@ export class WorldScene extends Phaser.Scene {
         }
     }
 
-    /** Right Click / F / P: enter house door / open Mini Hover Interaction Menu for Villager / pet animal / eat food. */
+    private async refreshCustomBuildings() {
+        try {
+            const list = await TauriBridge.getPlacedBuildings();
+            this.buildingRenderer?.syncBuildings(list);
+        } catch {
+            // ignore in standalone mode
+        }
+    }
+
+    private openBlueprintDesigner() {
+        if (this.blueprintUI) return;
+        this.ui.closeModal();
+        const { x, y } = this.latestPlayerPos;
+        this.blueprintUI = new BlueprintDesignerUI(
+            x,
+            y,
+            (mode, res) => {
+                if (res.building) {
+                    if (mode === 'diy') {
+                        this.ui.showMessage('🔨 Membangun sendiri... (3-5 detik)', 3600);
+                        this.buildingRenderer.playDiyBuildAnimation(res.building, () => {
+                            this.ui.showMessage(res.message, 4400);
+                            this.ui.refreshCivicBadge();
+                        });
+                    } else {
+                        SoundFX.playAction('place');
+                        this.buildingRenderer.renderSingle(res.building, true);
+                        this.ui.showMessage(res.message, 4600);
+                        this.ui.refreshCivicBadge();
+                    }
+                }
+            },
+            () => {
+                this.blueprintUI = null;
+            }
+        );
+    }
+
+    /** Right Click / F / P: enter custom/village house door / open Mini Hover Menu / pet animal / eat food. */
     private handleRightClickAction() {
-        // 1. Check if facing a Stardew cottage front door -> enter cozy black-void InteriorScene!
-        const house = this.findAdjacentHouseDoor();
-        if (house) {
+        // 0. Check if facing a custom player-built Blueprint building door -> enter TARDIS 2x InteriorScene!
+        const { x: px0, y: py0 } = this.latestPlayerPos;
+        const { tx: tx0, ty: ty0 } = this.getFacingTile();
+        const customBldg = this.buildingRenderer?.findAdjacentBuildingDoor(px0, py0, tx0, ty0);
+        if (customBldg) {
+            const indoorNpcs = this.latestNpcs.filter(
+                (n) =>
+                    !n.is_animal &&
+                    (n.home_name === customBldg.name || n.spouse_id === 'player') &&
+                    (n.is_indoors || (Math.abs(n.x - customBldg.x) <= 6 && Math.abs(n.y - customBldg.y) <= 6))
+            );
             SoundFX.playAction('place');
             this.cameras.main.fadeOut(180, 0, 0, 0);
             this.time.delayedCall(190, () => {
                 this.scene.pause();
-                this.scene.launch('InteriorScene', { houseName: house.state || 'Rumah Warga' });
+                this.scene.launch('InteriorScene', { building: customBldg, indoorNpcs });
                 this.cameras.main.resetFX();
             });
             return;
         }
 
-        // 2. Check if standing near a Villager -> open sleek Mini Hover Interaction Menu!
+        // 1. Check if facing a Stardew cottage/shop/city/clinic front door!
+        const house = this.findAdjacentHouseDoor();
+        if (house) {
+            const hName = house.state || 'Rumah Warga';
+            // Clinic door opens Medical Clinic Services directly (Berobat, Cek Kehamilan, Persalinan)!
+            if (house.definition_id.includes('structure.clinic.')) {
+                const cam = this.cameras.main;
+                const sx = (house.x * this.tileSize - cam.worldView.x) * cam.zoom;
+                const sy = (house.y * this.tileSize - cam.worldView.y) * cam.zoom;
+                this.ui.openClinicMenu(hName, sx, sy);
+                return;
+            }
+            const isPlayerHome = hName.includes('(Rumahmu)');
+            const indoorNpcs = this.latestNpcs.filter((n) => {
+                if (n.is_animal || n.following_player || n.age_stage === 'baby') return false;
+                if (isPlayerHome && n.spouse_id === 'player') {
+                    return n.is_indoors;
+                }
+                if (hName.includes('Koperasi') && (n.job || '').toLowerCase().includes('koperasi')) {
+                    return true;
+                }
+                return n.home_name === hName && n.is_indoors;
+            });
+            const babies = isPlayerHome
+                ? this.latestNpcs.filter((n) => !n.is_animal && n.age_stage === 'baby')
+                : [];
+            SoundFX.playAction('place');
+            this.cameras.main.fadeOut(180, 0, 0, 0);
+            this.time.delayedCall(190, () => {
+                this.scene.pause();
+                this.scene.launch('InteriorScene', { houseName: hName, indoorNpcs, babies });
+                this.cameras.main.resetFX();
+            });
+            return;
+        }
+
+        // 2. Check if standing near an outdoor Villager -> open sleek Mini Hover Interaction Menu!
         const { x, y } = this.latestPlayerPos;
         const nearVillager = this.latestNpcs.find(
-            (n) => !n.is_animal && !n.definition_id.includes('slime') && Math.abs(n.x - x) <= 2 && Math.abs(n.y - y) <= 2
+            (n) => !n.is_animal && !n.is_indoors && !n.definition_id.includes('slime') && Math.abs(n.x - x) <= 2 && Math.abs(n.y - y) <= 2
         );
         if (nearVillager) {
             const cam = this.cameras.main;
@@ -1000,18 +1165,40 @@ export class WorldScene extends Phaser.Scene {
             }
         }
 
-        if (this.ui.isModalOpen()) return;
+        // Festival Lampion golden floating lanterns every 7th day evening!
+        const isFestNight = this.ui.isFestivalDay() && this.ui.getCurrentHour() >= 17.0;
+        if (isFestNight && Math.random() < 0.04) {
+            const cam = this.cameras.main;
+            const lx = cam.midPoint.x + Phaser.Math.Between(-160, 160);
+            const ly = cam.midPoint.y + 110;
+            const lantern = this.add.circle(lx, ly, 3.5, 0xfde047, 0.9).setDepth(9150);
+            this.tweens.add({
+                targets: lantern,
+                x: lx + Phaser.Math.Between(-24, 24),
+                y: ly - 220,
+                alpha: 0,
+                duration: 3800,
+                ease: 'Sine.easeOut',
+                onComplete: () => lantern.destroy(),
+            });
+        }
+
+        if (this.ui.isBlockingModalOpen() || this.blueprintUI) return;
+        if (performance.now() < this.hitstopUntil) return;
 
         this.moveCooldown = Math.max(0, this.moveCooldown - delta);
         if (this.moveCooldown <= 0) {
             let direction: string | null = null;
 
-            if (this.moveKeys.north_w.isDown || this.moveKeys.north_up.isDown) direction = 'north';
-            else if (this.moveKeys.south_s.isDown || this.moveKeys.south_down.isDown) direction = 'south';
-            else if (this.moveKeys.east_d.isDown || this.moveKeys.east_right.isDown) direction = 'east';
-            else if (this.moveKeys.west_a.isDown || this.moveKeys.west_left.isDown) direction = 'west';
+            if (this.moveKeys.north_w.isDown || this.moveKeys.north_up.isDown || this.nativeHeldDirs.has('north')) direction = 'north';
+            else if (this.moveKeys.south_s.isDown || this.moveKeys.south_down.isDown || this.nativeHeldDirs.has('south')) direction = 'south';
+            else if (this.moveKeys.east_d.isDown || this.moveKeys.east_right.isDown || this.nativeHeldDirs.has('east')) direction = 'east';
+            else if (this.moveKeys.west_a.isDown || this.moveKeys.west_left.isDown || this.nativeHeldDirs.has('west')) direction = 'west';
 
             if (direction) {
+                if (this.ui.isMiniMenuOpen()) {
+                    this.ui.closeMiniNpcMenu();
+                }
                 this.moveCooldown = this.MOVE_DELAY;
                 TauriBridge.movePlayer(direction)
                     .then((updated) => {

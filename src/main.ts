@@ -4,6 +4,7 @@ import { MainMenuScene } from './core/scenes/MainMenuScene';
 import { CreateWorldScene } from './core/scenes/CreateWorldScene';
 import { LoadWorldScene } from './core/scenes/LoadWorldScene';
 import { PreloadScene } from './core/scenes/PreloadScene';
+import { IntroScene } from './core/scenes/IntroScene';
 import { WorldScene } from './core/scenes/WorldScene';
 import { InteriorScene } from './core/scenes/InteriorScene';
 import { WeddingScene } from './core/scenes/WeddingScene';
@@ -20,7 +21,7 @@ const config: Phaser.Types.Core.GameConfig = {
     height: 600,
     parent: 'game-container',
     backgroundColor: '#111111',
-    scene: [BootScene, MainMenuScene, LoadWorldScene, CreateWorldScene, PreloadScene, WorldScene, InteriorScene, WeddingScene, RomanceScene, PauseMenuScene],
+    scene: [BootScene, MainMenuScene, LoadWorldScene, CreateWorldScene, PreloadScene, IntroScene, WorldScene, InteriorScene, WeddingScene, RomanceScene, PauseMenuScene],
     physics: {
         default: 'arcade',
         arcade: {
