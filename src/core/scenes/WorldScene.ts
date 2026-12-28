@@ -32,7 +32,6 @@ export class WorldScene extends Phaser.Scene {
     private moveKeys!: Record<string, Phaser.Input.Keyboard.Key>;
     private nativeHeldDirs: Set<string> = new Set();
     private useKey!: Phaser.Input.Keyboard.Key;
-    private rightActionKey!: Phaser.Input.Keyboard.Key;
     private moveCooldown: number = 0;
     private readonly MOVE_DELAY = 155;
     private unlistenTick: (() => void) | null = null;
@@ -217,7 +216,6 @@ export class WorldScene extends Phaser.Scene {
                 west_left: this.input.keyboard.addKey(kc.LEFT),
             };
             this.useKey = this.input.keyboard.addKey(kc.SPACE);
-            this.rightActionKey = this.input.keyboard.addKey(kc.F);
 
             const numKeys = ['ONE', 'TWO', 'THREE', 'FOUR', 'FIVE', 'SIX', 'SEVEN', 'EIGHT', 'NINE'];
             numKeys.forEach((keyName, idx) => {
@@ -228,10 +226,10 @@ export class WorldScene extends Phaser.Scene {
 
             // Event-driven F & P (100% reliable, never missed between frames!) for interact/talk/gift/enter house
             this.input.keyboard.on('keydown-F', () => {
-                if (!this.ui.isModalOpen()) this.handleRightClickAction();
+                if (!this.ui.isBlockingModalOpen() && !this.blueprintUI) this.handleRightClickAction();
             });
             this.input.keyboard.on('keydown-P', () => {
-                if (!this.ui.isModalOpen()) this.handleRightClickAction();
+                if (!this.ui.isBlockingModalOpen() && !this.blueprintUI) this.handleRightClickAction();
             });
             // H: Warm affectionate Hug with nearby Sahabat / Pacar / Pasangan / Anak
             this.input.keyboard.on('keydown-H', () => {

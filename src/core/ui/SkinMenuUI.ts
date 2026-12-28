@@ -354,6 +354,7 @@ export class SkinMenuUI {
                 name: 'Skin Custom',
                 desc: 'Skin PNG buatanmu sendiri (128×192).',
                 url: customUrl,
+                gender: 'Laki-laki',
             });
         }
         return list;

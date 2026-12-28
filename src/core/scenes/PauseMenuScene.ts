@@ -169,7 +169,7 @@ export class PauseMenuScene extends Phaser.Scene {
         };
 
         // Drag event
-        sliderHandle.on('drag', (pointer: any, dragX: number) => {
+        sliderHandle.on('drag', (_pointer: any, dragX: number) => {
             const cx = Phaser.Math.Clamp(dragX, -trackWidth / 2, trackWidth / 2);
             sliderHandle.x = cx;
             const percentage = (cx + (trackWidth / 2)) / trackWidth;
@@ -211,7 +211,7 @@ export class PauseMenuScene extends Phaser.Scene {
             rdHandle.x = getRDHandleX(currentRD);
         };
 
-        rdHandle.on('drag', (pointer: any, dragX: number) => {
+        rdHandle.on('drag', (_pointer: any, dragX: number) => {
             const cx = Phaser.Math.Clamp(dragX, -trackWidth / 2, trackWidth / 2);
             rdHandle.x = cx;
             const percentage = (cx + (trackWidth / 2)) / trackWidth;

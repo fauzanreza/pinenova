@@ -22,15 +22,19 @@ jobs:
         include:
           - platform: 'macos-latest' # Apple Silicon (M1/M2/M3/M4)
             args: '--target aarch64-apple-darwin'
+            rust_target: 'aarch64-apple-darwin'
             os_label: 'macos-arm64'
-          - platform: 'macos-13' # Apple Intel
+          - platform: 'macos-latest' # Apple Intel (cross-compiled cleanly on macos-latest)
             args: '--target x86_64-apple-darwin'
+            rust_target: 'x86_64-apple-darwin'
             os_label: 'macos-x64'
           - platform: 'ubuntu-22.04' # Linux (.deb, .rpm, .AppImage, .tar.gz)
             args: '--bundles deb,rpm,appimage'
+            rust_target: ''
             os_label: 'linux-x64'
           - platform: 'windows-latest' # Windows (.exe NSIS & .msi)
             args: ''
+            rust_target: ''
             os_label: 'windows-x64'
 
     runs-on: ${{ matrix.platform }}
@@ -59,7 +63,7 @@ jobs:
       - name: Install Rust stable toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin' || matrix.platform == 'macos-13' && 'x86_64-apple-darwin' || '' }}
+          targets: ${{ matrix.rust_target }}
 
       - name: Rust cache
         uses: swatinem/rust-cache@v2

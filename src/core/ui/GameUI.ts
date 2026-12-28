@@ -1325,6 +1325,8 @@ export class GameUI {
             addBtn(`🎁 Beri ${equipped.name}`, 'pn-btn-green', handlers.onGift);
         }
 
+        const jobLow = (npc.job || '').toLowerCase();
+
         // Medical Clinic services when talking to Dokter Sari!
         if (jobLow.includes('dokter') || jobLow.includes('klinik')) {
             addBtn('💊 Berobat di Klinik (35 G)', 'pn-btn-green', async () => {
@@ -1343,7 +1345,6 @@ export class GameUI {
         }
 
         // Dedicated Shopkeepers ("Penjaga Koperasi") & Builders ("Pandai Besi" / "Kontraktor") open Market & Building Store!
-        const jobLow = (npc.job || '').toLowerCase();
         if (jobLow.includes('koperasi') || jobLow.includes('pedagang') || jobLow.includes('pandai besi') || jobLow.includes('kontraktor')) {
             const openNow = this.isShopOpenNow() || this.isFestivalDay();
             const shopTitle = jobLow.includes('pandai besi') || jobLow.includes('kontraktor')
