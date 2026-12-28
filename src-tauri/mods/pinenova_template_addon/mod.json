@@ -1,0 +1,8 @@
+{
+  "mod_id": "pinenova_template_addon",
+  "name": "Kedai Roti Desa (Template Add-On)",
+  "version": "1.0.0",
+  "author": "Pinenova Creator",
+  "description": "Template resmi ala Minecraft Add-On! Menambah Kue Apel, resep craft, bangunan Kedai Roti (spawn 65%), NPC Chef Clara, dan Misi baru.",
+  "enabled": true
+}

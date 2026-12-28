@@ -1,24 +1,509 @@
 use serde::{Deserialize, Serialize};
 
-/// Slot-based inventory item reference.
+pub const INVENTORY_SIZE: usize = 27; // 9 hotbar + 18 backpack
+
+/// Stackable slot-based inventory item.
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct InventorySlot {
-    pub definition_id: String,
+    pub item_id: String,
+    pub name: String,
+    pub category: String, // "tool" | "food" | "resource" | "seed" | "placeable"
+    pub quantity: i32,
+    pub max_stack: i32,
+}
+
+/// Static item definition.
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct ItemDef {
+    pub item_id: String,
+    pub name: String,
+    pub category: String,
+    pub description: String,
+    pub max_stack: i32,
+    pub hunger_restore: f32,
+    pub health_restore: f32,
+}
+
+/// Ingredient requirement for a crafting recipe.
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct Ingredient {
+    pub item_id: String,
+    pub name: String,
     pub quantity: i32,
 }
 
-/// Attempts to add an item to the inventory.
-pub fn add_item(inventory: &mut Vec<Option<String>>, definition_id: &str) -> bool {
-    for slot in inventory.iter_mut() {
-        if slot.is_none() {
-            *slot = Some(definition_id.to_string());
-            return true;
-        }
-    }
-    false
+/// Crafting recipe definition.
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct CraftRecipe {
+    pub recipe_id: String,
+    pub output_id: String,
+    pub output_name: String,
+    pub output_qty: i32,
+    pub description: String,
+    pub ingredients: Vec<Ingredient>,
 }
 
-/// Removes an item from a specific slot index.
-pub fn remove_item(inventory: &mut Vec<Option<String>>, slot_index: usize) -> Option<String> {
-    if slot_index < inventory.len() { inventory[slot_index].take() } else { None }
+/// Returns the complete catalog of built-in + enabled Mod items (used by Creative Mode Catalog!).
+pub fn get_all_items() -> Vec<ItemDef> {
+    let builtin_ids = [
+        "wood_axe", "stone_axe", "wood_pickaxe", "stone_pickaxe", "wood_hoe",
+        "wood_sword", "stone_sword", "fishing_rod", "watering_can",
+        "wood", "plank", "stick", "stone", "iron_ore", "flower", "slime_gel",
+        "wheat_seed", "strawberry_seed", "wheat", "strawberry",
+        "berry", "apple", "berry_jam", "bread",
+        "fish_carp", "fish_salmon", "fish_golden_koi",
+        "fence", "torch", "campfire",
+    ];
+    let mut out = Vec::new();
+    for id in builtin_ids {
+        if let Some(def) = get_item_def(id) {
+            out.push(def);
+        }
+    }
+    for m in crate::game::mods::get_mod_items() {
+        out.push(ItemDef {
+            item_id: m.item_id,
+            name: m.name,
+            category: m.category,
+            description: m.description,
+            max_stack: m.max_stack.max(1),
+            hunger_restore: m.hunger_restore,
+            health_restore: m.health_restore,
+        });
+    }
+    out
+}
+
+/// Full catalog of items in Pinenova.
+pub fn get_item_def(item_id: &str) -> Option<ItemDef> {
+    let def = match item_id {
+        // Tools
+        "wood_axe" => ItemDef {
+            item_id: "wood_axe".into(), name: "Kapak Kayu".into(), category: "tool".into(),
+            description: "Tebang pohon untuk mendapatkan Kayu.".into(),
+            max_stack: 1, hunger_restore: 0.0, health_restore: 0.0,
+        },
+        "wood_pickaxe" => ItemDef {
+            item_id: "wood_pickaxe".into(), name: "Beliung Kayu".into(), category: "tool".into(),
+            description: "Tambang batu untuk mendapatkan Batu & Biji Besi.".into(),
+            max_stack: 1, hunger_restore: 0.0, health_restore: 0.0,
+        },
+        "wood_hoe" => ItemDef {
+            item_id: "wood_hoe".into(), name: "Cangkul".into(), category: "tool".into(),
+            description: "Cangkul rumput menjadi tanah kebun untuk menanam.".into(),
+            max_stack: 1, hunger_restore: 0.0, health_restore: 0.0,
+        },
+        "wood_sword" => ItemDef {
+            item_id: "wood_sword".into(), name: "Pedang Kayu".into(), category: "tool".into(),
+            description: "Pedang ringan untuk memotong semak & bertarung.".into(),
+            max_stack: 1, hunger_restore: 0.0, health_restore: 0.0,
+        },
+        "stone_axe" => ItemDef {
+            item_id: "stone_axe".into(), name: "Kapak Batu".into(), category: "tool".into(),
+            description: "Kapak kuat — dapat lebih banyak Kayu dari pohon!".into(),
+            max_stack: 1, hunger_restore: 0.0, health_restore: 0.0,
+        },
+        "stone_pickaxe" => ItemDef {
+            item_id: "stone_pickaxe".into(), name: "Beliung Batu".into(), category: "tool".into(),
+            description: "Beliung kuat — lebih banyak Batu & Biji Besi!".into(),
+            max_stack: 1, hunger_restore: 0.0, health_restore: 0.0,
+        },
+        "stone_sword" => ItemDef {
+            item_id: "stone_sword".into(), name: "Pedang Batu".into(), category: "tool".into(),
+            description: "Pedang batu tajam buatan tangan.".into(),
+            max_stack: 1, hunger_restore: 0.0, health_restore: 0.0,
+        },
+        // Resources
+        "wood" => ItemDef {
+            item_id: "wood".into(), name: "Kayu".into(), category: "resource".into(),
+            description: "Bahan dasar bangunan dan alat.".into(),
+            max_stack: 99, hunger_restore: 0.0, health_restore: 0.0,
+        },
+        "plank" => ItemDef {
+            item_id: "plank".into(), name: "Papan Kayu".into(), category: "resource".into(),
+            description: "Kayu olahan untuk crafting lanjutan.".into(),
+            max_stack: 99, hunger_restore: 0.0, health_restore: 0.0,
+        },
+        "stick" => ItemDef {
+            item_id: "stick".into(), name: "Tongkat".into(), category: "resource".into(),
+            description: "Gagang alat dan obor.".into(),
+            max_stack: 99, hunger_restore: 0.0, health_restore: 0.0,
+        },
+        "stone" => ItemDef {
+            item_id: "stone".into(), name: "Batu".into(), category: "resource".into(),
+            description: "Batu keras untuk upgrade alat batu.".into(),
+            max_stack: 99, hunger_restore: 0.0, health_restore: 0.0,
+        },
+        "iron_ore" => ItemDef {
+            item_id: "iron_ore".into(), name: "Biji Besi".into(), category: "resource".into(),
+            description: "Mineral besi berharga dari tambang batu.".into(),
+            max_stack: 99, hunger_restore: 0.0, health_restore: 0.0,
+        },
+        "flower" => ItemDef {
+            item_id: "flower".into(), name: "Bunga Liar".into(), category: "resource".into(),
+            description: "Bunga padang rumput yang harum.".into(),
+            max_stack: 99, hunger_restore: 0.0, health_restore: 0.0,
+        },
+        // Seeds & Placeables
+        "wheat_seed" => ItemDef {
+            item_id: "wheat_seed".into(), name: "Benih Gandum".into(), category: "seed".into(),
+            description: "Tanam di tanah cangkulan (Dirt) atau buat Roti.".into(),
+            max_stack: 99, hunger_restore: 0.0, health_restore: 0.0,
+        },
+        "fence" => ItemDef {
+            item_id: "fence".into(), name: "Pagar Kayu".into(), category: "placeable".into(),
+            description: "Pasang pagar di dunia untuk menghias kebun.".into(),
+            max_stack: 99, hunger_restore: 0.0, health_restore: 0.0,
+        },
+        "torch" => ItemDef {
+            item_id: "torch".into(), name: "Obor".into(), category: "placeable".into(),
+            description: "Pasang obor untuk menerangi sekitar desa.".into(),
+            max_stack: 99, hunger_restore: 0.0, health_restore: 0.0,
+        },
+        // Food
+        "berry" => ItemDef {
+            item_id: "berry".into(), name: "Beri Segar".into(), category: "food".into(),
+            description: "Pulihkan +18 Lapar & +8 Nyawa.".into(),
+            max_stack: 99, hunger_restore: 18.0, health_restore: 8.0,
+        },
+        "apple" => ItemDef {
+            item_id: "apple".into(), name: "Apel Hutan".into(), category: "food".into(),
+            description: "Pulihkan +24 Lapar & +12 Nyawa.".into(),
+            max_stack: 99, hunger_restore: 24.0, health_restore: 12.0,
+        },
+        "berry_jam" => ItemDef {
+            item_id: "berry_jam".into(), name: "Selai Beri".into(), category: "food".into(),
+            description: "Pulihkan +45 Lapar & +25 Nyawa!".into(),
+            max_stack: 99, hunger_restore: 45.0, health_restore: 25.0,
+        },
+        "bread" => ItemDef {
+            item_id: "bread".into(), name: "Roti Hangat".into(), category: "food".into(),
+            description: "Pulihkan +55 Lapar & +20 Nyawa!".into(),
+            max_stack: 99, hunger_restore: 55.0, health_restore: 20.0,
+        },
+        // Expansion: Fishing, Watering, High-Value Crops, Combat & Campfire
+        "fishing_rod" => ItemDef {
+            item_id: "fishing_rod".into(), name: "Pancingan".into(), category: "tool".into(),
+            description: "Hadap ke air lalu Klik Kiri untuk memancing ikan & harta karun!".into(),
+            max_stack: 1, hunger_restore: 0.0, health_restore: 0.0,
+        },
+        "watering_can" => ItemDef {
+            item_id: "watering_can".into(), name: "Penyiram".into(), category: "tool".into(),
+            description: "Siram tanaman agar cepat tumbuh siap panen!".into(),
+            max_stack: 1, hunger_restore: 0.0, health_restore: 0.0,
+        },
+        "fish_carp" => ItemDef {
+            item_id: "fish_carp".into(), name: "Ikan Mas".into(), category: "food".into(),
+            description: "Ikan sungai segar (+25 Lapar, +10 Nyawa) atau jual 35 G!".into(),
+            max_stack: 99, hunger_restore: 25.0, health_restore: 10.0,
+        },
+        "fish_salmon" => ItemDef {
+            item_id: "fish_salmon".into(), name: "Ikan Salmon".into(), category: "food".into(),
+            description: "Salmon lezat (+40 Lapar, +20 Nyawa) atau jual 65 G!".into(),
+            max_stack: 99, hunger_restore: 40.0, health_restore: 20.0,
+        },
+        "fish_golden_koi" => ItemDef {
+            item_id: "fish_golden_koi".into(), name: "Ikan Emas Langka".into(), category: "food".into(),
+            description: "Ikan legendaris berkilau! Jual seharga 180 G di Toko Desa!".into(),
+            max_stack: 99, hunger_restore: 60.0, health_restore: 40.0,
+        },
+        "strawberry_seed" => ItemDef {
+            item_id: "strawberry_seed".into(), name: "Benih Stroberi".into(), category: "seed".into(),
+            description: "Tanam di tanah cangkulan — panen Stroberi bernilai tinggi!".into(),
+            max_stack: 99, hunger_restore: 0.0, health_restore: 0.0,
+        },
+        "strawberry" => ItemDef {
+            item_id: "strawberry".into(), name: "Stroberi Segar".into(), category: "food".into(),
+            description: "Manis & mahal! (+30 Lapar, +15 Nyawa, jual 55 G).".into(),
+            max_stack: 99, hunger_restore: 30.0, health_restore: 15.0,
+        },
+        "wheat" => ItemDef {
+            item_id: "wheat".into(), name: "Gandum Panen".into(), category: "resource".into(),
+            description: "Hasil panen kebun — jual 25 G atau olah jadi Roti!".into(),
+            max_stack: 99, hunger_restore: 0.0, health_restore: 0.0,
+        },
+        "slime_gel" => ItemDef {
+            item_id: "slime_gel".into(), name: "Gel Slime".into(), category: "resource".into(),
+            description: "Drop dari Slime! Jual 20 G atau pakai untuk craft Pancingan/Obor.".into(),
+            max_stack: 99, hunger_restore: 0.0, health_restore: 0.0,
+        },
+        "campfire" => ItemDef {
+            item_id: "campfire".into(), name: "Api Unggun".into(), category: "placeable".into(),
+            description: "Pasang di mana saja untuk menghangatkan malam & tidur sampai pagi!".into(),
+            max_stack: 99, hunger_restore: 0.0, health_restore: 0.0,
+        },
+        _ => return crate::game::mods::get_mod_item(item_id),
+    };
+    Some(def)
+}
+
+/// All crafting recipes available in Pinenova (Base Core + Active Mod Add-Ons!).
+pub fn get_all_recipes() -> Vec<CraftRecipe> {
+    let mut recipes = vec![
+        CraftRecipe {
+            recipe_id: "craft_plank".into(),
+            output_id: "plank".into(),
+            output_name: "Papan Kayu".into(),
+            output_qty: 2,
+            description: "Olah Kayu menjadi 2 Papan Kayu.".into(),
+            ingredients: vec![
+                Ingredient { item_id: "wood".into(), name: "Kayu".into(), quantity: 1 },
+            ],
+        },
+        CraftRecipe {
+            recipe_id: "craft_stick".into(),
+            output_id: "stick".into(),
+            output_name: "Tongkat".into(),
+            output_qty: 2,
+            description: "Buat 2 Tongkat untuk gagang alat & obor.".into(),
+            ingredients: vec![
+                Ingredient { item_id: "plank".into(), name: "Papan Kayu".into(), quantity: 1 },
+            ],
+        },
+        CraftRecipe {
+            recipe_id: "craft_stone_axe".into(),
+            output_id: "stone_axe".into(),
+            output_name: "Kapak Batu".into(),
+            output_qty: 1,
+            description: "Upgrade kapak — panen Kayu lebih banyak!".into(),
+            ingredients: vec![
+                Ingredient { item_id: "stick".into(), name: "Tongkat".into(), quantity: 2 },
+                Ingredient { item_id: "stone".into(), name: "Batu".into(), quantity: 3 },
+            ],
+        },
+        CraftRecipe {
+            recipe_id: "craft_stone_pickaxe".into(),
+            output_id: "stone_pickaxe".into(),
+            output_name: "Beliung Batu".into(),
+            output_qty: 1,
+            description: "Upgrade beliung — tambang Batu & Besi lebih banyak!".into(),
+            ingredients: vec![
+                Ingredient { item_id: "stick".into(), name: "Tongkat".into(), quantity: 2 },
+                Ingredient { item_id: "stone".into(), name: "Batu".into(), quantity: 3 },
+            ],
+        },
+        CraftRecipe {
+            recipe_id: "craft_stone_sword".into(),
+            output_id: "stone_sword".into(),
+            output_name: "Pedang Batu".into(),
+            output_qty: 1,
+            description: "Pedang batu kokoh untuk petualangan.".into(),
+            ingredients: vec![
+                Ingredient { item_id: "stick".into(), name: "Tongkat".into(), quantity: 1 },
+                Ingredient { item_id: "stone".into(), name: "Batu".into(), quantity: 3 },
+            ],
+        },
+        CraftRecipe {
+            recipe_id: "craft_berry_jam".into(),
+            output_id: "berry_jam".into(),
+            output_name: "Selai Beri".into(),
+            output_qty: 1,
+            description: "Makanan manis (+45 Lapar, +25 Nyawa).".into(),
+            ingredients: vec![
+                Ingredient { item_id: "berry".into(), name: "Beri Segar".into(), quantity: 3 },
+            ],
+        },
+        CraftRecipe {
+            recipe_id: "craft_bread".into(),
+            output_id: "bread".into(),
+            output_name: "Roti Hangat".into(),
+            output_qty: 1,
+            description: "Roti mengenyangkan (+55 Lapar, +20 Nyawa).".into(),
+            ingredients: vec![
+                Ingredient { item_id: "wheat_seed".into(), name: "Benih Gandum".into(), quantity: 2 },
+                Ingredient { item_id: "wood".into(), name: "Kayu".into(), quantity: 1 },
+            ],
+        },
+        CraftRecipe {
+            recipe_id: "craft_fence".into(),
+            output_id: "fence".into(),
+            output_name: "Pagar Kayu".into(),
+            output_qty: 3,
+            description: "Buat 3 Pagar Kayu untuk dipasang di dunia.".into(),
+            ingredients: vec![
+                Ingredient { item_id: "plank".into(), name: "Papan Kayu".into(), quantity: 2 },
+                Ingredient { item_id: "stick".into(), name: "Tongkat".into(), quantity: 1 },
+            ],
+        },
+        CraftRecipe {
+            recipe_id: "craft_torch".into(),
+            output_id: "torch".into(),
+            output_name: "Obor".into(),
+            output_qty: 2,
+            description: "Buat 2 Obor untuk menerangi sekitar rumah.".into(),
+            ingredients: vec![
+                Ingredient { item_id: "stick".into(), name: "Tongkat".into(), quantity: 1 },
+                Ingredient { item_id: "wood".into(), name: "Kayu".into(), quantity: 1 },
+            ],
+        },
+        CraftRecipe {
+            recipe_id: "craft_campfire".into(),
+            output_id: "campfire".into(),
+            output_name: "Api Unggun".into(),
+            output_qty: 1,
+            description: "Pasang Api Unggun untuk tidur & pulihkan tenaga!".into(),
+            ingredients: vec![
+                Ingredient { item_id: "wood".into(), name: "Kayu".into(), quantity: 3 },
+                Ingredient { item_id: "stone".into(), name: "Batu".into(), quantity: 2 },
+            ],
+        },
+        CraftRecipe {
+            recipe_id: "craft_wheat_bread".into(),
+            output_id: "bread".into(),
+            output_name: "Roti Hangat".into(),
+            output_qty: 2,
+            description: "Olah Gandum Panen menjadi 2 Roti Hangat!".into(),
+            ingredients: vec![
+                Ingredient { item_id: "wheat".into(), name: "Gandum Panen".into(), quantity: 2 },
+            ],
+        },
+    ];
+    recipes.extend(crate::game::mods::get_mod_recipes());
+    recipes
+}
+
+/// Shop offer definition for the Stardew-style Village Market (`Toko Desa`).
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct ShopOffer {
+    pub item_id: String,
+    pub name: String,
+    pub description: String,
+    pub buy_price: i32,
+}
+
+pub fn get_shop_offers() -> Vec<ShopOffer> {
+    vec![
+        ShopOffer { item_id: "wheat_seed".into(), name: "Benih Gandum".into(), description: "Tanam di tanah cangkulan.".into(), buy_price: 15 },
+        ShopOffer { item_id: "strawberry_seed".into(), name: "Benih Stroberi".into(), description: "Panen Stroberi manis bernilai tinggi (jual 55 G)!".into(), buy_price: 35 },
+        ShopOffer { item_id: "bread".into(), name: "Roti Hangat".into(), description: "Pulihkan +55 Lapar & +20 Nyawa.".into(), buy_price: 30 },
+        ShopOffer { item_id: "berry_jam".into(), name: "Selai Beri".into(), description: "Pulihkan +45 Lapar & +25 Nyawa (juga syarat lamaran!).".into(), buy_price: 45 },
+        ShopOffer { item_id: "campfire".into(), name: "Api Unggun".into(), description: "Pasang di mana saja untuk berkemah.".into(), buy_price: 40 },
+        ShopOffer { item_id: "fence".into(), name: "Pagar Kayu".into(), description: "Hias halaman rumah & kebunmu.".into(), buy_price: 20 },
+    ]
+}
+
+/// Sell price in Gold for any item (0 = cannot be sold, e.g. tools).
+pub fn get_sell_price(item_id: &str) -> i32 {
+    match item_id {
+        "wood" => 5,
+        "plank" => 8,
+        "stick" => 4,
+        "stone" => 6,
+        "iron_ore" => 25,
+        "flower" => 15,
+        "berry" => 12,
+        "apple" => 18,
+        "berry_jam" => 40,
+        "bread" => 28,
+        "wheat" => 25,
+        "strawberry" => 55,
+        "fish_carp" => 35,
+        "fish_salmon" => 65,
+        "fish_golden_koi" => 180,
+        "slime_gel" => 20,
+        _ => 15,
+    }
+}
+
+/// Creates a fresh starter kit inventory (Stardew Valley + Minecraft full adventure kit!).
+pub fn create_starter_inventory() -> Vec<Option<InventorySlot>> {
+    let mut inv = vec![None; INVENTORY_SIZE];
+    add_item(&mut inv, "wood_axe", 1);
+    add_item(&mut inv, "wood_pickaxe", 1);
+    add_item(&mut inv, "wood_hoe", 1);
+    add_item(&mut inv, "wood_sword", 1);
+    add_item(&mut inv, "fishing_rod", 1);
+    add_item(&mut inv, "watering_can", 1);
+    add_item(&mut inv, "wheat_seed", 6);
+    add_item(&mut inv, "strawberry_seed", 3);
+    add_item(&mut inv, "berry", 4);
+    inv
+}
+
+/// Adds `quantity` of `item_id` into stackable slots. Returns true if all fit.
+pub fn add_item(inventory: &mut Vec<Option<InventorySlot>>, item_id: &str, mut quantity: i32) -> bool {
+    let def = match get_item_def(item_id) {
+        Some(d) => d,
+        None => return false,
+    };
+
+    // 1. Fill existing stacks first
+    for slot in inventory.iter_mut() {
+        if quantity <= 0 {
+            return true;
+        }
+        if let Some(s) = slot {
+            if s.item_id == item_id && s.quantity < s.max_stack {
+                let space = s.max_stack - s.quantity;
+                let add = space.min(quantity);
+                s.quantity += add;
+                quantity -= add;
+            }
+        }
+    }
+
+    // 2. Put remainder into empty slots
+    for slot in inventory.iter_mut() {
+        if quantity <= 0 {
+            return true;
+        }
+        if slot.is_none() {
+            let add = def.max_stack.min(quantity);
+            *slot = Some(InventorySlot {
+                item_id: def.item_id.clone(),
+                name: def.name.clone(),
+                category: def.category.clone(),
+                quantity: add,
+                max_stack: def.max_stack,
+            });
+            quantity -= add;
+        }
+    }
+
+    quantity <= 0
+}
+
+/// Counts total quantity of `item_id` across all slots.
+pub fn count_item(inventory: &[Option<InventorySlot>], item_id: &str) -> i32 {
+    inventory
+        .iter()
+        .filter_map(|s| s.as_ref())
+        .filter(|s| s.item_id == item_id)
+        .map(|s| s.quantity)
+        .sum()
+}
+
+/// Removes `quantity` of `item_id` across slots. Returns false if insufficient.
+pub fn consume_item(inventory: &mut Vec<Option<InventorySlot>>, item_id: &str, mut quantity: i32) -> bool {
+    if count_item(inventory, item_id) < quantity {
+        return false;
+    }
+    for slot in inventory.iter_mut() {
+        if quantity <= 0 {
+            break;
+        }
+        if let Some(s) = slot {
+            if s.item_id == item_id {
+                let take = s.quantity.min(quantity);
+                s.quantity -= take;
+                quantity -= take;
+                if s.quantity <= 0 {
+                    *slot = None;
+                }
+            }
+        }
+    }
+    true
+}
+
+/// Consumes 1 item from a specific slot index.
+pub fn consume_from_slot(inventory: &mut Vec<Option<InventorySlot>>, slot_idx: usize) -> bool {
+    if let Some(Some(s)) = inventory.get_mut(slot_idx) {
+        s.quantity -= 1;
+        if s.quantity <= 0 {
+            inventory[slot_idx] = None;
+        }
+        return true;
+    }
+    false
 }

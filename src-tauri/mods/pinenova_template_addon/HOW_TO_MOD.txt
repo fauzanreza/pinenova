@@ -1,0 +1,12 @@
+=== PANDUAN MEMBUAT MOD / ADD-ON PINENOVA (SEPERTI LEGO!) ===
+
+1. Duplikasi folder ini di dalam folder `mods/` (misal: `mods/kerajaan_ku/`).
+2. Edit `mod.json` -> ganti `mod_id`, `name`, `author`, `description`.
+3. Tambahkan konten sesuka hati di file JSON (semua file opsional!):
+   - `items.json`      -> Tambah item, makanan, atau bahan baru.
+   - `recipes.json`    -> Tambah resep crafting baru (otomatis masuk Meja Crafting!).
+   - `structures.json` -> Tambah bangunan/struktur baru dengan `spawn_chance` (0.0 - 1.0, contoh 0.35 = 35% per region 32x32) dan `layout` ASCII:
+       '#' = Dinding, '.' = Lantai, 'D' = Pintu, 'R' = Jalan, 'G' = Tanah Kebun, ' ' = Biarkan terrain asli.
+   - `npcs.json`       -> Tambah NPC baru lengkap dengan pekerjaan, jadwal, hadiah favorit, dialog (otomatis bisa dipacari, dinikahi, & punya anak!).
+   - `quests.json`     -> Tambah misi baru lengkap dengan target item & hadiah!
+4. Buka menu `Mods` di Main Menu -> klik `Reload Mods` (atau aktif/nonaktifkan mod dengan 1 klik)!

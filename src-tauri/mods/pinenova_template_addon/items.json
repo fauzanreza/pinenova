@@ -1,0 +1,20 @@
+[
+  {
+    "item_id": "apple_pie",
+    "name": "Kue Apel Hangat",
+    "category": "food",
+    "description": "Kue apel spesial dari Mod! Pulihkan +70 Lapar & +40 Nyawa.",
+    "max_stack": 99,
+    "hunger_restore": 70.0,
+    "health_restore": 40.0
+  },
+  {
+    "item_id": "herbal_tea",
+    "name": "Teh Bunga Herbal",
+    "category": "food",
+    "description": "Minuman hangat dari Bunga Liar (+30 Lapar & +35 Nyawa).",
+    "max_stack": 99,
+    "hunger_restore": 30.0,
+    "health_restore": 35.0
+  }
+]

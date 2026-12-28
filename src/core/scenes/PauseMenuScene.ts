@@ -68,6 +68,9 @@ export class PauseMenuScene extends Phaser.Scene {
         }
 
         this.scale.on('resize', this.handleResize, this);
+        this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+            this.scale.off('resize', this.handleResize, this);
+        });
     }
 
     private handleResize(gameSize: Phaser.Structs.Size) {
@@ -274,18 +277,18 @@ export class PauseMenuScene extends Phaser.Scene {
         const helpContent = `
 === PINENOVA HELP ===
 
-[ CONTROLS ]
-W/A/S/D or Arrow Keys : Move Character
-E                     : Interact with objects
-ESC                   : Pause Game / Menu
+[ KONTROL ALA MINECRAFT ]
+WASD / Panah     : Jalan
+1-9 / Scroll     : Pilih Alat / Makanan
+Klik Kiri / Spasi: Pakai Alat (Tebang/Tambang/Cangkul/Tanam)
+Klik Kanan / F   : Ngobrol / Beri Hadiah NPC / Elus Hewan / Makan
+E / Tombol •••   : Buka Tas, Crafting & Sosial/Keluarga
+ESC              : Pause / Tutup Menu
 
-[ INFORMATION ]
-- Time progresses automatically during the day.
-- Changes you make in the world are saved per world.
-- Use the Pause Menu to manually save your game.
-- "Save & Quit" will safely return you to the menu.
-
-Click [Close] to return.
+[ TIPS ]
+- Beri hadiah favorit ke warga untuk +1 Hati penuh!
+- 5 Hati = Pacaran, 8 Hati + Bunga/Selai = Menikah & Punya Anak.
+- Semua Tas, Hubungan, Keluarga & Lahan tersimpan saat Save!
         `;
 
         const text = this.add.text(cx, cy - 30, helpContent.trim(), {

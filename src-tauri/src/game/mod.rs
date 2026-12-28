@@ -7,3 +7,4 @@ pub mod npc;
 pub mod inventory;
 pub mod save;
 pub mod time;
+pub mod mods;

@@ -1,6 +1,7 @@
 import * as Phaser from 'phaser';
-import { TauriBridge, WorldMetadata } from '../utils/TauriBridge';
 import { getCurrentWindow } from '@tauri-apps/api/window';
+import { ModMenuUI } from '../ui/ModMenuUI';
+import { SkinMenuUI } from '../ui/SkinMenuUI';
 import bgImg from '../../assets/backgrounds/background.jpeg';
 import tittleImg from '../../assets/decorations/tittle_main.png';
 import menuMusicFile from '../../assets/audio/music/Where_the_Wildflowers_Bend.mp3';
@@ -101,10 +102,10 @@ export class MainMenuScene extends Phaser.Scene {
         const menuContainer = this.add.container(0, -50);
         this.rootContainer.add(menuContainer);
 
-        let y = 0;
-        const spacing = 70;
+        let y = -15;
+        const spacing = 60;
 
-        const newWorldBtn = this.createButton(0, y, 'Create New World', 0x8f6f4a, '#fff5e6', 360, 50, '28px', () => {
+        const newWorldBtn = this.createButton(0, y, 'Create New World', 0x8f6f4a, '#fff5e6', 360, 48, '26px', () => {
             if (this.isOverlayActive) return;
             if (this.menuMusic) {
                 this.menuMusic.stop();
@@ -114,19 +115,36 @@ export class MainMenuScene extends Phaser.Scene {
         });
 
         y += spacing;
-        const loadWorldBtn = this.createButton(0, y, 'Load Available World', 0x8f6f4a, '#fff5e6', 360, 50, '28px', () => {
+        const loadWorldBtn = this.createButton(0, y, 'Load Available World', 0x8f6f4a, '#fff5e6', 360, 48, '26px', () => {
             if (this.isOverlayActive) return;
             this.scene.start('LoadWorldScene');
         });
 
         y += spacing;
-        const settingsBtn = this.createButton(0, y, 'Settings', 0x8f6f4a, '#fff5e6', 360, 50, '28px', () => {
+        const modsBtn = this.createButton(-95, y, 'Mods & Add-Ons', 0x5da844, '#fff5e6', 175, 48, '20px', () => {
+            if (this.isOverlayActive) return;
+            this.isOverlayActive = true;
+            new ModMenuUI(() => {
+                this.isOverlayActive = false;
+            });
+        });
+
+        const skinsBtn = this.createButton(95, y, 'Skins', 0x5282b8, '#fff5e6', 175, 48, '22px', () => {
+            if (this.isOverlayActive) return;
+            this.isOverlayActive = true;
+            new SkinMenuUI(() => {
+                this.isOverlayActive = false;
+            });
+        });
+
+        y += spacing;
+        const settingsBtn = this.createButton(0, y, 'Settings', 0x8f6f4a, '#fff5e6', 360, 48, '26px', () => {
             if (this.isOverlayActive) return;
             this.openSettings();
         });
 
         y += spacing;
-        const helpBtn = this.createButton(0, y, 'Help', 0x8f6f4a, '#fff5e6', 360, 50, '28px', () => {
+        const helpBtn = this.createButton(0, y, 'Help', 0x8f6f4a, '#fff5e6', 360, 48, '26px', () => {
             if (this.isOverlayActive) return;
             this.showHelpOverlay();
         });
@@ -141,7 +159,7 @@ export class MainMenuScene extends Phaser.Scene {
             }
         });
 
-        menuContainer.add([newWorldBtn, loadWorldBtn, settingsBtn, helpBtn, exitBtn]);
+        menuContainer.add([newWorldBtn, loadWorldBtn, modsBtn, skinsBtn, settingsBtn, helpBtn, exitBtn]);
     }
 
     private async openSettings() {

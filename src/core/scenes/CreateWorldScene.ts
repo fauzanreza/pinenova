@@ -3,20 +3,26 @@ import { TauriBridge } from '../utils/TauriBridge';
 
 export class CreateWorldScene extends Phaser.Scene {
     private worldName: string = "New World";
-    private sizeIndex: number = 1; // 0=Small, 1=Medium, 2=Large, 3=Custom
+    private modeIndex: number = 0; // 0=Survival, 1=Creative
+    private sizeIndex: number = 2; // 0=50x50, 1=100x100, 2=Infinite (Default!), 3=Custom
     private terrainIndex: number = 0; // 0=Forest, 1=Desert, 2=Winter
-    private structureIndex: number = 0; // 0=None, 1=Village, 2=City
+    private structureIndex: number = 1; // 0=None, 1=Village, 2=City
 
+    private modes = [
+        { id: "survival", label: "⚔️ Survival (Klasik)", color: "#86efac" },
+        { id: "creative", label: "✨ Creative (Bebas & Instan!)", color: "#ffd35c" },
+    ];
     private sizes = [
-        { label: "Small (30x30)", w: 30, h: 30 },
-        { label: "Medium (50x50)", w: 50, h: 50 },
-        { label: "Large (100x100)", w: 100, h: 100 },
-        { label: "Custom (Click to set)", w: 150, h: 150, isCustom: true }
+        { label: "50 x 50 (Classic)", w: 50, h: 50, isCustom: false },
+        { label: "100 x 100 (Large)", w: 100, h: 100, isCustom: false },
+        { label: "Infinite (60M x 60M ∞)", w: 30000000, h: 30000000, isCustom: false },
+        { label: "Custom (Click to set)", w: 500, h: 500, isCustom: true }
     ];
     private terrains = ["Forest", "Desert", "Winter"];
     private structures = ["None", "Village", "City"];
 
     private nameText!: Phaser.GameObjects.Text;
+    private modeText!: Phaser.GameObjects.Text;
     private sizeText!: Phaser.GameObjects.Text;
     private terrainText!: Phaser.GameObjects.Text;
     private structureText!: Phaser.GameObjects.Text;
@@ -47,29 +53,45 @@ export class CreateWorldScene extends Phaser.Scene {
 
         // Add a dark semi-transparent panel behind the UI elements so they are readable
         const panelGraphics = this.add.graphics();
-        panelGraphics.fillStyle(0x000000, 0.75);
-        panelGraphics.fillRoundedRect(cx - 300, 20, 600, 550, 20);
+        panelGraphics.fillStyle(0x000000, 0.78);
+        panelGraphics.fillRoundedRect(cx - 320, 16, 640, 575, 20);
 
-        this.add.text(cx, 50, 'CREATE NEW WORLD', {
-            fontSize: '36px', fontFamily: '"Pixelify Sans", monospace', color: '#44ff44', fontStyle: 'bold'
+        this.add.text(cx, 44, 'CREATE NEW WORLD', {
+            fontSize: '34px', fontFamily: '"Pixelify Sans", monospace', color: '#44ff44', fontStyle: 'bold'
         }).setOrigin(0.5);
 
-        this.errorText = this.add.text(cx, 90, '', {
-            fontSize: '18px', fontFamily: '"Pixelify Sans", monospace', color: '#ff4444'
+        this.errorText = this.add.text(cx, 78, '', {
+            fontSize: '16px', fontFamily: '"Pixelify Sans", monospace', color: '#ff4444'
         }).setOrigin(0.5);
 
         // 1. Name Input
-        this.add.text(cx, 130, 'World Name:', { fontSize: '20px', fontFamily: 'monospace', color: '#aaaaaa' }).setOrigin(0.5);
-        this.nameText = this.add.text(cx, 160, this.worldName + '_', {
-            fontSize: '24px', fontFamily: 'monospace', color: '#ffffff', backgroundColor: '#333333', padding: {x: 10, y: 5}
+        this.add.text(cx, 102, 'World Name:', { fontSize: '18px', fontFamily: 'monospace', color: '#aaaaaa' }).setOrigin(0.5);
+        this.nameText = this.add.text(cx, 130, this.worldName + '_', {
+            fontSize: '22px', fontFamily: 'monospace', color: '#ffffff', backgroundColor: '#333333', padding: {x: 10, y: 4}
         }).setOrigin(0.5);
 
+        // 1.5. Game Mode Selection (Survival vs Creative!)
+        this.add.text(cx, 168, 'Game Mode:', { fontSize: '18px', fontFamily: 'monospace', color: '#aaaaaa' }).setOrigin(0.5);
+        const modeLeft = this.add.text(cx - 210, 194, '<', { fontSize: '24px', fontFamily: 'monospace', color: '#ffaa00' }).setOrigin(0.5).setInteractive({useHandCursor: true});
+        this.modeText = this.add.text(cx, 194, this.modes[this.modeIndex].label, { fontSize: '22px', fontFamily: 'monospace', color: this.modes[this.modeIndex].color }).setOrigin(0.5).setInteractive({useHandCursor: true});
+        const modeRight = this.add.text(cx + 210, 194, '>', { fontSize: '24px', fontFamily: 'monospace', color: '#ffaa00' }).setOrigin(0.5).setInteractive({useHandCursor: true});
+
+        const toggleMode = () => {
+            if (this.isCustomSizeOverlayActive) return;
+            this.modeIndex = (this.modeIndex + 1) % this.modes.length;
+            this.modeText.setText(this.modes[this.modeIndex].label);
+            this.modeText.setStyle({ color: this.modes[this.modeIndex].color });
+        };
+        modeLeft.on('pointerdown', toggleMode);
+        modeRight.on('pointerdown', toggleMode);
+        this.modeText.on('pointerdown', toggleMode);
+
         // 2. Size Selection
-        this.add.text(cx, 210, 'World Size:', { fontSize: '20px', fontFamily: 'monospace', color: '#aaaaaa' }).setOrigin(0.5);
+        this.add.text(cx, 234, 'World Size:', { fontSize: '18px', fontFamily: 'monospace', color: '#aaaaaa' }).setOrigin(0.5);
         
-        const sizeLeft = this.add.text(cx - 200, 240, '<', { fontSize: '24px', fontFamily: 'monospace', color: '#ffaa00' }).setOrigin(0.5).setInteractive({useHandCursor: true});
-        this.sizeText = this.add.text(cx, 240, this.sizes[this.sizeIndex].label, { fontSize: '24px', fontFamily: 'monospace', color: '#ffffff' }).setOrigin(0.5).setInteractive({useHandCursor: true});
-        const sizeRight = this.add.text(cx + 200, 240, '>', { fontSize: '24px', fontFamily: 'monospace', color: '#ffaa00' }).setOrigin(0.5).setInteractive({useHandCursor: true});
+        const sizeLeft = this.add.text(cx - 210, 260, '<', { fontSize: '24px', fontFamily: 'monospace', color: '#ffaa00' }).setOrigin(0.5).setInteractive({useHandCursor: true});
+        this.sizeText = this.add.text(cx, 260, this.sizes[this.sizeIndex].label, { fontSize: '22px', fontFamily: 'monospace', color: '#ffffff' }).setOrigin(0.5).setInteractive({useHandCursor: true});
+        const sizeRight = this.add.text(cx + 210, 260, '>', { fontSize: '24px', fontFamily: 'monospace', color: '#ffaa00' }).setOrigin(0.5).setInteractive({useHandCursor: true});
 
         const updateSizeText = () => {
             this.sizeText.setText(this.sizes[this.sizeIndex].label);
@@ -94,7 +116,7 @@ export class CreateWorldScene extends Phaser.Scene {
         // Custom Size Overlay
         const customOverlay = this.add.container(cx, 300).setVisible(false).setDepth(100);
         const bg = this.add.rectangle(0, 0, 400, 200, 0x222222).setStrokeStyle(2, 0xffaa00);
-        const warning = this.add.text(0, -70, "WARNING: Large sizes may crash Linux/Webkit!", {fontSize: '14px', color: '#ff4444', fontFamily: 'monospace'}).setOrigin(0.5);
+        const warning = this.add.text(0, -70, "Chunk-Streamed: Aman hingga 100000x100000!", {fontSize: '14px', color: '#86efac', fontFamily: 'monospace'}).setOrigin(0.5);
         
         this.add.text(-100, -20, "Width:", {fontSize: '20px', color: '#fff', fontFamily: 'monospace'}).setOrigin(0.5, 0.5);
         this.customWText = this.add.text(-30, -20, this.customW + '_', {fontSize: '24px', color: '#fff', backgroundColor: '#555', padding: {x: 5, y: 5}}).setOrigin(0.5, 0.5).setInteractive();
@@ -117,10 +139,10 @@ export class CreateWorldScene extends Phaser.Scene {
         okBtn.on('pointerdown', () => {
             const w = parseInt(this.customW);
             const h = parseInt(this.customH);
-            if (!isNaN(w) && !isNaN(h) && w > 0 && h > 0) {
+            if (!isNaN(w) && !isNaN(h) && w >= 24 && h >= 24) {
                 this.sizes[3].w = w;
                 this.sizes[3].h = h;
-                this.sizes[3].label = `Custom (${w}x${h}) - WARNING`;
+                this.sizes[3].label = `Custom (${w} x ${h})`;
                 updateSizeText();
             }
             this.isCustomSizeOverlayActive = false;
@@ -144,8 +166,8 @@ export class CreateWorldScene extends Phaser.Scene {
                     if (this.customInputFocus === 'w') this.customW = this.customW.slice(0, -1);
                     else this.customH = this.customH.slice(0, -1);
                 } else if (event.key.length === 1 && /[0-9]/.test(event.key)) {
-                    if (this.customInputFocus === 'w' && this.customW.length < 4) this.customW += event.key;
-                    else if (this.customInputFocus === 'h' && this.customH.length < 4) this.customH += event.key;
+                    if (this.customInputFocus === 'w' && this.customW.length < 6) this.customW += event.key;
+                    else if (this.customInputFocus === 'h' && this.customH.length < 6) this.customH += event.key;
                 }
                 this.customWText.setText(this.customW + (this.customInputFocus === 'w' ? '_' : ''));
                 this.customHText.setText(this.customH + (this.customInputFocus === 'h' ? '_' : ''));
@@ -230,7 +252,8 @@ export class CreateWorldScene extends Phaser.Scene {
                 const s = this.sizes[this.sizeIndex];
                 const t = this.terrains[this.terrainIndex];
                 const st = this.structures[this.structureIndex];
-                await TauriBridge.createWorld(this.worldName.trim(), s.w, s.h, t, st);
+                const gm = this.modes[this.modeIndex].id;
+                await TauriBridge.createWorld(this.worldName.trim(), s.w, s.h, t, st, gm);
                 this.scene.start('PreloadScene');
             } catch (err) {
                 console.error("Failed to create world:", err);

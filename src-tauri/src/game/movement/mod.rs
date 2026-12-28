@@ -1,5 +1,6 @@
 use crate::game::collision;
 use crate::game::state::GameState;
+use crate::game::world::infinite;
 use crate::models::player::Direction;
 
 /// Result of a movement attempt.
@@ -9,56 +10,51 @@ pub enum MoveResult {
     Blocked,
 }
 
-/// Processes a movement request from the frontend.
-///
-/// Movement flow (from architecture.md):
-///   Keyboard → Phaser Input → Tauri command →
-///   Rust movement system → collision? → valid? →
-///   Authoritative state → response/event → Phaser renderer
-///
-/// The player always faces the requested direction,
-/// even if movement is blocked by collision.
+/// Processes a movement request from the frontend in the Infinite World (±30,000,000 border).
+/// Uses O(1) tile sampling and local 16x16 chunk entity collision checks.
 pub fn try_move(state: &GameState, direction: Direction) -> MoveResult {
-    let mut player = state.player.lock().unwrap();
-    let world = state.world.lock().unwrap();
-    let entities = state.entities.lock().unwrap();
+    let (new_x, new_y) = {
+        let mut player = state.player.lock().unwrap();
+        player.direction = direction.clone();
+        let (dx, dy) = direction.to_delta();
+        (player.x + dx, player.y + dy)
+    };
 
-    // Always update facing direction
-    player.direction = direction.clone();
-
-    let (dx, dy) = direction.to_delta();
-    let new_x = player.x + dx;
-    let new_y = player.y + dy;
-
-    // Check world bounds
-    if new_x < 0 || new_x >= world.width || new_y < 0 || new_y >= world.height {
+    // Check active world bounds (supports 50x50, 100x100, Custom, and Infinite ±30M!)
+    let (w, h) = {
+        let world = state.world.lock().unwrap();
+        (world.width, world.height)
+    };
+    if !infinite::is_within_world_bounds(new_x, new_y, w, h) {
+        let mut player = state.player.lock().unwrap();
         player.is_moving = false;
         player.animation_state = "idle".to_string();
         return MoveResult::Blocked;
     }
 
-    // Check terrain collision
-    if !collision::is_tile_walkable(&world, new_x, new_y) {
+    // Check terrain collision in O(1)
+    if !state.get_tile_at(new_x, new_y).is_walkable() {
+        let mut player = state.player.lock().unwrap();
         player.is_moving = false;
         player.animation_state = "idle".to_string();
         return MoveResult::Blocked;
     }
 
-    // Check entity collision
-    if collision::is_entity_blocking(&entities, new_x, new_y) {
+    // Check entity collision in local 16x16 chunk(s)
+    let nearby_entities = state.get_entities_near(new_x, new_y);
+    if collision::is_entity_blocking(&nearby_entities, new_x, new_y) {
+        let mut player = state.player.lock().unwrap();
         player.is_moving = false;
         player.animation_state = "idle".to_string();
         return MoveResult::Blocked;
     }
 
     // Movement is valid — update authoritative state
+    let mut player = state.player.lock().unwrap();
     player.x = new_x;
     player.y = new_y;
     player.is_moving = true;
     player.animation_state = "walk".to_string();
 
-    MoveResult::Success {
-        new_x,
-        new_y,
-    }
+    MoveResult::Success { new_x, new_y }
 }

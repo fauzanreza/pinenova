@@ -1,0 +1,16 @@
+[
+  {
+    "structure_id": "mod_village_bakery",
+    "name": "Kedai Roti Clara",
+    "biome": "any",
+    "spawn_chance": 0.65,
+    "layout": [
+      "#######",
+      "#.....#",
+      "#.....#",
+      "#.....#",
+      "###D###",
+      "   R   "
+    ]
+  }
+]

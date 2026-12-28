@@ -61,8 +61,8 @@ impl GameClock {
 
     /// Get a human-readable time string (e.g., "08:30").
     pub fn to_string_formatted(&self) -> String {
-        let h = self.hour as i32;
-        let m = ((self.hour - h as f32) * 60.0) as i32;
+        let h = (self.hour.floor() as i32).clamp(0, 23);
+        let m = (((self.hour - self.hour.floor()) * 60.0).floor() as i32).clamp(0, 59);
         format!("{:02}:{:02}", h, m)
     }
 }

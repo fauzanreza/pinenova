@@ -3,6 +3,8 @@ use std::path::PathBuf;
 use crate::models::save::{SaveData, SaveMetadata, WorldMetadata};
 use crate::models::player::PlayerData;
 use crate::models::entity::EntityInstance;
+use crate::game::inventory::InventorySlot;
+use crate::game::npc::NpcData;
 use crate::game::time::GameClock;
 use chrono::Utc;
 
@@ -42,6 +44,7 @@ pub fn list_worlds() -> Result<Vec<WorldMetadata>, String> {
                             height: save.height,
                             terrain_type: save.terrain_type.clone(),
                             structure_type: save.structure_type.clone(),
+                            game_mode: save.game_mode.clone(),
                             created_at: save.metadata.timestamp.clone(),
                             last_played_at: save.metadata.timestamp.clone(),
                             play_time_seconds: save.metadata.play_time_seconds,
@@ -66,26 +69,32 @@ pub fn delete_world(world_id: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Creates a SaveData from the current game state.
+/// Creates a SaveData from the current game state (including inventory, NPCs/families, and tilled tiles).
 pub fn create_save(
     world_id: &str,
     world_name: &str,
     player: &PlayerData,
     entities: &[EntityInstance],
+    inventory: &[Option<InventorySlot>],
+    selected_slot: usize,
+    npcs: &[NpcData],
+    world_modifications: Vec<(i32, i32, i32)>,
+    removed_entity_ids: Vec<String>,
     clock: &GameClock,
     world_seed: u32,
     width: i32,
     height: i32,
     terrain_type: &str,
     structure_type: &str,
+    game_mode: &str,
 ) -> SaveData {
     SaveData {
         world_id: world_id.to_string(),
         metadata: SaveMetadata {
             save_version: SaveData::current_save_version(),
-            game_version: "0.1.0".to_string(),
+            game_version: "0.3.0-infinite".to_string(),
             timestamp: Utc::now().to_rfc3339(),
-            play_time_seconds: 0, // In full implementation, accumulate this
+            play_time_seconds: 0,
             save_name: world_name.to_string(),
         },
         world_seed,
@@ -93,12 +102,17 @@ pub fn create_save(
         height,
         terrain_type: terrain_type.to_string(),
         structure_type: structure_type.to_string(),
-        generator_version: "0.1.0".to_string(),
+        generator_version: "0.3.0-infinite".to_string(),
         player: player.clone(),
         entities: entities.to_vec(),
         game_hour: clock.hour,
         game_day: clock.day,
-        world_modifications: vec![],
+        world_modifications,
+        inventory: inventory.to_vec(),
+        selected_slot,
+        npcs: npcs.to_vec(),
+        removed_entity_ids,
+        game_mode: game_mode.to_string(),
     }
 }
 

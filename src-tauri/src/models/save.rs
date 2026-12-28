@@ -1,6 +1,12 @@
 use serde::{Deserialize, Serialize};
 use crate::models::player::PlayerData;
 use crate::models::entity::EntityInstance;
+use crate::game::inventory::InventorySlot;
+use crate::game::npc::NpcData;
+
+fn default_game_mode() -> String {
+    "survival".to_string()
+}
 
 /// Metadata for listing worlds in the main menu.
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -12,13 +18,14 @@ pub struct WorldMetadata {
     pub height: i32,
     pub terrain_type: String,
     pub structure_type: String,
+    #[serde(default = "default_game_mode")]
+    pub game_mode: String,
     pub created_at: String,
     pub last_played_at: String,
     pub play_time_seconds: u64,
 }
 
-/// Save file metadata. Every save file includes version
-/// information to support forward migration.
+/// Save file metadata.
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct SaveMetadata {
     pub save_version: i32,
@@ -28,9 +35,8 @@ pub struct SaveMetadata {
     pub save_name: String,
 }
 
-/// Complete save data structure. This is serialized to JSON
-/// and written to disk. Only logical state is saved — never
-/// Phaser sprite references or transient rendering data.
+/// Complete save data structure serialized to `world.json`.
+/// Uses `#[serde(default)]` on newer fields for 100% backwards compatibility with older saves.
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct SaveData {
     pub world_id: String,
@@ -45,13 +51,28 @@ pub struct SaveData {
     pub entities: Vec<EntityInstance>,
     pub game_hour: f32,
     pub game_day: i32,
-    /// World modifications (tiles changed by player actions).
-    /// Stored as (x, y, new_tile_type) tuples.
+    /// Tiles modified by player (e.g. tilled Dirt soil): (x, y, tile_id)
+    #[serde(default)]
     pub world_modifications: Vec<(i32, i32, i32)>,
+    /// Persistent 27-slot inventory
+    #[serde(default)]
+    pub inventory: Vec<Option<InventorySlot>>,
+    /// Active hotbar slot
+    #[serde(default)]
+    pub selected_slot: usize,
+    /// Persistent villagers, relationships, marriages, children, and animals
+    #[serde(default)]
+    pub npcs: Vec<NpcData>,
+    /// Deterministic entity IDs removed by the player in the infinite world
+    #[serde(default)]
+    pub removed_entity_ids: Vec<String>,
+    /// "survival" | "creative"
+    #[serde(default = "default_game_mode")]
+    pub game_mode: String,
 }
 
 impl SaveData {
     pub fn current_save_version() -> i32 {
-        1
+        3
     }
 }

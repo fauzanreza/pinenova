@@ -1,0 +1,40 @@
+[
+  {
+    "recipe_id": "mod_craft_apple_pie",
+    "output_id": "apple_pie",
+    "output_name": "Kue Apel Hangat",
+    "output_qty": 1,
+    "description": "Resep Add-On: 2 Apel + 1 Benih Gandum -> Kue Apel (+70 Lapar, +40 Nyawa).",
+    "ingredients": [
+      {
+        "item_id": "apple",
+        "name": "Apel Hutan",
+        "quantity": 2
+      },
+      {
+        "item_id": "wheat_seed",
+        "name": "Benih Gandum",
+        "quantity": 1
+      }
+    ]
+  },
+  {
+    "recipe_id": "mod_craft_herbal_tea",
+    "output_id": "herbal_tea",
+    "output_name": "Teh Bunga Herbal",
+    "output_qty": 1,
+    "description": "Resep Add-On: 2 Bunga Liar + 1 Beri -> Teh Herbal (+30 Lapar, +35 Nyawa).",
+    "ingredients": [
+      {
+        "item_id": "flower",
+        "name": "Bunga Liar",
+        "quantity": 2
+      },
+      {
+        "item_id": "berry",
+        "name": "Beri Segar",
+        "quantity": 1
+      }
+    ]
+  }
+]

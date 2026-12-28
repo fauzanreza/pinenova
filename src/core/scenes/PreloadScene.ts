@@ -1,132 +1,261 @@
 import * as Phaser from 'phaser';
-import { TauriBridge, WorldData, EntityData } from '../utils/TauriBridge';
+import { TauriBridge } from '../utils/TauriBridge';
+import { BUILTIN_SKINS, getCustomSkinDataUrl } from '../ui/SkinMenuUI';
 
-// Import newly repacked and stitched assets!
-import grassImg from '../../assets/terrain/grass_light/grass_0.png';
-import waterImg from '../../assets/terrain/water_light/water_8.png';
-import sandImg from '../../assets/terrain/sand/sand_57.png';
-import stoneImg from '../../assets/terrain/cobblestone/stone_133.png';
-import dirtImg from '../../assets/terrain/soil/soil_135.png';
-import roadImg from '../../assets/terrain/dirt_path_light/path_5.png';
-import floorImg from '../../assets/terrain/stone_floor/floor_171.png';
-import wallImg from '../../assets/structure/walls/wall_164.png';
+// Crisp Stardew Valley-style terrain tiles (32x32)
+import grass0 from '../../assets/stardew/grass_0.png';
+import grass1 from '../../assets/stardew/grass_1.png';
+import grass2 from '../../assets/stardew/grass_2.png';
+import grass3 from '../../assets/stardew/grass_3.png';
+
+import water0 from '../../assets/stardew/water_0.png';
+import water1 from '../../assets/stardew/water_1.png';
+
+import sand0 from '../../assets/stardew/sand_0.png';
+import sand1 from '../../assets/stardew/sand_1.png';
+
+import dirt0 from '../../assets/stardew/dirt_0.png';
+import dirt1 from '../../assets/stardew/dirt_1.png';
+
+import road0 from '../../assets/stardew/road_0.png';
+import road1 from '../../assets/stardew/road_1.png';
+
+import floor0 from '../../assets/stardew/floor_0.png';
+import wall0 from '../../assets/stardew/wall_0.png';
+
+// 3D Mountain / Cliff auto-tiles
+import mountainTop0 from '../../assets/stardew/mountain_top_0.png';
+import mountainTop1 from '../../assets/stardew/mountain_top_1.png';
+import mountainCliff from '../../assets/stardew/mountain_cliff_face.png';
+import mountainCliffWinter from '../../assets/stardew/mountain_cliff_winter.png';
+import mountainSnowPeak from '../../assets/stardew/mountain_snow_peak.png';
 
 // Winter variants
-import snowImg from '../../assets/terrain/snow/snow_95.png';
-import snowPathImg from '../../assets/terrain/snow_path/snow_path_95.png';
-import iceImg from '../../assets/terrain/ice/ice_99.png';
+import snow0 from '../../assets/stardew/snow_0.png';
+import snow1 from '../../assets/stardew/snow_1.png';
+import snowPath0 from '../../assets/stardew/snow_path_0.png';
+import ice0 from '../../assets/stardew/ice_0.png';
 
-import treeImg from '../../assets/vegetation/trees/green_tree_0.png';
-import rockImg from '../../assets/rock/boulders/rock_69.png';
-import houseWallImg from '../../assets/structure/walls/wall_165.png';
+// Rich Stardew World Props & Varied Trees
+import treeOak from '../../assets/stardew/tree_oak.png';
+import treePine from '../../assets/stardew/tree_pine.png';
+import treeGiantOak from '../../assets/stardew/tree_giant_oak.png';
+import treeGiantPine from '../../assets/stardew/tree_giant_pine.png';
+import treeCherry from '../../assets/stardew/tree_cherry.png';
+import treeMaple from '../../assets/stardew/tree_maple.png';
+import treeApple from '../../assets/stardew/tree_apple.png';
+import treeStump from '../../assets/stardew/tree_stump.png';
+import rockBoulder from '../../assets/stardew/rock_boulder.png';
+import rockIron from '../../assets/stardew/rock_iron.png';
+import bushBerry from '../../assets/stardew/bush_berry.png';
+import flowerPatch from '../../assets/stardew/flower_patch.png';
+import fernTuft from '../../assets/stardew/fern_tuft.png';
+import mushroomPatch from '../../assets/stardew/mushroom_patch.png';
+import cropWheat from '../../assets/stardew/crop_wheat.png';
+import cropWheat0 from '../../assets/stardew/crop_wheat_0.png';
+import cropWheat1 from '../../assets/stardew/crop_wheat_1.png';
+import cropWheat2 from '../../assets/stardew/crop_wheat_2.png';
+import cropStraw0 from '../../assets/stardew/crop_strawberry_0.png';
+import cropStraw1 from '../../assets/stardew/crop_strawberry_1.png';
+import cropStraw2 from '../../assets/stardew/crop_strawberry_2.png';
+import propFence from '../../assets/stardew/prop_fence.png';
+import propTorch from '../../assets/stardew/prop_torch.png';
+import propWell from '../../assets/stardew/prop_well.png';
+import propLamp from '../../assets/stardew/prop_lamp.png';
+import propChest from '../../assets/stardew/prop_chest.png';
+import propCampfire from '../../assets/stardew/prop_campfire.png';
+import houseRed from '../../assets/stardew/house_cottage_red.png';
+import houseBlue from '../../assets/stardew/house_cottage_blue.png';
+import houseGreen from '../../assets/stardew/house_cottage_green.png';
+import interiorBed from '../../assets/stardew/interior_bed.png';
+import interiorTable from '../../assets/stardew/interior_table.png';
+import interiorBookshelf from '../../assets/stardew/interior_bookshelf.png';
+import interiorFireplace from '../../assets/stardew/interior_fireplace.png';
+import butterflyImg from '../../assets/stardew/butterfly.png';
+import mobSlime from '../../assets/stardew/mob_slime.png';
 
-// Player Character
-import playerImg from '../../assets/characters/player/default/Character-male.jpeg';
+// Tool & food sprites for in-world swing/eat animations
+import woodAxeImg from '../../assets/stardew/items/wood_axe.png';
+import stoneAxeImg from '../../assets/stardew/items/stone_axe.png';
+import woodPickaxeImg from '../../assets/stardew/items/wood_pickaxe.png';
+import stonePickaxeImg from '../../assets/stardew/items/stone_pickaxe.png';
+import woodHoeImg from '../../assets/stardew/items/wood_hoe.png';
+import woodSwordImg from '../../assets/stardew/items/wood_sword.png';
+import stoneSwordImg from '../../assets/stardew/items/stone_sword.png';
+import fishingRodImg from '../../assets/stardew/items/fishing_rod.png';
+import wateringCanImg from '../../assets/stardew/items/watering_can.png';
+import berryImg from '../../assets/stardew/items/berry.png';
+import appleImg from '../../assets/stardew/items/apple.png';
+import berryJamImg from '../../assets/stardew/items/berry_jam.png';
+import breadImg from '../../assets/stardew/items/bread.png';
 
-/**
- * PreloadScene — Fetches world data from Rust backend
- * and stores it in the Phaser registry for WorldScene to use.
- * This is where assets would be loaded in production.
- */
+// Main Character & NPC Spritesheets (128x192 -> 4x4 grid of 32x48 frames)
+import playerSheet from '../../assets/stardew/player_sheet.png';
+import npcMayaSheet from '../../assets/stardew/npc_maya.png';
+import npcBramSheet from '../../assets/stardew/npc_bram.png';
+import npcOrenSheet from '../../assets/stardew/npc_oren.png';
+
+// Farm & Meadow Animals Spritesheets (128x32 -> 4 frames of 32x32)
+import animalChicken from '../../assets/stardew/animal_chicken.png';
+import animalCow from '../../assets/stardew/animal_cow.png';
+import animalSheep from '../../assets/stardew/animal_sheep.png';
+import animalRabbit from '../../assets/stardew/animal_rabbit.png';
+
 export class PreloadScene extends Phaser.Scene {
     constructor() {
         super({ key: 'PreloadScene' });
     }
 
     preload() {
-        // Terrain
-        this.load.image('terrain_grass', grassImg);
-        this.load.image('terrain_water', waterImg);
-        this.load.image('terrain_sand', sandImg);
-        this.load.image('terrain_stone', stoneImg);
-        this.load.image('terrain_dirt', dirtImg);
-        this.load.image('terrain_road', roadImg);
-        this.load.image('terrain_floor', floorImg);
-        this.load.image('terrain_wall', wallImg);
+        // Terrain variants
+        this.load.image('terrain_grass_0', grass0);
+        this.load.image('terrain_grass_1', grass1);
+        this.load.image('terrain_grass_2', grass2);
+        this.load.image('terrain_grass_3', grass3);
+
+        this.load.image('terrain_water_0', water0);
+        this.load.image('terrain_water_1', water1);
+
+        this.load.image('terrain_sand_0', sand0);
+        this.load.image('terrain_sand_1', sand1);
+
+        this.load.image('terrain_dirt_0', dirt0);
+        this.load.image('terrain_dirt_1', dirt1);
+
+        this.load.image('terrain_road_0', road0);
+        this.load.image('terrain_road_1', road1);
+
+        this.load.image('terrain_floor', floor0);
+        this.load.image('terrain_wall', wall0);
+
+        // 3D Mountain / Cliff tiles
+        this.load.image('mountain_top_0', mountainTop0);
+        this.load.image('mountain_top_1', mountainTop1);
+        this.load.image('mountain_cliff_face', mountainCliff);
+        this.load.image('mountain_cliff_winter', mountainCliffWinter);
+        this.load.image('mountain_snow_peak', mountainSnowPeak);
 
         // Winter terrain
-        this.load.image('terrain_snow', snowImg);
-        this.load.image('terrain_snow_path', snowPathImg);
-        this.load.image('terrain_ice', iceImg);
+        this.load.image('terrain_snow_0', snow0);
+        this.load.image('terrain_snow_1', snow1);
+        this.load.image('terrain_snow_path', snowPath0);
+        this.load.image('terrain_ice', ice0);
 
-        // Entities
-        this.load.image('tree_basic', treeImg);
-        this.load.image('rock_basic', rockImg);
-        this.load.image('house_wall', houseWallImg);
+        // World entities / trees / flora / props
+        this.load.image('tree_oak', treeOak);
+        this.load.image('tree_pine', treePine);
+        this.load.image('tree_giant_oak', treeGiantOak);
+        this.load.image('tree_giant_pine', treeGiantPine);
+        this.load.image('tree_cherry', treeCherry);
+        this.load.image('tree_maple', treeMaple);
+        this.load.image('tree_apple', treeApple);
+        this.load.image('tree_stump', treeStump);
+        this.load.image('rock_basic', rockBoulder);
+        this.load.image('rock_iron', rockIron);
+        this.load.image('bush_berry', bushBerry);
+        this.load.image('flower_patch', flowerPatch);
+        this.load.image('fern_tuft', fernTuft);
+        this.load.image('mushroom_patch', mushroomPatch);
+        this.load.image('crop_wheat', cropWheat);
+        this.load.image('crop_wheat_0', cropWheat0);
+        this.load.image('crop_wheat_1', cropWheat1);
+        this.load.image('crop_wheat_2', cropWheat2);
+        this.load.image('crop_strawberry_0', cropStraw0);
+        this.load.image('crop_strawberry_1', cropStraw1);
+        this.load.image('crop_strawberry_2', cropStraw2);
+        this.load.image('prop_fence', propFence);
+        this.load.image('prop_torch', propTorch);
+        this.load.image('prop_well', propWell);
+        this.load.image('prop_lamp', propLamp);
+        this.load.image('prop_chest', propChest);
+        this.load.image('prop_campfire', propCampfire);
+        this.load.image('house_red', houseRed);
+        this.load.image('house_blue', houseBlue);
+        this.load.image('house_green', houseGreen);
+        this.load.image('interior_bed', interiorBed);
+        this.load.image('interior_table', interiorTable);
+        this.load.image('interior_bookshelf', interiorBookshelf);
+        this.load.image('interior_fireplace', interiorFireplace);
+        this.load.image('butterfly', butterflyImg);
 
-        // Load raw player image for processing later
-        this.load.image('player_raw', playerImg);
+        // In-world tool & food sprites for action animations
+        this.load.image('item_wood_axe', woodAxeImg);
+        this.load.image('item_stone_axe', stoneAxeImg);
+        this.load.image('item_wood_pickaxe', woodPickaxeImg);
+        this.load.image('item_stone_pickaxe', stonePickaxeImg);
+        this.load.image('item_wood_hoe', woodHoeImg);
+        this.load.image('item_wood_sword', woodSwordImg);
+        this.load.image('item_stone_sword', stoneSwordImg);
+        this.load.image('item_fishing_rod', fishingRodImg);
+        this.load.image('item_watering_can', wateringCanImg);
+        this.load.image('item_berry', berryImg);
+        this.load.image('item_apple', appleImg);
+        this.load.image('item_berry_jam', berryJamImg);
+        this.load.image('item_bread', breadImg);
+
+        // Animated 4x4 character & NPC spritesheets (32x48 per frame)
+        this.load.spritesheet('player_sprite', playerSheet, { frameWidth: 32, frameHeight: 48 });
+        for (const skin of BUILTIN_SKINS) {
+            this.load.spritesheet(skin.id, skin.url, { frameWidth: 32, frameHeight: 48 });
+        }
+        const customSkinUrl = getCustomSkinDataUrl();
+        if (customSkinUrl) {
+            this.load.spritesheet('skin_custom', customSkinUrl, { frameWidth: 32, frameHeight: 48 });
+        }
+        this.load.spritesheet('npc_maya', npcMayaSheet, { frameWidth: 32, frameHeight: 48 });
+        this.load.spritesheet('npc_bram', npcBramSheet, { frameWidth: 32, frameHeight: 48 });
+        this.load.spritesheet('npc_oren', npcOrenSheet, { frameWidth: 32, frameHeight: 48 });
+
+        // Farm & meadow animals (32x32 per frame, 4 frames)
+        this.load.spritesheet('animal_chicken', animalChicken, { frameWidth: 32, frameHeight: 32 });
+        this.load.spritesheet('animal_cow', animalCow, { frameWidth: 32, frameHeight: 32 });
+        this.load.spritesheet('animal_sheep', animalSheep, { frameWidth: 32, frameHeight: 32 });
+        this.load.spritesheet('animal_rabbit', animalRabbit, { frameWidth: 32, frameHeight: 32 });
+        this.load.spritesheet('mob_slime', mobSlime, { frameWidth: 32, frameHeight: 32 });
     }
 
     async create() {
-        const loadingText = this.add.text(400, 300, 'Generating world...', {
-            fontSize: '16px',
-            fontFamily: 'monospace',
-            color: '#ffffff',
+        const cx = this.scale.width / 2;
+        const cy = this.scale.height / 2;
+        const loadingText = this.add.text(cx, cy, 'Generating world...', {
+            fontSize: '18px',
+            fontFamily: '"Pixelify Sans", monospace',
+            color: '#fff5e6',
         }).setOrigin(0.5);
 
         try {
-            // Process player sprite background removal
-            this.processPlayerSprite();
+            const [worldData, initialPlayer] = await Promise.all([
+                TauriBridge.getWorldData(),
+                TauriBridge.getPlayerState(),
+            ]);
 
-            // Fetch authoritative world data from Rust
-            const worldData: WorldData = await TauriBridge.getWorldData();
-            const entities: EntityData[] = await TauriBridge.getEntities();
+            // Stream the initial 5x5 chunks (80x80 tiles) around player spawn in <15ms!
+            const cx0 = Math.floor((initialPlayer?.x ?? 0) / 16);
+            const cy0 = Math.floor((initialPlayer?.y ?? 0) / 16);
+            const coords: Array<[number, number]> = [];
+            for (let dy = -2; dy <= 2; dy++) {
+                for (let dx = -2; dx <= 2; dx++) {
+                    coords.push([cx0 + dx, cy0 + dy]);
+                }
+            }
+            const initialChunks = await TauriBridge.getChunksBatch(coords);
 
-            // Store in registry for WorldScene
             this.registry.set('worldData', worldData);
-            this.registry.set('entities', entities);
+            this.registry.set('initialChunks', initialChunks);
+            this.registry.set('initialPlayer', initialPlayer);
 
-            loadingText.setText('World ready!');
+            loadingText.setText('Infinite World ready!');
 
-            this.time.delayedCall(300, () => {
+            this.time.delayedCall(120, () => {
                 this.scene.start('WorldScene');
             });
         } catch (err) {
             loadingText.setText('Failed to load world data.\nRunning in standalone mode...');
             console.error('TauriBridge error:', err);
 
-            // Fallback: create minimal world for standalone testing
             this.time.delayedCall(1000, () => {
                 this.scene.start('WorldScene');
             });
         }
-    }
-
-    private processPlayerSprite() {
-        const rawTex = this.textures.get('player_raw').getSourceImage() as HTMLImageElement;
-        const width = rawTex.width;
-        const height = rawTex.height;
-
-        const canvas = document.createElement('canvas');
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext('2d', { willReadFrequently: true });
-        if (!ctx) return;
-
-        ctx.drawImage(rawTex, 0, 0);
-        const imgData = ctx.getImageData(0, 0, width, height);
-        const data = imgData.data;
-
-        // Chroma key out green background with higher tolerance for JPEG artifacts
-        for (let i = 0; i < data.length; i += 4) {
-            const r = data[i];
-            const g = data[i + 1];
-            const b = data[i + 2];
-
-            // If green channel is significantly stronger than red and blue, it's the background
-            if (g > r + 40 && g > b + 40) {
-                data[i + 3] = 0; // Transparent
-            }
-        }
-
-        ctx.putImageData(imgData, 0, 0);
-
-        // Add the processed canvas as a new spritesheet
-        // Add the processed canvas as a new spritesheet synchronously
-        this.textures.addSpriteSheet('player_sprite', canvas as unknown as HTMLImageElement, {
-            frameWidth: width / 10,
-            frameHeight: height / 4
-        });
     }
 }

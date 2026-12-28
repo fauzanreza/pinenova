@@ -1,0 +1,425 @@
+import * as Phaser from 'phaser';
+import { DepthManager } from '../rendering/DepthManager';
+import { NpcState } from '../utils/TauriBridge';
+
+/**
+ * Npc — Animated Stardew-style villager OR farm/meadow animal
+ * with smooth linear movement, walk cycles, Y-sorting, nameplates,
+ * and floating speech bubble dialogue right above their head.
+ */
+export class Npc {
+    private sprite: Phaser.GameObjects.Sprite;
+    private nameLabel: Phaser.GameObjects.Text | null = null;
+    private bubbleContainer: Phaser.GameObjects.Container | null = null;
+    private bubbleTimer: Phaser.Time.TimerEvent | null = null;
+
+    private scene: Phaser.Scene;
+    private tileSize: number;
+    private spriteKey: string;
+    private isAnimal: boolean;
+    private isChild: boolean;
+
+    private targetGridX: number;
+    private targetGridY: number;
+    private currentDirection: string;
+    private moveTween: Phaser.Tweens.Tween | null = null;
+    private idleTimer: Phaser.Time.TimerEvent | null = null;
+    private lastSpeechSeq: number = 0;
+    private lastEmote: string = '';
+    private readonly STEP_DURATION_MS = 380;
+
+    constructor(scene: Phaser.Scene, state: NpcState, tileSize: number) {
+        this.scene = scene;
+        this.tileSize = tileSize;
+        this.spriteKey = state.sprite_key || 'npc_maya';
+        this.isAnimal =
+            this.spriteKey.startsWith('animal_') ||
+            this.spriteKey.startsWith('mob_') ||
+            state.definition_id.includes('animal') ||
+            state.definition_id.includes('mob');
+        this.isChild = !this.isAnimal && state.age_stage === 'child';
+        this.targetGridX = state.x;
+        this.targetGridY = state.y;
+        this.currentDirection = state.direction || 'south';
+        this.lastSpeechSeq = state.speech_seq || 0;
+        this.lastEmote = state.mood_emote || '';
+
+        const px = state.x * tileSize + tileSize / 2;
+        const py = state.y * tileSize + tileSize;
+
+        this.sprite = scene.add.sprite(px, py, this.spriteKey, this.getIdleFrame(this.currentDirection));
+        this.sprite.setOrigin(0.5, this.isAnimal ? 0.9 : 0.92);
+        this.sprite.setDepth(DepthManager.getEntityDepth(state.y));
+        if (!this.isAnimal && state.age_stage === 'child') {
+            this.sprite.setScale(0.72);
+        }
+
+        if (this.isAnimal) {
+            if (this.currentDirection === 'west') {
+                this.sprite.setFlipX(true);
+            }
+        } else {
+            const labelOffsetY = state.age_stage === 'child' ? 35 : 46;
+            this.nameLabel = scene.add.text(px, py - labelOffsetY, this.formatLabel(state), {
+                fontSize: '8px',
+                fontFamily: '"Pixelify Sans", monospace',
+                color: '#fff5e6',
+                stroke: '#2a1c16',
+                strokeThickness: 2,
+            }).setOrigin(0.5, 1);
+            this.nameLabel.setDepth(DepthManager.getEntityDepth(state.y, 2));
+        }
+
+        this.ensureAnimations();
+    }
+
+    private ensureAnimations() {
+        if (this.isAnimal) {
+            const key = `${this.spriteKey}_walk`;
+            if (!this.scene.anims.exists(key)) {
+                this.scene.anims.create({
+                    key,
+                    frames: this.scene.anims.generateFrameNumbers(this.spriteKey, { start: 0, end: 3 }),
+                    frameRate: 6,
+                    repeat: -1,
+                });
+            }
+            return;
+        }
+
+        const dirs: Array<{ dir: string; start: number; end: number }> = [
+            { dir: 'south', start: 0, end: 3 },
+            { dir: 'west', start: 4, end: 7 },
+            { dir: 'east', start: 8, end: 11 },
+            { dir: 'north', start: 12, end: 15 },
+        ];
+
+        for (const d of dirs) {
+            const key = `${this.spriteKey}_walk_${d.dir}`;
+            if (!this.scene.anims.exists(key)) {
+                this.scene.anims.create({
+                    key,
+                    frames: this.scene.anims.generateFrameNumbers(this.spriteKey, {
+                        start: d.start,
+                        end: d.end,
+                    }),
+                    frameRate: 6,
+                    repeat: -1,
+                });
+            }
+        }
+    }
+
+    /** Displays a cozy floating speech bubble directly above this NPC/animal's head. */
+    showSpeechBubble(rawMessage: string, durationMs: number = 4200) {
+        this.clearSpeechBubble();
+
+        // Strip leading "Name: " prefix since the bubble is already above their head
+        const cleanText = rawMessage.replace(/^[^:]+:\s*/, '').replace(/^"(.*)"$/, '$1');
+
+        const padX = 6;
+        const padY = 4;
+        const textObj = this.scene.add.text(0, 0, cleanText, {
+            fontSize: '7px',
+            fontFamily: '"Pixelify Sans", monospace',
+            color: '#2b180c',
+            align: 'center',
+            wordWrap: { width: 108, useAdvancedWrap: true },
+        }).setOrigin(0.5, 1);
+
+        const bw = Math.max(36, textObj.width + padX * 2);
+        const bh = textObj.height + padY * 2;
+        const tailH = 5;
+
+        const gfx = this.scene.add.graphics();
+        // Bubble outline + warm cream fill
+        gfx.fillStyle(0xfff8e7, 0.96);
+        gfx.lineStyle(1.5, 0x3b2313, 1);
+        gfx.fillRoundedRect(-bw / 2, -bh - tailH, bw, bh, 4);
+        gfx.strokeRoundedRect(-bw / 2, -bh - tailH, bw, bh, 4);
+
+        // Little pointer tail pointing down at NPC head
+        gfx.fillStyle(0xfff8e7, 0.96);
+        gfx.fillTriangle(-4, -tailH - 1, 4, -tailH - 1, 0, 0);
+        gfx.lineStyle(1.5, 0x3b2313, 1);
+        gfx.beginPath();
+        gfx.moveTo(-4, -tailH);
+        gfx.lineTo(0, 0);
+        gfx.lineTo(4, -tailH);
+        gfx.strokePath();
+
+        textObj.setPosition(0, -tailH - padY);
+
+        const offsetY = this.isAnimal ? 34 : 58;
+        this.bubbleContainer = this.scene.add.container(
+            this.sprite.x,
+            this.sprite.y - offsetY,
+            [gfx, textObj]
+        );
+        this.bubbleContainer.setDepth(9500);
+        this.bubbleContainer.setScale(0.7);
+        this.bubbleContainer.setAlpha(0);
+
+        this.scene.tweens.add({
+            targets: this.bubbleContainer,
+            scale: 1,
+            alpha: 1,
+            duration: 140,
+            ease: 'Back.easeOut',
+        });
+
+        this.bubbleTimer = this.scene.time.delayedCall(durationMs, () => {
+            if (!this.bubbleContainer) return;
+            const target = this.bubbleContainer;
+            this.scene.tweens.add({
+                targets: target,
+                alpha: 0,
+                duration: 250,
+                onComplete: () => {
+                    if (this.bubbleContainer === target) {
+                        this.clearSpeechBubble();
+                    }
+                },
+            });
+        });
+    }
+
+    private clearSpeechBubble() {
+        if (this.bubbleTimer) {
+            this.bubbleTimer.remove(false);
+            this.bubbleTimer = null;
+        }
+        if (this.bubbleContainer) {
+            this.bubbleContainer.destroy(true);
+            this.bubbleContainer = null;
+        }
+    }
+
+    private syncAttachments() {
+        const labelOffsetY = this.isChild ? 35 : 46;
+        const bubbleOffsetY = this.isAnimal ? 34 : this.isChild ? 46 : 58;
+        if (this.nameLabel) {
+            this.nameLabel.setPosition(this.sprite.x, this.sprite.y - labelOffsetY);
+        }
+        if (this.bubbleContainer) {
+            this.bubbleContainer.setPosition(this.sprite.x, this.sprite.y - bubbleOffsetY);
+        }
+    }
+
+    private formatLabel(state: NpcState): string {
+        if (state.relationship_status === 'Pasangan') return `💍 ${state.name}`;
+        if (state.relationship_status === 'Pacar') return `💕 ${state.name}`;
+        if (state.relationship_status === 'Anak') return `👶 ${state.name}`;
+        return state.name;
+    }
+
+    /** Plays a cute floating emote icon + rising heart/sparkle particles + happy bounce on this NPC! */
+    playEmoteReaction(emote: string) {
+        if (!emote) return;
+        const iconMap: Record<string, string> = {
+            heart: '❤️',
+            blush: '😳💕',
+            hug: '🤗💖',
+            kiss: '💋❤️',
+            sparkle: '✨',
+            happy: '😊',
+            wave: '👋',
+        };
+        const icon = iconMap[emote] || '♥';
+        const px = this.sprite.x;
+        const py = this.sprite.y - (this.isAnimal ? 28 : 42);
+
+        // Cute happy bounce on NPC sprite
+        if (!this.moveTween || !this.moveTween.isPlaying()) {
+            const baseY = this.sprite.y;
+            this.scene.tweens.add({
+                targets: this.sprite,
+                y: baseY - 4,
+                duration: 110,
+                yoyo: true,
+                ease: 'Quad.easeOut',
+            });
+        }
+
+        // Floating emote badge
+        const badge = this.scene.add.text(px, py, icon, {
+            fontSize: '12px',
+            fontFamily: '"Pixelify Sans", monospace',
+        }).setOrigin(0.5, 1).setDepth(9650);
+
+        this.scene.tweens.add({
+            targets: badge,
+            y: py - 18,
+            alpha: 0,
+            duration: 1350,
+            ease: 'Cubic.easeOut',
+            onComplete: () => badge.destroy(),
+        });
+
+        // Romantic / joyful particle burst
+        const isRomantic = emote === 'kiss' || emote === 'hug' || emote === 'heart' || emote === 'blush';
+        const count = emote === 'kiss' ? 12 : isRomantic ? 8 : 4;
+        const symbols = emote === 'kiss' ? ['♥', '💋', '💕'] : isRomantic ? ['♥', '💕', '✨'] : ['✨', '♪'];
+        const colors = isRomantic ? ['#ff4d88', '#ff85b3', '#ffd1e3', '#ff3366'] : ['#ffe066', '#99f6e4', '#fde047'];
+
+        for (let i = 0; i < count; i++) {
+            const p = this.scene.add.text(
+                px + Phaser.Math.Between(-8, 8),
+                py + Phaser.Math.Between(-4, 6),
+                symbols[i % symbols.length],
+                {
+                    fontSize: `${Phaser.Math.Between(7, 10)}px`,
+                    color: colors[i % colors.length],
+                }
+            ).setOrigin(0.5).setDepth(9640);
+
+            this.scene.tweens.add({
+                targets: p,
+                x: p.x + Phaser.Math.Between(-18, 18),
+                y: p.y - Phaser.Math.Between(16, 34),
+                alpha: 0,
+                duration: Phaser.Math.Between(750, 1250),
+                ease: 'Quad.easeOut',
+                onComplete: () => p.destroy(),
+            });
+        }
+    }
+
+    getWorldPosition(): { x: number; y: number } {
+        return { x: this.sprite.x, y: this.sprite.y };
+    }
+
+    updateFromState(state: NpcState) {
+        // Trigger spontaneous AI speech bubbles & emote reactions from Rust!
+        const seq = state.speech_seq || 0;
+        if (seq > this.lastSpeechSeq && state.speech_bubble) {
+            this.lastSpeechSeq = seq;
+            this.showSpeechBubble(state.speech_bubble, 4400);
+            if (state.mood_emote) {
+                this.playEmoteReaction(state.mood_emote);
+            }
+        } else if (state.mood_emote && state.mood_emote !== this.lastEmote) {
+            this.playEmoteReaction(state.mood_emote);
+        }
+        this.lastEmote = state.mood_emote || '';
+
+        if (!this.isAnimal) {
+            this.isChild = state.age_stage === 'child';
+            const targetScale = this.isChild ? 0.72 : 1.0;
+            if (this.sprite.scaleX !== targetScale) {
+                this.sprite.setScale(targetScale);
+                this.syncAttachments();
+            }
+            if (this.nameLabel) {
+                const want = this.formatLabel(state);
+                if (this.nameLabel.text !== want) this.nameLabel.setText(want);
+            }
+        }
+
+        const gridChanged = state.x !== this.targetGridX || state.y !== this.targetGridY;
+        const dirChanged = state.direction !== this.currentDirection;
+        this.currentDirection = state.direction;
+
+        if (this.isAnimal) {
+            if (state.direction === 'west') this.sprite.setFlipX(true);
+            else if (state.direction === 'east') this.sprite.setFlipX(false);
+        }
+
+        if (!gridChanged) {
+            if (dirChanged && (!this.moveTween || !this.moveTween.isPlaying())) {
+                this.sprite.stop();
+                this.sprite.setFrame(this.getIdleFrame(state.direction));
+            }
+            return;
+        }
+
+        const prevX = this.targetGridX;
+        const prevY = this.targetGridY;
+        this.targetGridX = state.x;
+        this.targetGridY = state.y;
+
+        const targetPx = state.x * this.tileSize + this.tileSize / 2;
+        const targetPy = state.y * this.tileSize + this.tileSize;
+
+        if (this.idleTimer) {
+            this.idleTimer.remove(false);
+            this.idleTimer = null;
+        }
+
+        const dist = Math.abs(state.x - prevX) + Math.abs(state.y - prevY);
+        if (dist > 2) {
+            if (this.moveTween) {
+                this.moveTween.stop();
+                this.moveTween = null;
+            }
+            this.sprite.setPosition(targetPx, targetPy);
+            this.sprite.setDepth(DepthManager.getEntityDepth(state.y));
+            this.syncAttachments();
+            if (this.nameLabel) {
+                this.nameLabel.setDepth(DepthManager.getEntityDepth(state.y, 2));
+            }
+            this.sprite.stop();
+            this.sprite.setFrame(this.getIdleFrame(state.direction));
+            return;
+        }
+
+        if (this.moveTween) {
+            this.moveTween.stop();
+        }
+
+        const animKey = this.isAnimal
+            ? `${this.spriteKey}_walk`
+            : `${this.spriteKey}_walk_${state.direction}`;
+        this.sprite.play(animKey, true);
+
+        this.moveTween = this.scene.tweens.add({
+            targets: this.sprite,
+            x: targetPx,
+            y: targetPy,
+            duration: this.STEP_DURATION_MS,
+            ease: 'Linear',
+            onUpdate: () => {
+                const currentGridY = (this.sprite.y - this.tileSize) / this.tileSize;
+                this.sprite.setDepth(DepthManager.getEntityDepth(currentGridY));
+                this.syncAttachments();
+                if (this.nameLabel) {
+                    this.nameLabel.setDepth(DepthManager.getEntityDepth(currentGridY, 2));
+                }
+            },
+            onComplete: () => {
+                this.moveTween = null;
+                this.sprite.setDepth(DepthManager.getEntityDepth(this.targetGridY));
+                this.syncAttachments();
+                if (this.nameLabel) {
+                    this.nameLabel.setDepth(DepthManager.getEntityDepth(this.targetGridY, 2));
+                }
+                this.idleTimer = this.scene.time.delayedCall(120, () => {
+                    if (!this.moveTween || !this.moveTween.isPlaying()) {
+                        this.sprite.stop();
+                        this.sprite.setFrame(this.getIdleFrame(this.currentDirection));
+                    }
+                    this.idleTimer = null;
+                });
+            },
+        });
+    }
+
+    private getIdleFrame(direction: string): number {
+        if (this.isAnimal) return 0;
+        switch (direction) {
+            case 'south': return 0;
+            case 'west': return 4;
+            case 'east': return 8;
+            case 'north': return 12;
+            default: return 0;
+        }
+    }
+
+    destroy() {
+        if (this.moveTween) this.moveTween.stop();
+        if (this.idleTimer) this.idleTimer.remove(false);
+        this.clearSpeechBubble();
+        this.sprite.destroy();
+        if (this.nameLabel) this.nameLabel.destroy();
+    }
+}

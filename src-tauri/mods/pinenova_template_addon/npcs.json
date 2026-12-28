@@ -1,0 +1,18 @@
+[
+  {
+    "npc_id": "mod_npc_clara",
+    "name": "Clara Manis",
+    "family_name": "Manis",
+    "job": "Pembuat Roti (Mod)",
+    "work_activity": "Memanggang kue apel di Kedai Roti",
+    "trait_name": "Penyayang",
+    "favorite_gift": "apple",
+    "favorite_gift_name": "Apel Hutan",
+    "sprite_key": "npc_maya",
+    "dialogue": [
+      "Halo! Aku Clara dari Template Add-On! Kamu bisa edit aku di mods/pinenova_template_addon/npcs.json!",
+      "Kalau kamu punya Apel Hutan, ayo buat Kue Apel Hangat di meja crafting!",
+      "Kamu bisa bikin ratusan NPC, bangunan, dan misi sendiri seperti Lego di folder mods/!"
+    ]
+  }
+]

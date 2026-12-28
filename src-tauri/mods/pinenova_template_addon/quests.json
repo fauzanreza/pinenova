@@ -1,0 +1,14 @@
+[
+  {
+    "quest_id": "mod_quest_bakery_wood",
+    "title": "Oven Kedai Roti Clara",
+    "description": "Kumpulkan 4 Kayu untuk oven roti Clara dan dapatkan hadiah 2 Kue Apel Hangat!",
+    "target_item": "wood",
+    "target_item_name": "Kayu",
+    "target_qty": 4,
+    "reward_item": "apple_pie",
+    "reward_item_name": "Kue Apel Hangat",
+    "reward_qty": 2,
+    "source_mod": "Kedai Roti Desa (Template Add-On)"
+  }
+]

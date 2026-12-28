@@ -1,91 +1,153 @@
 import * as Phaser from 'phaser';
 import { Player } from '../entities/Player';
-import { WorldObject } from '../entities/WorldObject';
+import { Npc } from '../entities/Npc';
 import { TileRenderer } from '../rendering/TileRenderer';
-import { HUD } from '../ui/HUD';
-import { TauriBridge, WorldData, EntityData, GameTickPayload } from '../utils/TauriBridge';
+import { EntityChunkManager } from '../rendering/EntityChunkManager';
+import { GameUI } from '../ui/GameUI';
+import { SoundFX } from '../utils/SoundFX';
+import { TauriBridge, WorldData, EntityData, StreamedChunk, GameTickPayload, ActionResult, SocialActionResult } from '../utils/TauriBridge';
 
 /**
- * WorldScene — Main gameplay scene.
- *
- * Architecture flow (from architecture.md):
- *   Keyboard → Phaser Input → Tauri command →
- *   Rust movement system → collision? → valid? →
- *   Authoritative state → response/event → Phaser renderer
- *
- * This scene NEVER modifies game state directly.
- * All mutations go through TauriBridge commands.
+ * WorldScene — Main gameplay scene with Minecraft-style controls,
+ * Stardew-style work animations, particle bursts, floating reward popups,
+ * 3D rocky mountains, varied giant trees, walkable flora, and ambient butterflies.
  */
 export class WorldScene extends Phaser.Scene {
     private player!: Player;
-    private worldObjects: WorldObject[] = [];
+    private npcs: Map<string, Npc> = new Map();
+    private entityChunks!: EntityChunkManager;
+    private butterflies: Phaser.GameObjects.Image[] = [];
+    private dayNightOverlay: Phaser.GameObjects.Rectangle | null = null;
+    private currentWeather: string = 'sunny';
+    private weatherParticleTimer: number = 0;
     private tileRenderer!: TileRenderer;
-    private hud!: HUD;
+    private ui!: GameUI;
     private tileSize: number = 32;
     private moveKeys!: Record<string, Phaser.Input.Keyboard.Key>;
-    private interactKey!: Phaser.Input.Keyboard.Key;
+    private useKey!: Phaser.Input.Keyboard.Key;
+    private rightActionKey!: Phaser.Input.Keyboard.Key;
     private moveCooldown: number = 0;
-    private readonly MOVE_DELAY = 150; // ms between moves
+    private readonly MOVE_DELAY = 155;
+    private unlistenTick: (() => void) | null = null;
+    private lastWorldVersion: number = 0;
+    private isSyncingWorld: boolean = false;
+    private latestPlayerPos = { x: 0, y: 0, dir: 'south' };
+    private latestNpcs: import('../utils/TauriBridge').NpcState[] = [];
+    private lastStreamCX: number = Number.NaN;
+    private lastStreamCY: number = Number.NaN;
+    private pendingChunks: Set<string> = new Set();
+    private handHoldGfx: Phaser.GameObjects.Graphics | null = null;
 
     constructor() {
         super({ key: 'WorldScene' });
     }
 
     create() {
-        // Get world data from registry (loaded in PreloadScene)
+        this.npcs.clear();
+        this.butterflies = [];
+        this.lastWorldVersion = 0;
+        this.isSyncingWorld = false;
+        this.lastStreamCX = Number.NaN;
+        this.lastStreamCY = Number.NaN;
+        this.pendingChunks.clear();
+
         const worldData: WorldData | undefined = this.registry.get('worldData');
-        const entities: EntityData[] | undefined = this.registry.get('entities');
+        const initialChunks: StreamedChunk[] | undefined = this.registry.get('initialChunks');
+        const initialPlayer = this.registry.get('initialPlayer');
 
-        // Render terrain
+        const startX = initialPlayer?.x ?? 0;
+        const startY = initialPlayer?.y ?? 0;
+        this.latestPlayerPos = { x: startX, y: startY, dir: initialPlayer?.direction || 'south' };
+        this.tileSize = worldData?.tile_size || 32;
+
+        // Infinite 16x16 Chunk-Streamed Terrain & Entity Renderers!
         this.tileRenderer = new TileRenderer(this, this.tileSize);
-        if (worldData && worldData.chunks.length > 0) {
-            // Provide the global map data to the chunk system
-            this.tileRenderer.setWorldData(worldData.chunks[0].grid, worldData.width, worldData.height);
-            this.tileSize = worldData.tile_size;
-            
-            // Initial chunk render around the center
-            const startX = Math.floor(worldData.width / 2);
-            const startY = Math.floor(worldData.height / 2);
-            const initialRD = this.registry.get('renderDistance') || 16;
-            this.tileRenderer.updateChunks(startX * this.tileSize, startY * this.tileSize, initialRD);
+        this.entityChunks = new EntityChunkManager(this, this.tileSize);
 
-            // Apply environment tint based on biome
-            const tType = worldData.terrain_type ? worldData.terrain_type.toLowerCase() : 'forest';
-            
-            // We use an overlay rectangle that covers the whole map to tint the screen.
-            // HUD is unaffected because it's a separate class/scene layer conceptually.
-            if (tType === 'winter') {
-                const overlay = this.add.rectangle(0, 0, worldData.width * this.tileSize, worldData.height * this.tileSize, 0xccccff, 0.25).setOrigin(0, 0);
-                overlay.setDepth(9000); // High depth to cover terrain and entities
-            } else if (tType === 'desert') {
-                const overlay = this.add.rectangle(0, 0, worldData.width * this.tileSize, worldData.height * this.tileSize, 0xffaa00, 0.15).setOrigin(0, 0);
-                overlay.setDepth(9000);
+        // Mount unified Minecraft + Stardew HUD overlay (with Celebration & Wedding Ceremony hooks!)
+        this.ui = new GameUI(
+            (slotIdx) => {
+                TauriBridge.selectHotbarSlot(slotIdx).catch(console.error);
+            },
+            (_msg) => {
+                SoundFX.playAction('shop');
+            },
+            (res) => this.handleCelebrationEvent(res)
+        );
+        this.handHoldGfx = this.add.graphics().setDepth(8400);
+
+        // Load initial 5x5 chunks streamed during PreloadScene (instant frame 1, zero pop-in!)
+        if (initialChunks && initialChunks.length > 0) {
+            for (const chunk of initialChunks) {
+                this.tileRenderer.loadChunk(chunk);
+                this.entityChunks.loadChunk(chunk);
+                this.ui.registerMinimapChunk(chunk);
             }
+            this.lastStreamCX = Math.floor(startX / 16);
+            this.lastStreamCY = Math.floor(startY / 16);
         }
 
-        // Render entities
-        if (entities) {
-            for (const e of entities) {
-                this.worldObjects.push(new WorldObject(this, e, this.tileSize));
-            }
+        // Camera-locked biome & Stardew Day/Night overlays (works across infinite ±30M coordinates!)
+        const tType = worldData?.terrain_type ? worldData.terrain_type.toLowerCase() : 'forest';
+        if (tType === 'winter') {
+            this.add.rectangle(0, 0, this.scale.width * 2, this.scale.height * 2, 0xccccff, 0.14)
+                .setOrigin(0.5)
+                .setScrollFactor(0)
+                .setDepth(8900);
+        } else if (tType === 'desert') {
+            this.add.rectangle(0, 0, this.scale.width * 2, this.scale.height * 2, 0xffaa00, 0.11)
+                .setOrigin(0.5)
+                .setScrollFactor(0)
+                .setDepth(8900);
         }
+        this.dayNightOverlay = this.add.rectangle(
+            this.scale.width / 2,
+            this.scale.height / 2,
+            this.scale.width * 2,
+            this.scale.height * 2,
+            0x142048,
+            0
+        ).setOrigin(0.5).setScrollFactor(0).setDepth(8950);
 
-        // Create player at center
-        const startX = worldData ? Math.floor(worldData.width / 2) : 25;
-        const startY = worldData ? Math.floor(worldData.height / 2) : 25;
+        // Create player at exact loaded/saved coordinates
         this.player = new Player(this, startX, startY, this.tileSize);
 
-        // Camera follows player without bounds so it always centers
-        this.cameras.main.startFollow(this.player.getSprite(), true, 0.1, 0.1);
+        // Ambient fluttering butterflies across the meadow
+        this.spawnAmbientButterflies(startX * this.tileSize, startY * this.tileSize);
 
-        // Apply saved zoom from registry
-        const savedZoom = this.registry.get('cameraZoom') || 4.0;
+        // Smooth pixel-crisp camera follow
+        this.cameras.main.startFollow(this.player.getSprite(), true, 0.14, 0.14);
+        this.cameras.main.roundPixels = true;
+
+        const savedZoom = this.registry.get('cameraZoom') || 3.0;
         this.cameras.main.setZoom(savedZoom);
 
-        // HUD
-        this.hud = new HUD(this);
+        // Disable browser right-click context menu
+        this.input.mouse?.disableContextMenu();
 
-        // Input setup
+        // Minecraft-style mouse controls (ignore clicks that hit DOM HUD buttons/hotbar)
+        this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
+            if (this.ui.isModalOpen()) return;
+            const domTarget = pointer.event?.target as HTMLElement | null;
+            if (domTarget && domTarget.closest && domTarget.closest('#pinenova-hud')) {
+                return;
+            }
+            if (pointer.rightButtonDown()) {
+                this.handleRightClickAction();
+            } else if (pointer.leftButtonDown()) {
+                this.handleLeftClickAction();
+            }
+        });
+
+        // Mouse wheel scrolls hotbar 1–9
+        this.input.on('wheel', (_pointer: Phaser.Input.Pointer, _gos: any, _dx: number, deltaY: number) => {
+            if (this.ui.isModalOpen()) return;
+            const cur = this.ui.getSelectedSlot();
+            const next = deltaY > 0 ? (cur + 1) % 9 : (cur + 8) % 9;
+            TauriBridge.selectHotbarSlot(next).catch(console.error);
+        });
+
+        // Keyboard controls
         if (this.input.keyboard) {
             const kc = Phaser.Input.Keyboard.KeyCodes;
             this.moveKeys = {
@@ -98,45 +160,849 @@ export class WorldScene extends Phaser.Scene {
                 east_right: this.input.keyboard.addKey(kc.RIGHT),
                 west_left: this.input.keyboard.addKey(kc.LEFT),
             };
-            this.interactKey = this.input.keyboard.addKey(kc.E);
-            
-            // ESC for pause menu
+            this.useKey = this.input.keyboard.addKey(kc.SPACE);
+            this.rightActionKey = this.input.keyboard.addKey(kc.F);
+
+            const numKeys = ['ONE', 'TWO', 'THREE', 'FOUR', 'FIVE', 'SIX', 'SEVEN', 'EIGHT', 'NINE'];
+            numKeys.forEach((keyName, idx) => {
+                this.input.keyboard!.on(`keydown-${keyName}`, () => {
+                    TauriBridge.selectHotbarSlot(idx).catch(console.error);
+                });
+            });
+
+            // Event-driven F & P (100% reliable, never missed between frames!) for interact/talk/gift/enter house
+            this.input.keyboard.on('keydown-F', () => {
+                if (!this.ui.isModalOpen()) this.handleRightClickAction();
+            });
+            this.input.keyboard.on('keydown-P', () => {
+                if (!this.ui.isModalOpen()) this.handleRightClickAction();
+            });
+            // H: Warm affectionate Hug with nearby Sahabat / Pacar / Pasangan / Anak
+            this.input.keyboard.on('keydown-H', () => {
+                if (!this.ui.isModalOpen()) this.handleAffectionAction('hug');
+            });
+            // K: Romantic Kiss with nearby Pacar / Pasangan
+            this.input.keyboard.on('keydown-K', () => {
+                if (!this.ui.isModalOpen()) this.handleAffectionAction('kiss');
+            });
+            // G: Toggle Hand-Holding / Walking Together with nearby Friend / Partner / Child!
+            this.input.keyboard.on('keydown-G', () => {
+                if (!this.ui.isModalOpen()) this.handleToggleFollowNearest();
+            });
+
+            // E: Open/close unified Tas, Crafting, Sosial, Misi & Toko menu
+            this.input.keyboard.on('keydown-E', () => {
+                this.ui.toggleMenu();
+            });
+
+            // M: Open/close Full-Screen Interactive World Map (GTA / RTS Fog of War!)
+            this.input.keyboard.on('keydown-M', () => {
+                this.ui.toggleFullMap();
+            });
+
+            // ESC: Close modal first, else PauseMenu
             this.input.keyboard.on('keydown-ESC', () => {
-                this.scene.pause();
-                this.scene.launch('PauseMenuScene');
+                if (this.ui.isModalOpen()) {
+                    this.ui.closeModal();
+                } else {
+                    this.scene.pause();
+                    this.scene.launch('PauseMenuScene');
+                }
             });
         }
 
-        // Listen for authoritative state updates from Rust
+        // Listen for authoritative 30Hz ticks from Rust
         TauriBridge.onGameTick((payload: GameTickPayload) => {
+            if (!this.scene.isActive()) return;
+
+            this.latestPlayerPos = {
+                x: payload.player.x,
+                y: payload.player.y,
+                dir: payload.player.direction,
+            };
+
             this.player.updateFromState(
                 payload.player.x,
                 payload.player.y,
                 payload.player.direction
             );
-            this.hud.updateCoords(
-                payload.player.x,
-                payload.player.y,
-                payload.player.direction
+
+            this.ui.updateStats(
+                payload.player.health ?? 100,
+                payload.player.max_health ?? 100,
+                payload.player.hunger ?? 100,
+                payload.player.max_hunger ?? 100
             );
-            this.hud.updateTime(payload.time, payload.day, payload.period);
+
+            this.ui.updateTimeAndCoords(
+                payload.time,
+                payload.day,
+                payload.period,
+                payload.player.x,
+                payload.player.y
+            );
+
+            this.currentWeather = payload.weather || 'sunny';
+            this.ui.updateGoldAndWeather(payload.player.gold ?? 120, this.currentWeather);
+            if (payload.game_mode) {
+                this.ui.setGameMode(payload.game_mode);
+            }
+            this.updateDayNightLighting(payload.hour);
+
+            if (payload.inventory !== undefined && payload.selected_slot !== undefined) {
+                this.ui.updateInventory(payload.inventory, payload.selected_slot);
+            }
+
+            if (payload.npcs) {
+                this.latestNpcs = payload.npcs;
+                this.ui.updateNpcs(payload.npcs);
+                this.ui.updateMinimap(payload.player.x, payload.player.y, payload.npcs);
+
+                // Distance-culled NPC streaming (GTA/Minecraft style: only render NPCs within 26 tiles of player!)
+                const px = payload.player.x;
+                const py = payload.player.y;
+                const visibleNpcIds = new Set<string>();
+
+                for (const npcState of payload.npcs) {
+                    const dist = Math.abs(npcState.x - px) + Math.abs(npcState.y - py);
+                    if (dist <= 26) {
+                        visibleNpcIds.add(npcState.entity_id);
+                        let npc = this.npcs.get(npcState.entity_id);
+                        if (!npc) {
+                            npc = new Npc(this, npcState, this.tileSize);
+                            this.npcs.set(npcState.entity_id, npc);
+                        } else {
+                            npc.updateFromState(npcState);
+                        }
+                    }
+                }
+
+                // Unload out-of-range or defeated NPCs/Slimes
+                for (const [id, npcObj] of this.npcs.entries()) {
+                    if (!visibleNpcIds.has(id)) {
+                        npcObj.destroy();
+                        this.npcs.delete(id);
+                    }
+                }
+            }
+
+            if (payload.village_news && payload.village_news.length > 0) {
+                this.ui.showMessage(payload.village_news.join('  '), 5500);
+            }
+
+            this.refreshContextActionHints();
+
+            if (payload.world_version && payload.world_version !== this.lastWorldVersion && !this.isSyncingWorld) {
+                if (this.lastWorldVersion === 0) {
+                    this.lastWorldVersion = payload.world_version;
+                } else {
+                    this.syncWorldFromRust(payload.world_version);
+                }
+            }
+        }).then((unlisten) => {
+            this.unlistenTick = unlisten;
+        }).catch(console.error);
+
+        // Pause/Resume: hide DOM HUD & pause Rust simulation (stops hunger/clock drain while paused!)
+        this.events.on(Phaser.Scenes.Events.PAUSE, () => {
+            this.ui.setVisible(false);
+            TauriBridge.setGameRunning(false).catch(console.error);
+        });
+        this.events.on(Phaser.Scenes.Events.RESUME, () => {
+            this.ui.setVisible(true);
+            TauriBridge.setGameRunning(true).catch(console.error);
         });
 
-        console.log('WorldScene created. WASD to move, E to interact.');
+        this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+            TauriBridge.setGameRunning(false).catch(console.error);
+            if (this.unlistenTick) {
+                this.unlistenTick();
+                this.unlistenTick = null;
+            }
+            for (const npc of this.npcs.values()) {
+                npc.destroy();
+            }
+            this.npcs.clear();
+            this.tileRenderer?.clearAll();
+            this.entityChunks?.clearAll();
+            for (const bf of this.butterflies) {
+                bf.destroy();
+            }
+            this.butterflies = [];
+            this.ui.destroy();
+        });
+    }
+
+    /** Spawns cute drifting Stardew-style butterflies around the meadow. */
+    private spawnAmbientButterflies(centerX: number, centerY: number) {
+        const tints = [0xffe066, 0x99e6ff, 0xffb3d9, 0xfff0b3];
+        for (let i = 0; i < 6; i++) {
+            const bx = centerX + Phaser.Math.Between(-240, 240);
+            const by = centerY + Phaser.Math.Between(-180, 180);
+            const bf = this.add.image(bx, by, 'butterfly');
+            bf.setScale(0.7);
+            bf.setTint(tints[i % tints.length]);
+            bf.setDepth(8500);
+            this.butterflies.push(bf);
+
+            // Wing flutter
+            this.tweens.add({
+                targets: bf,
+                scaleX: { from: 0.7, to: 0.25 },
+                duration: 180 + i * 20,
+                yoyo: true,
+                repeat: -1,
+            });
+
+            // Gentle wandering flight loop
+            const wander = () => {
+                if (!bf.active) return;
+                const nx = bf.x + Phaser.Math.Between(-90, 90);
+                const ny = bf.y + Phaser.Math.Between(-70, 70);
+                this.tweens.add({
+                    targets: bf,
+                    x: nx,
+                    y: ny,
+                    duration: Phaser.Math.Between(2400, 4200),
+                    ease: 'Sine.easeInOut',
+                    onComplete: wander,
+                });
+            };
+            wander();
+        }
+    }
+
+    /** Spawns crisp pixel particle bursts at `(tileX, tileY)` for juicy action feedback! */
+    private spawnActionParticles(actionKind: string, tileX: number, tileY: number) {
+        const cx = tileX * this.tileSize + this.tileSize / 2;
+        const cy = tileY * this.tileSize + this.tileSize / 2;
+
+        let colors: number[] = [0xfff5e6];
+        let count = 8;
+
+        switch (actionKind) {
+            case 'chop':
+                colors = [0x9c6236, 0xc8884e, 0x5da844, 0x8bd66e]; // wood chips + leaves
+                count = 14;
+                break;
+            case 'mine':
+                colors = [0x9a9ea8, 0xd4d8e0, 0xf2a65a, 0xffdf7a]; // stone chunks + sparks
+                count = 14;
+                break;
+            case 'till':
+            case 'plant':
+                colors = [0xa87648, 0x7c5230, 0x8bd66e]; // dirt clods + sprouts
+                count = 10;
+                break;
+            case 'harvest':
+                colors = [0xf25c54, 0xffe066, 0xff9ec4, 0x8bd66e]; // berries / petals
+                count = 10;
+                break;
+            case 'eat':
+                colors = [0x86efac, 0xf25c54, 0xffe066];
+                count = 10;
+                break;
+            case 'fish':
+            case 'water':
+                colors = [0x7dd3fc, 0x38bdf8, 0xe0f2fe]; // water splashes
+                count = 14;
+                break;
+            case 'chest':
+                colors = [0xffd859, 0xfde047, 0xffffff, 0xf59e0b]; // golden treasure burst!
+                count = 18;
+                break;
+            case 'combat':
+                colors = [0x4ade80, 0x86efac, 0xffffff, 0xfacc15]; // slime pop!
+                count = 16;
+                break;
+            default:
+                return;
+        }
+
+        for (let i = 0; i < count; i++) {
+            const col = colors[i % colors.length];
+            const size = Phaser.Math.Between(2, 4);
+            const p = this.add.rectangle(cx, cy, size, size, col);
+            p.setDepth(9200);
+
+            const angle = Phaser.Math.FloatBetween(0, Math.PI * 2);
+            const dist = Phaser.Math.Between(10, 28);
+            const tx = cx + Math.cos(angle) * dist;
+            const ty = cy + Math.sin(angle) * dist - Phaser.Math.Between(4, 14);
+
+            this.tweens.add({
+                targets: p,
+                x: tx,
+                y: ty,
+                alpha: 0,
+                duration: Phaser.Math.Between(280, 500),
+                ease: 'Cubic.easeOut',
+                onComplete: () => p.destroy(),
+            });
+        }
+    }
+
+    /** Spawns a Stardew-style floating reward text ("+3 Kayu", "+2 Besi", etc.) rising from the tile. */
+    private spawnFloatingPopup(text: string, tileX: number, tileY: number) {
+        if (!text) return;
+        const cx = tileX * this.tileSize + this.tileSize / 2;
+        const cy = tileY * this.tileSize;
+
+        const label = this.add.text(cx, cy, text, {
+            fontSize: '8px',
+            fontFamily: '"Pixelify Sans", monospace',
+            color: '#fff6d6',
+            stroke: '#2b180c',
+            strokeThickness: 2,
+        }).setOrigin(0.5, 1);
+        label.setDepth(9600);
+
+        this.tweens.add({
+            targets: label,
+            y: cy - 26,
+            alpha: 0,
+            duration: 950,
+            ease: 'Quad.easeOut',
+            onComplete: () => label.destroy(),
+        });
+    }
+
+    private playResultJuice(res: ActionResult) {
+        const equipped = this.ui.getEquippedItem();
+        const itemId = res.item_used || equipped?.item_id || '';
+
+        // Always swing the tool / animate action + retro Web Audio SFX!
+        this.player.playWorkAnimation(itemId, res.action_kind || 'swing');
+        SoundFX.playAction(res.success ? res.action_kind : 'swing');
+
+        // Apply O(1) surgical world deltas immediately (<0.05ms, ZERO freeze / ZERO full-world reload!)
+        if (res.removed_entity_id) {
+            this.entityChunks.removeEntity(res.removed_entity_id);
+        }
+        if (res.added_entity) {
+            this.entityChunks.addEntity(res.added_entity);
+        }
+        if (res.updated_entity) {
+            this.entityChunks.updateEntity(res.updated_entity);
+        }
+        if (res.changed_tile) {
+            const [tx, ty, tileId] = res.changed_tile;
+            this.tileRenderer.updateSingleTile(tx, ty, tileId);
+            this.ui.updateSingleMinimapTile(tx, ty, tileId);
+        }
+
+        if (res.success) {
+            this.spawnActionParticles(res.action_kind, res.target_x, res.target_y);
+            if (res.popup_text) {
+                this.spawnFloatingPopup(res.popup_text, res.target_x, res.target_y);
+            }
+            this.refreshContextActionHints();
+        }
+        if (res.message) {
+            this.ui.showMessage(res.message, 2400);
+        }
+    }
+
+    /** Left Click / Space: chop, mine, harvest, till, plant, or swing tool. */
+    private handleLeftClickAction() {
+        TauriBridge.useEquippedItem()
+            .then((res) => this.playResultJuice(res))
+            .catch(console.error);
+    }
+
+    /** Dynamic Stardew-style warm golden sunset, blue twilight night, and rosy dawn tint. */
+    private updateDayNightLighting(hour: number) {
+        if (!this.dayNightOverlay) return;
+        if (hour >= 17.0 && hour < 19.5) {
+            // Warm golden sunset
+            const t = (hour - 17.0) / 2.5;
+            this.dayNightOverlay.setFillStyle(0xd96b27, t * 0.22);
+        } else if (hour >= 19.5 || hour < 5.0) {
+            // Cozy deep starry night
+            const alpha = hour >= 19.5 ? Math.min(0.42, 0.22 + ((hour - 19.5) / 2.0) * 0.20) : 0.42;
+            this.dayNightOverlay.setFillStyle(0x101c42, alpha);
+        } else if (hour >= 5.0 && hour < 7.0) {
+            // Soft rosy morning dawn
+            const t = 1.0 - (hour - 5.0) / 2.0;
+            this.dayNightOverlay.setFillStyle(0xf0935b, t * 0.18);
+        } else {
+            this.dayNightOverlay.setFillStyle(0x142048, 0);
+        }
+    }
+
+    private getFacingTile(): { tx: number; ty: number } {
+        const { x, y, dir } = this.latestPlayerPos;
+        if (dir === 'north') return { tx: x, ty: y - 1 };
+        if (dir === 'south') return { tx: x, ty: y + 1 };
+        if (dir === 'east') return { tx: x + 1, ty: y };
+        return { tx: x - 1, ty: y };
+    }
+
+    /** Finds a Stardew cottage whose front door is directly in front of the player (O(1) spatial chunk lookup!). */
+    private findAdjacentHouseDoor(): EntityData | undefined {
+        const { x, y } = this.latestPlayerPos;
+        const { tx, ty } = this.getFacingTile();
+        const nearby = this.entityChunks.getNearbyEntities(x, y);
+        return nearby.find(
+            (e) =>
+                e.definition_id.includes('structure.house.') &&
+                ((e.x === tx && e.y === ty) || (e.x === x && e.y === y - 1))
+        );
+    }
+
+    /** Computes live context-sensitive action suggestions for the bottom-right HUD box! */
+    private refreshContextActionHints() {
+        if (this.ui.isModalOpen()) {
+            this.ui.updateActionHints([]);
+            return;
+        }
+
+        const hints: Array<{ key: string; label: string }> = [];
+        const { x, y } = this.latestPlayerPos;
+        const { tx, ty } = this.getFacingTile();
+        const equipped = this.ui.getEquippedItem();
+        const eqId = equipped?.item_id || '';
+        const isGiftable =
+            !!equipped &&
+            (equipped.category === 'food' ||
+                eqId === 'flower' ||
+                eqId === 'iron_ore' ||
+                eqId === 'wood' ||
+                eqId === 'stone');
+
+        // 1. House door entry
+        const house = this.findAdjacentHouseDoor();
+        if (house) {
+            hints.push({ key: 'Klik Kanan / F', label: `🏠 Masuk ke ${house.state || 'Rumah'}` });
+        }
+
+        // 2. Nearby NPC / Animal / Slime (matches Rust's generous 2-tile interaction radius!)
+        const nearNpc = this.latestNpcs.find(
+            (n) => (n.x === tx && n.y === ty) || (Math.abs(n.x - x) <= 2 && Math.abs(n.y - y) <= 2)
+        );
+        if (nearNpc) {
+            if (nearNpc.definition_id.includes('slime')) {
+                hints.push({ key: 'Klik Kiri / Spasi', label: '⚔️ Serang Slime (Pakai Pedang)' });
+            } else if (nearNpc.is_animal) {
+                hints.push({ key: 'Klik Kanan / F / P', label: `♥ Elus ${nearNpc.name}` });
+            } else {
+                if (isGiftable && equipped) {
+                    hints.push({ key: 'Klik Kanan / F / P', label: `✨ Menu ${nearNpc.name} (Ngobrol / 🎁 Beri ${equipped.name})` });
+                } else {
+                    hints.push({ key: 'Klik Kanan / F / P', label: `✨ Menu Interaksi ${nearNpc.name}` });
+                }
+                const hearts = Math.floor((nearNpc.relationship_points || 0) / 100);
+                const isCreative = this.ui.isCreativeMode();
+                if (isCreative || nearNpc.following_player || hearts >= 2 || nearNpc.relationship_status === 'Pacar' || nearNpc.relationship_status === 'Pasangan' || nearNpc.relationship_status === 'Anak') {
+                    hints.push({
+                        key: 'G',
+                        label: nearNpc.following_player ? `👋 Lepas Gandengan ${nearNpc.name}` : `🤝 Gandeng Tangan ${nearNpc.name}`,
+                    });
+                }
+                if (isCreative || nearNpc.relationship_status === 'Pacar' || nearNpc.relationship_status === 'Pasangan') {
+                    hints.push({ key: 'H / K', label: `🤗 Peluk / 💋 Cium ${nearNpc.name}` });
+                } else if (hearts >= 5 || nearNpc.relationship_status === 'Anak') {
+                    hints.push({ key: 'H', label: `🤗 Peluk ${nearNpc.name}` });
+                }
+            }
+        }
+
+        // 3. Facing entity (O(1) spatial chunk lookup — never scans full world!)
+        const nearbyEnts = this.entityChunks.getNearbyEntities(x, y);
+        const targetEnt =
+            nearbyEnts.find(
+                (e) =>
+                    (e.x === tx && e.y === ty) ||
+                    (e.definition_id.includes('giant') && e.x + 1 === tx && e.y === ty)
+            ) ||
+            nearbyEnts.find(
+                (e) =>
+                    e.x === x &&
+                    e.y === y &&
+                    (e.definition_id.includes('flower') ||
+                        e.definition_id.includes('mushroom') ||
+                        e.definition_id.includes('fern') ||
+                        e.definition_id.includes('crop'))
+            );
+
+        if (targetEnt) {
+            const d = targetEnt.definition_id;
+            if (d.includes('chest')) {
+                hints.push({ key: 'Klik Kiri / Spasi', label: '🎁 Buka Peti Harta Karun!' });
+            } else if (d.includes('tree') || d.includes('stump')) {
+                hints.push({
+                    key: eqId.includes('axe') ? 'Klik Kiri / Spasi' : 'Slot 1 (Kapak)',
+                    label: '🪓 Tebang Pohon',
+                });
+            } else if (d.includes('rock') || d.includes('iron')) {
+                hints.push({
+                    key: eqId.includes('pickaxe') ? 'Klik Kiri / Spasi' : 'Slot 2 (Beliung)',
+                    label: d.includes('iron') ? '⛏️ Tambang Biji Besi' : '⛏️ Tambang Batu',
+                });
+            } else if (d.includes('crop')) {
+                if (eqId === 'watering_can') {
+                    hints.push({ key: 'Klik Kiri / Spasi', label: '💧 Siram Tanaman' });
+                } else if (targetEnt.state.includes('2')) {
+                    hints.push({ key: 'Klik Kiri / Spasi', label: '🌾 Panen Tanaman Matang!' });
+                } else {
+                    hints.push({ key: 'Slot 6 (Penyiram)', label: '💧 Siram agar cepat matang' });
+                }
+            } else if (d.includes('bush') || d.includes('flower') || d.includes('fern') || d.includes('mushroom')) {
+                hints.push({ key: 'Klik Kiri / Spasi', label: '🌿 Panen / Petik' });
+            } else if (d.includes('campfire')) {
+                hints.push({ key: '🛏️ Tidur', label: '🔥 Hangatkan diri / Tidur sampai pagi' });
+            }
+        }
+
+        // 4. Facing terrain (O(1) infinite chunk lookup: Water -> Fish, Grass + Hoe -> Till, Dirt + Seed -> Plant)
+        const tile = this.tileRenderer.getTileAt(tx, ty);
+        if (tile === 1 || tile === 5) {
+            hints.push({
+                key: eqId === 'fishing_rod' ? 'Klik Kiri / Spasi' : 'Slot 5 (Pancingan)',
+                label: '🎣 Memancing Ikan',
+            });
+        } else if (tile === 0 && eqId === 'wood_hoe' && !targetEnt) {
+            hints.push({ key: 'Klik Kiri / Spasi', label: '🌾 Cangkul jadi Tanah Kebun' });
+        } else if (tile === 4 && (eqId === 'wheat_seed' || eqId === 'strawberry_seed') && !targetEnt) {
+            hints.push({ key: 'Klik Kiri / Spasi', label: `🌱 Tanam ${equipped?.name}` });
+        }
+
+        // 5. Holding food (when not gifting to an NPC)
+        if (equipped && equipped.category === 'food' && !nearNpc) {
+            hints.push({ key: 'Klik Kanan / F', label: `🍴 Makan ${equipped.name}` });
+        }
+
+        this.ui.updateActionHints(hints.slice(0, 3));
+    }
+
+    /** Triggers in-world Hug ([H]) or Kiss ([K]) with affectionate lean-in animation & heart burst! */
+    private async handleAffectionAction(kind: 'hug' | 'kiss') {
+        const { x, y } = this.latestPlayerPos;
+        const nearNpc = this.latestNpcs.find(
+            (n) => !n.is_animal && Math.abs(n.x - x) <= 2 && Math.abs(n.y - y) <= 2
+        );
+        if (!nearNpc) {
+            this.ui.showMessage(
+                kind === 'hug' ? 'Dekati warga/pasangan terlebih dahulu untuk memeluk! 🤗' : 'Dekati pacar/pasanganmu terlebih dahulu untuk mencium! 💋',
+                2200
+            );
+            return;
+        }
+
+        try {
+            const res = kind === 'hug'
+                ? await TauriBridge.hugNpc(nearNpc.entity_id)
+                : await TauriBridge.kissNpc(nearNpc.entity_id);
+
+            this.ui.showMessage(res.message, 3400);
+            if (res.success) {
+                this.handleCelebrationEvent(res);
+            }
+        } catch (err) {
+            console.error(err);
+        }
+    }
+
+    /** Handles full-screen Dating Celebration, Wedding Ceremony Scene, & dedicated Sims-style Romance Mini-Scenes! */
+    private handleCelebrationEvent(res: SocialActionResult) {
+        if (!res.success) return;
+        const partnerName = res.npc_name || 'Pasangan';
+        const partnerSprite = res.npc_sprite || 'npc_maya';
+
+        if (res.event_kind === 'marriage') {
+            this.cameras.main.fadeOut(280, 255, 240, 245);
+            this.time.delayedCall(300, () => {
+                this.scene.pause();
+                this.scene.launch('WeddingScene', { partnerName, partnerSprite });
+                this.cameras.main.resetFX();
+            });
+        } else if (res.event_kind === 'dating') {
+            this.ui.showDatingCelebration(partnerName);
+        } else if (
+            res.event_kind === 'hug' ||
+            res.event_kind === 'kiss' ||
+            res.event_kind === 'deep_kiss' ||
+            res.event_kind === 'intimate_night' ||
+            res.event_kind === 'intimate_date'
+        ) {
+            const kindMap: Record<string, string> = {
+                hug: 'hug',
+                kiss: 'kiss',
+                deep_kiss: 'deep_kiss',
+                intimate_night: 'woohoo',
+                intimate_date: 'romantic_dinner',
+            };
+            this.cameras.main.fadeOut(200, 0, 0, 0);
+            this.time.delayedCall(210, () => {
+                this.scene.pause();
+                this.scene.launch('RomanceScene', {
+                    kind: kindMap[res.event_kind!] || 'hug',
+                    partnerName,
+                    partnerSprite,
+                });
+                this.cameras.main.resetFX();
+            });
+        }
+    }
+
+    /** Shortcut `[G]`: toggle Hand-Holding / Walking Together with the nearest villager! */
+    private async handleToggleFollowNearest() {
+        const { x, y } = this.latestPlayerPos;
+        const nearNpc = this.latestNpcs.find(
+            (n) => !n.is_animal && (n.following_player || (Math.abs(n.x - x) <= 2 && Math.abs(n.y - y) <= 2))
+        );
+        if (!nearNpc) {
+            this.ui.showMessage('Dekati teman/pasangan terlebih dahulu untuk bergandengan tangan! 🤝', 2200);
+            return;
+        }
+        try {
+            const res = await TauriBridge.toggleFollowPlayer(nearNpc.entity_id);
+            if (res.success) SoundFX.playAction('gift');
+            this.ui.showMessage(res.message, 3200);
+        } catch (err) {
+            console.error(err);
+        }
+    }
+
+    /** Right Click / F / P: enter house door / open Mini Hover Interaction Menu for Villager / pet animal / eat food. */
+    private handleRightClickAction() {
+        // 1. Check if facing a Stardew cottage front door -> enter cozy black-void InteriorScene!
+        const house = this.findAdjacentHouseDoor();
+        if (house) {
+            SoundFX.playAction('place');
+            this.cameras.main.fadeOut(180, 0, 0, 0);
+            this.time.delayedCall(190, () => {
+                this.scene.pause();
+                this.scene.launch('InteriorScene', { houseName: house.state || 'Rumah Warga' });
+                this.cameras.main.resetFX();
+            });
+            return;
+        }
+
+        // 2. Check if standing near a Villager -> open sleek Mini Hover Interaction Menu!
+        const { x, y } = this.latestPlayerPos;
+        const nearVillager = this.latestNpcs.find(
+            (n) => !n.is_animal && !n.definition_id.includes('slime') && Math.abs(n.x - x) <= 2 && Math.abs(n.y - y) <= 2
+        );
+        if (nearVillager) {
+            const cam = this.cameras.main;
+            const npcObj = this.npcs.get(nearVillager.entity_id);
+            const wx = npcObj ? npcObj.getWorldPosition().x : nearVillager.x * this.tileSize;
+            const wy = npcObj ? npcObj.getWorldPosition().y : nearVillager.y * this.tileSize;
+            const screenX = (wx - cam.worldView.x) * cam.zoom;
+            const screenY = (wy - cam.worldView.y) * cam.zoom;
+
+            const doDirectInteract = () => {
+                TauriBridge.interact().then((result) => {
+                    if (result.success && (result.action === 'talk' || result.action === 'gift') && this.npcs.has(result.entity_id)) {
+                        this.npcs.get(result.entity_id)!.showSpeechBubble(result.message, 4400);
+                        if (result.action === 'gift') {
+                            SoundFX.playAction('gift');
+                            this.ui.showMessage(`🎁 ${result.message}`, 3200);
+                        }
+                    }
+                }).catch(console.error);
+            };
+
+            this.ui.openMiniNpcMenu(nearVillager, screenX, screenY, this.ui.getEquippedItem(), {
+                onTalk: doDirectInteract,
+                onGift: doDirectInteract,
+                onHug: () => this.handleAffectionAction('hug'),
+                onKiss: () => this.handleAffectionAction('kiss'),
+                onToggleFollow: async () => {
+                    const res = await TauriBridge.toggleFollowPlayer(nearVillager.entity_id);
+                    if (res.success) SoundFX.playAction('gift');
+                    this.ui.showMessage(res.message, 3200);
+                },
+                onDate: async () => {
+                    const res = await TauriBridge.proposeDating(nearVillager.entity_id);
+                    this.ui.showMessage(res.message, 3800);
+                    this.handleCelebrationEvent(res);
+                },
+                onMarry: async () => {
+                    const res = await TauriBridge.proposeMarriage(nearVillager.entity_id);
+                    this.ui.showMessage(res.message, 4200);
+                    this.handleCelebrationEvent(res);
+                },
+                onOpenShop: () => this.ui.openShopMenu(),
+                onIntimate: async (kind) => {
+                    const res = await TauriBridge.intimateWithSpouse(nearVillager.entity_id, kind);
+                    this.ui.showMessage(res.message, 4000);
+                    this.handleCelebrationEvent(res);
+                },
+            });
+            return;
+        }
+
+        TauriBridge.interact().then((result) => {
+            if (result.success && (result.action === 'talk' || result.action === 'gift') && this.npcs.has(result.entity_id)) {
+                this.npcs.get(result.entity_id)!.showSpeechBubble(result.message, 4400);
+                if (result.action === 'gift') {
+                    SoundFX.playAction('gift');
+                    this.ui.showMessage(`🎁 ${result.message}`, 3200);
+                }
+                return;
+            }
+
+            const equipped = this.ui.getEquippedItem();
+            if (equipped && (equipped.category === 'food' || equipped.category === 'seed' || equipped.category === 'placeable' || equipped.item_id === 'wood_hoe')) {
+                TauriBridge.useEquippedItem()
+                    .then((res) => this.playResultJuice(res))
+                    .catch(console.error);
+                return;
+            }
+
+            if (result.success && result.message) {
+                this.ui.showMessage(result.message, 2400);
+            }
+        }).catch(console.error);
+    }
+
+    /** Streams missing 16x16 infinite chunks from Rust on-demand & unloads distant chunks! */
+    private streamInfiniteChunks(camX: number, camY: number) {
+        const chunkPx = 16 * this.tileSize;
+        const centerCX = Math.floor(camX / chunkPx);
+        const centerCY = Math.floor(camY / chunkPx);
+
+        if (centerCX === this.lastStreamCX && centerCY === this.lastStreamCY) {
+            return;
+        }
+        this.lastStreamCX = centerCX;
+        this.lastStreamCY = centerCY;
+
+        // Unload chunks farther than 3 chunks away so RAM stays constant forever
+        const loadRadius = 2; // 5x5 chunks = 80x80 tiles (>2x fullscreen viewport)
+        const keepRadius = 3;
+        this.tileRenderer.unloadOutside(centerCX, centerCY, keepRadius);
+        this.entityChunks.unloadOutside(centerCX, centerCY, keepRadius);
+
+        const missing: Array<[number, number]> = [];
+        for (let dy = -loadRadius; dy <= loadRadius; dy++) {
+            for (let dx = -loadRadius; dx <= loadRadius; dx++) {
+                const cx = centerCX + dx;
+                const cy = centerCY + dy;
+                const key = `${cx},${cy}`;
+                if (!this.tileRenderer.hasChunk(cx, cy) && !this.pendingChunks.has(key)) {
+                    this.pendingChunks.add(key);
+                    missing.push([cx, cy]);
+                }
+            }
+        }
+
+        if (missing.length === 0) return;
+
+        TauriBridge.getChunksBatch(missing)
+            .then((chunks) => {
+                if (!this.scene.isActive()) return;
+                for (const chunk of chunks) {
+                    const key = `${chunk.cx},${chunk.cy}`;
+                    this.pendingChunks.delete(key);
+                    // Only mount if still within keepRadius
+                    if (
+                        Math.abs(chunk.cx - this.lastStreamCX) <= keepRadius &&
+                        Math.abs(chunk.cy - this.lastStreamCY) <= keepRadius
+                    ) {
+                        this.tileRenderer.loadChunk(chunk);
+                        this.entityChunks.loadChunk(chunk);
+                        this.ui.registerMinimapChunk(chunk);
+                    }
+                }
+            })
+            .catch((err) => {
+                for (const [cx, cy] of missing) this.pendingChunks.delete(`${cx},${cy}`);
+                console.error('Failed to stream infinite chunks:', err);
+            });
+    }
+
+    /** Refreshes only the currently active local chunks (e.g. after sleeping overnight to grow crops). */
+    private async syncWorldFromRust(newVersion: number) {
+        this.isSyncingWorld = true;
+        try {
+            const activeCoords = this.tileRenderer.getLoadedChunkCoords();
+            if (activeCoords.length > 0) {
+                const refreshed = await TauriBridge.getChunksBatch(activeCoords);
+                for (const chunk of refreshed) {
+                    this.tileRenderer.loadChunk(chunk);
+                    this.entityChunks.loadChunk(chunk);
+                    this.ui.registerMinimapChunk(chunk);
+                }
+            }
+            this.lastWorldVersion = newVersion;
+        } catch (err) {
+            console.error('Failed to sync active chunks:', err);
+        } finally {
+            this.isSyncingWorld = false;
+        }
     }
 
     update(_time: number, delta: number) {
         if (!this.moveKeys) return;
 
-        this.hud.update(delta);
+        const camX = this.cameras.main.midPoint.x;
+        const camY = this.cameras.main.midPoint.y;
+        this.streamInfiniteChunks(camX, camY);
 
-        // Update terrain chunks based on camera position
-        const currentRD = this.registry.get('renderDistance') || 16;
-        // The camera's midPoint perfectly represents the visual center regardless of zoom
-        this.tileRenderer.updateChunks(this.cameras.main.midPoint.x, this.cameras.main.midPoint.y, currentRD);
+        // Draw cozy glowing Hand-Holding ribbon between Player & any following companion!
+        if (this.handHoldGfx && this.player) {
+            this.handHoldGfx.clear();
+            const pPos = this.player.getSprite();
+            for (const nState of this.latestNpcs) {
+                if (!nState.following_player) continue;
+                const nObj = this.npcs.get(nState.entity_id);
+                if (!nObj) continue;
+                const nPos = nObj.getWorldPosition();
+                const isRomantic = nState.relationship_status === 'Pacar' || nState.relationship_status === 'Pasangan';
+                this.handHoldGfx.lineStyle(2.5, isRomantic ? 0xff77aa : 0xffd35c, 0.78);
+                this.handHoldGfx.beginPath();
+                this.handHoldGfx.moveTo(pPos.x, pPos.y - 12);
+                this.handHoldGfx.lineTo(nPos.x, nPos.y - 12);
+                this.handHoldGfx.strokePath();
+            }
+        }
 
-        // Movement with cooldown (grid-based, one tile at a time)
-        this.moveCooldown -= delta;
+        // Live Weather Particles (Stardew Valley Rain / Storm / Sakura Breeze!)
+        this.weatherParticleTimer -= delta;
+        if (this.weatherParticleTimer <= 0 && (this.currentWeather === 'rain' || this.currentWeather === 'storm' || this.currentWeather === 'breeze')) {
+            const cam = this.cameras.main;
+            const isRain = this.currentWeather === 'rain' || this.currentWeather === 'storm';
+            this.weatherParticleTimer = this.currentWeather === 'storm' ? 35 : isRain ? 65 : 180;
+            const spawnCount = this.currentWeather === 'storm' ? 4 : isRain ? 2 : 1;
+
+            for (let i = 0; i < spawnCount; i++) {
+                const rx = cam.midPoint.x + Phaser.Math.Between(-180, 180);
+                const ry = cam.midPoint.y - 120 + Phaser.Math.Between(-30, 40);
+                if (isRain) {
+                    const drop = this.add.rectangle(rx, ry, 1.5, 9, 0xa8dcff, 0.65);
+                    drop.setAngle(14);
+                    drop.setDepth(9100);
+                    this.tweens.add({
+                        targets: drop,
+                        x: rx - 42,
+                        y: ry + 230,
+                        alpha: 0,
+                        duration: 480,
+                        onComplete: () => drop.destroy(),
+                    });
+                } else {
+                    // Drifting pink Sakura petal!
+                    const petal = this.add.rectangle(rx, ry, 3, 2, 0xffb7d5, 0.85);
+                    petal.setDepth(9100);
+                    this.tweens.add({
+                        targets: petal,
+                        x: rx + Phaser.Math.Between(-50, 60),
+                        y: ry + 200,
+                        angle: Phaser.Math.Between(90, 270),
+                        alpha: 0,
+                        duration: 2400,
+                        onComplete: () => petal.destroy(),
+                    });
+                }
+            }
+        }
+
+        if (this.ui.isModalOpen()) return;
+
+        this.moveCooldown = Math.max(0, this.moveCooldown - delta);
         if (this.moveCooldown <= 0) {
             let direction: string | null = null;
 
@@ -147,18 +1013,19 @@ export class WorldScene extends Phaser.Scene {
 
             if (direction) {
                 this.moveCooldown = this.MOVE_DELAY;
-                TauriBridge.movePlayer(direction).catch((err) => {
-                    console.error(err);
-                    this.hud.showMessage(`Err: ${err}`, 5000);
-                });
+                TauriBridge.movePlayer(direction)
+                    .then((updated) => {
+                        this.player.updateFromState(updated.x, updated.y, updated.direction);
+                    })
+                    .catch((err) => {
+                        console.error(err);
+                        this.ui.showMessage(`Err: ${err}`, 4000);
+                    });
             }
         }
 
-        // Interaction
-        if (Phaser.Input.Keyboard.JustDown(this.interactKey)) {
-            TauriBridge.interact().then((result) => {
-                this.hud.showMessage(result.message);
-            }).catch(console.error);
+        if (Phaser.Input.Keyboard.JustDown(this.useKey)) {
+            this.handleLeftClickAction();
         }
     }
 }

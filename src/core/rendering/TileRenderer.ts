@@ -1,138 +1,196 @@
 import * as Phaser from 'phaser';
+import { StreamedChunk } from '../utils/TauriBridge';
 
-// Tile type to Image Key mapping
-const TILE_MAP: Record<number, string> = {
-    0: 'terrain_grass',
-    1: 'terrain_water',
-    2: 'terrain_sand',
-    3: 'terrain_stone',
-    4: 'terrain_dirt',
-    5: 'terrain_water', // DeepWater fallback
-    6: 'terrain_road',
-    7: 'terrain_floor',
-    8: 'terrain_wall',
-};
+function tileHash(x: number, y: number): number {
+    let h = (Math.imul(x, 374761393) + Math.imul(y, 668265263)) ^ 0x5bf03635;
+    h = Math.imul(h ^ (h >>> 13), 1274126177);
+    return (h ^ (h >>> 16)) >>> 0;
+}
 
+/**
+ * TileRenderer — True Minecraft-grade Infinite 16x16 Chunk Streaming Terrain Renderer.
+ * - Supports unbounded negative & positive coordinates up to ±30,000,000!
+ * - Zero full-world tile array in RAM: only stores active streamed 16x16 chunks.
+ * - O(1) `updateSingleTile()` for instant Hoe tilling with zero rebuild.
+ */
 export class TileRenderer {
     private scene: Phaser.Scene;
     private tileSize: number;
+    public readonly CHUNK_SIZE = 16;
 
-    private globalGrid: number[] = [];
-    private globalWidth: number = 0;
-    private globalHeight: number = 0;
-
-    // Chunk size in tiles (8x8 as requested)
-    public readonly CHUNK_SIZE = 8;
-
-    // activeChunks stores the sprite images for each chunk key "cx,cy"
-    private activeChunks = new Map<string, Phaser.GameObjects.Image[]>();
+    // chunkKey "cx,cy" -> 16x16 flat tile ID array
+    private chunkTiles = new Map<string, number[]>();
+    // chunkKey "cx,cy" -> Map<"wx,wy", Phaser.GameObjects.Image>
+    private activeSprites = new Map<string, Map<string, Phaser.GameObjects.Image>>();
 
     constructor(scene: Phaser.Scene, tileSize: number) {
         this.scene = scene;
         this.tileSize = tileSize;
     }
 
-    setWorldData(grid: number[], width: number, height: number) {
-        this.globalGrid = grid;
-        this.globalWidth = width;
-        this.globalHeight = height;
-        
-        // Clear old chunks if world changes
-        for (const sprites of this.activeChunks.values()) {
-            sprites.forEach(s => s.destroy());
-        }
-        this.activeChunks.clear();
+    hasChunk(cx: number, cy: number): boolean {
+        return this.activeSprites.has(`${cx},${cy}`);
     }
 
-    updateChunks(cameraX: number, cameraY: number, renderDistanceChunks: number) {
-        if (this.globalWidth === 0) return;
-
-        // Determine center chunk based on camera position
-        const centerCX = Math.floor(cameraX / (this.CHUNK_SIZE * this.tileSize));
-        const centerCY = Math.floor(cameraY / (this.CHUNK_SIZE * this.tileSize));
-
-        // renderDistanceChunks is total chunks across, so radius is half
-        const radius = Math.max(1, Math.floor(renderDistanceChunks / 2));
-
-        const neededChunks = new Set<string>();
-
-        // Gather all chunk coordinates that should be visible
-        for (let dy = -radius; dy <= radius; dy++) {
-            for (let dx = -radius; dx <= radius; dx++) {
-                const cx = centerCX + dx;
-                const cy = centerCY + dy;
-
-                const maxCX = Math.ceil(this.globalWidth / this.CHUNK_SIZE);
-                const maxCY = Math.ceil(this.globalHeight / this.CHUNK_SIZE);
-
-                if (cx >= 0 && cx < maxCX && cy >= 0 && cy < maxCY) {
-                    neededChunks.add(`${cx},${cy}`);
-                }
-            }
+    getLoadedChunkCoords(): Array<[number, number]> {
+        const out: Array<[number, number]> = [];
+        for (const key of this.activeSprites.keys()) {
+            const [cx, cy] = key.split(',').map(Number);
+            out.push([cx, cy]);
         }
-
-        // Unload chunks that are out of bounds
-        for (const [key, sprites] of this.activeChunks.entries()) {
-            if (!neededChunks.has(key)) {
-                sprites.forEach(s => s.destroy());
-                this.activeChunks.delete(key);
-            }
-        }
-
-        // Load new chunks
-        for (const key of neededChunks) {
-            if (!this.activeChunks.has(key)) {
-                const [cxStr, cyStr] = key.split(',');
-                this.activeChunks.set(key, this.createChunk(parseInt(cxStr), parseInt(cyStr)));
-            }
-        }
+        return out;
     }
 
-    private createChunk(cx: number, cy: number): Phaser.GameObjects.Image[] {
-        const sprites: Phaser.GameObjects.Image[] = [];
-        const startX = cx * this.CHUNK_SIZE;
-        const startY = cy * this.CHUNK_SIZE;
+    /** O(1) tile lookup at any infinite world coordinate `(wx, wy)` (negative or positive). */
+    getTileAt(wx: number, wy: number): number {
+        const cx = Math.floor(wx / this.CHUNK_SIZE);
+        const cy = Math.floor(wy / this.CHUNK_SIZE);
+        const tiles = this.chunkTiles.get(`${cx},${cy}`);
+        if (!tiles) return 0;
+        const lx = ((wx % this.CHUNK_SIZE) + this.CHUNK_SIZE) % this.CHUNK_SIZE;
+        const ly = ((wy % this.CHUNK_SIZE) + this.CHUNK_SIZE) % this.CHUNK_SIZE;
+        return tiles[ly * this.CHUNK_SIZE + lx] ?? 0;
+    }
 
-        // Get world metadata to determine biome
+    /** Loads & renders a streamed 16x16 chunk from Rust. */
+    loadChunk(chunk: StreamedChunk) {
+        const key = `${chunk.cx},${chunk.cy}`;
+        this.chunkTiles.set(key, chunk.tiles);
+
+        // Clean old sprites if reloading (e.g., after sleep)
+        const existing = this.activeSprites.get(key);
+        if (existing) {
+            for (const s of existing.values()) s.destroy();
+        }
+
+        const sprites = new Map<string, Phaser.GameObjects.Image>();
+        const startX = chunk.cx * this.CHUNK_SIZE;
+        const startY = chunk.cy * this.CHUNK_SIZE;
         const worldData = this.scene.registry.get('worldData');
-        const tType = worldData && worldData.terrain_type ? worldData.terrain_type.toLowerCase() : 'forest';
-        const isWinter = tType === 'winter';
+        const isWinter = !!(worldData?.terrain_type && worldData.terrain_type.toLowerCase() === 'winter');
+        const finite = worldData && worldData.width > 0 && worldData.width < 30000000;
+        const minX = finite ? -Math.floor(worldData.width / 2) : -30000000;
+        const maxX = finite ? worldData.width - Math.floor(worldData.width / 2) : 30000000;
+        const minY = finite ? -Math.floor(worldData.height / 2) : -30000000;
+        const maxY = finite ? worldData.height - Math.floor(worldData.height / 2) : 30000000;
 
-        for (let y = 0; y < this.CHUNK_SIZE; y++) {
-            for (let x = 0; x < this.CHUNK_SIZE; x++) {
-                const worldX = startX + x;
-                const worldY = startY + y;
+        for (let ly = 0; ly < this.CHUNK_SIZE; ly++) {
+            for (let lx = 0; lx < this.CHUNK_SIZE; lx++) {
+                const wx = startX + lx;
+                const wy = startY + ly;
+                if (finite && (wx < minX || wx >= maxX || wy < minY || wy >= maxY)) continue;
+                const tileType = chunk.tiles[ly * this.CHUNK_SIZE + lx] ?? 0;
+                const textureKey = this.pickTexture(tileType, wx, wy, isWinter, chunk.tiles, lx, ly);
 
-                if (worldX >= this.globalWidth || worldY >= this.globalHeight) continue;
+                const tile = this.scene.add
+                    .image(wx * this.tileSize, wy * this.tileSize, textureKey)
+                    .setOrigin(0, 0)
+                    .setDepth(-1000);
 
-                const tileType = this.globalGrid[worldY * this.globalWidth + worldX];
-                let textureKey = TILE_MAP[tileType] ?? 'terrain_grass';
-
-                // Map textures if winter biome
-                if (isWinter) {
-                    if (textureKey === 'terrain_grass') textureKey = 'terrain_snow';
-                    else if (textureKey === 'terrain_dirt') textureKey = 'terrain_snow_path';
-                    else if (textureKey === 'terrain_water') textureKey = 'terrain_ice';
-                }
-
-                const px = worldX * this.tileSize;
-                const py = worldY * this.tileSize;
-
-                const tile = this.scene.add.image(px, py, textureKey).setOrigin(0, 0);
-                tile.setDepth(-1000); // Terrain is base layer
-                
-                // Smooth fade-in transition
-                tile.setAlpha(0);
-                this.scene.tweens.add({
-                    targets: tile,
-                    alpha: 1,
-                    duration: 300,
-                    ease: 'Sine.easeInOut'
-                });
-
-                sprites.push(tile);
+                sprites.set(`${wx},${wy}`, tile);
             }
         }
-        return sprites;
+        this.activeSprites.set(key, sprites);
+    }
+
+    /** Unloads all chunks outside `keepRadius` from `(centerCX, centerCY)` to keep RAM tiny forever! */
+    unloadOutside(centerCX: number, centerCY: number, keepRadius: number) {
+        for (const [key, sprites] of this.activeSprites.entries()) {
+            const [cxStr, cyStr] = key.split(',');
+            const cx = parseInt(cxStr, 10);
+            const cy = parseInt(cyStr, 10);
+            if (Math.abs(cx - centerCX) > keepRadius || Math.abs(cy - centerCY) > keepRadius) {
+                for (const s of sprites.values()) s.destroy();
+                this.activeSprites.delete(key);
+                this.chunkTiles.delete(key);
+            }
+        }
+    }
+
+    /** O(1) surgical update of ONE single tile (e.g. Hoe tilling Grass -> Dirt) with ZERO chunk rebuild! */
+    updateSingleTile(wx: number, wy: number, newTileType: number) {
+        const cx = Math.floor(wx / this.CHUNK_SIZE);
+        const cy = Math.floor(wy / this.CHUNK_SIZE);
+        const key = `${cx},${cy}`;
+        const tiles = this.chunkTiles.get(key);
+        if (tiles) {
+            const lx = ((wx % this.CHUNK_SIZE) + this.CHUNK_SIZE) % this.CHUNK_SIZE;
+            const ly = ((wy % this.CHUNK_SIZE) + this.CHUNK_SIZE) % this.CHUNK_SIZE;
+            tiles[ly * this.CHUNK_SIZE + lx] = newTileType;
+        }
+
+        const chunkMap = this.activeSprites.get(key);
+        if (!chunkMap) return;
+        const tileImg = chunkMap.get(`${wx},${wy}`);
+        if (!tileImg) return;
+
+        const worldData = this.scene.registry.get('worldData');
+        const isWinter = !!(worldData?.terrain_type && worldData.terrain_type.toLowerCase() === 'winter');
+        tileImg.setTexture(this.pickTexture(newTileType, wx, wy, isWinter));
+    }
+
+    clearAll() {
+        for (const sprites of this.activeSprites.values()) {
+            for (const s of sprites.values()) s.destroy();
+        }
+        this.activeSprites.clear();
+        this.chunkTiles.clear();
+    }
+
+    private pickTexture(
+        tileType: number,
+        worldX: number,
+        worldY: number,
+        isWinter: boolean,
+        localTiles?: number[],
+        lx?: number,
+        ly?: number
+    ): string {
+        const h = tileHash(worldX, worldY);
+
+        if (tileType === 3) {
+            let tileBelow = 3;
+            if (localTiles !== undefined && lx !== undefined && ly !== undefined && ly + 1 < this.CHUNK_SIZE) {
+                tileBelow = localTiles[(ly + 1) * this.CHUNK_SIZE + lx];
+            } else {
+                tileBelow = this.getTileAt(worldX, worldY + 1);
+            }
+            if (tileBelow !== 3) {
+                return isWinter ? 'mountain_cliff_winter' : 'mountain_cliff_face';
+            }
+            if (isWinter) return 'mountain_snow_peak';
+            return `mountain_top_${h % 2}`;
+        }
+
+        if (isWinter) {
+            if (tileType === 0) return `terrain_snow_${h % 2}`;
+            if (tileType === 4) return 'terrain_snow_path';
+            if (tileType === 1 || tileType === 5) return 'terrain_ice';
+        }
+
+        switch (tileType) {
+            case 0: {
+                const r = h % 10;
+                if (r < 4) return 'terrain_grass_0';
+                if (r < 7) return 'terrain_grass_1';
+                if (r < 9) return 'terrain_grass_2';
+                return 'terrain_grass_3';
+            }
+            case 1:
+            case 5:
+                return `terrain_water_${h % 2}`;
+            case 2:
+                return `terrain_sand_${h % 2}`;
+            case 4:
+                return `terrain_dirt_${h % 2}`;
+            case 6:
+                return `terrain_road_${h % 2}`;
+            case 7:
+                return 'terrain_floor';
+            case 8:
+                return 'terrain_wall';
+            default:
+                return 'terrain_grass_0';
+        }
     }
 }

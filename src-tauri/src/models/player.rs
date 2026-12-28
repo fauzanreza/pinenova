@@ -1,5 +1,13 @@
 use serde::{Deserialize, Serialize};
 
+fn default_hundred() -> f32 {
+    100.0
+}
+
+fn default_gold() -> i32 {
+    120
+}
+
 /// Canonical direction for entity facing.
 /// All gameplay and rendering code must use this enum,
 /// never raw strings for direction.
@@ -32,8 +40,7 @@ impl Direction {
 }
 
 /// Authoritative player state. This is the single source of truth
-/// for the player's position and visual state. Phaser must never
-/// modify these values directly — only through Tauri commands.
+/// for the player's position, survival stats (HP & Hunger), and visual state.
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct PlayerData {
     /// Grid X coordinate (tile position, not pixel)
@@ -50,6 +57,19 @@ pub struct PlayerData {
     pub speed: f32,
     /// Whether the player is currently moving (for animation)
     pub is_moving: bool,
+    /// Survival: Health (0..max_health)
+    #[serde(default = "default_hundred")]
+    pub health: f32,
+    #[serde(default = "default_hundred")]
+    pub max_health: f32,
+    /// Survival: Hunger (0..max_hunger)
+    #[serde(default = "default_hundred")]
+    pub hunger: f32,
+    #[serde(default = "default_hundred")]
+    pub max_hunger: f32,
+    /// Economy: Gold coins (Stardew-style)
+    #[serde(default = "default_gold")]
+    pub gold: i32,
 }
 
 impl Default for PlayerData {
@@ -62,6 +82,11 @@ impl Default for PlayerData {
             sprite_key: "characters.player.default".to_string(),
             speed: 5.0,
             is_moving: false,
+            health: 100.0,
+            max_health: 100.0,
+            hunger: 100.0,
+            max_hunger: 100.0,
+            gold: 120,
         }
     }
 }
