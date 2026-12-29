@@ -140,11 +140,20 @@ export interface NpcState {
     partner_desire_text?: string | null;
     days_since_talked?: number;
     crisis_days?: number;
+    jealousy_level?: number;
+    polygamy_consent?: boolean;
+    polygamy_cooldown_days?: number;
     is_indoors?: boolean;
     home_name?: string;
     pregnancy_stage?: string;
     pregnancy_days?: number;
     in_crib?: boolean;
+    animal_hp?: number;
+    animal_max_hp?: number;
+    in_love_timer?: number;
+    produce_ready?: boolean;
+    is_tamed?: boolean;
+    is_baby_animal?: boolean;
 }
 
 export interface SocialActionResult {
@@ -430,6 +439,18 @@ export class TauriBridge {
 
     static async kissNpc(npcId: string): Promise<SocialActionResult> {
         return invoke('kiss_npc', { npcId });
+    }
+
+    static async discussPolygamy(npcId: string): Promise<SocialActionResult> {
+        return invoke('discuss_polygamy', { npcId });
+    }
+
+    static async talkWithTopic(npcId: string, topic: string): Promise<SocialActionResult> {
+        return invoke('talk_with_topic', { npcId, topic });
+    }
+
+    static async triggerDateSpot(spotKind: 'water' | 'campfire' | 'cafe'): Promise<SocialActionResult> {
+        return invoke('trigger_date_spot', { spotKind });
     }
 
     static async toggleFollowPlayer(npcId: string): Promise<SocialActionResult> {

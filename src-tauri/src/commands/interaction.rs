@@ -64,8 +64,10 @@ pub fn interact(state: State<'_, GameState>) -> InteractionResult {
                             );
                             let ll_bonus = if ll_hit { " (✨ Bahasa Cinta 1.7x!)" } else { "" };
                             let msg = if is_fav {
+                                npc.last_memory = format!("kamu memberiku {} favoritku", item.name);
                                 format!("Wah, {} favoritku! Terima kasih banyak! ♥♥♥ (+1 Hati){}", item.name, ll_bonus)
                             } else {
+                                npc.last_memory = format!("kamu memberiku {}", item.name);
                                 format!("Makasih banyak untuk {} ini! Aku suka sekali ♥{}", item.name, ll_bonus)
                             };
                             npc.trigger_reaction(if is_fav { "heart" } else { "happy" }, msg.clone(), 4.5);
@@ -90,8 +92,101 @@ pub fn interact(state: State<'_, GameState>) -> InteractionResult {
                 npc.mood_emote = emote.to_string();
                 npc.emote_timer = 3.5;
             } else {
+                // Smart Animal Livestock & Breeding Interaction!
+                let species = npcs[idx].animal_species();
+                let (fav_feed, fav_feed_name) = crate::game::npc::NpcData::species_favorite_feed(&npcs[idx].sprite_key);
+
+                // 1. Feeding favorite food -> Tame + Heal + Enter Breeding Love Mode (O(1) Pair Check!)
+                if let Some(ref item) = held_item {
+                    if item.item_id == fav_feed {
+                        let mut inv = state.inventory.lock().unwrap();
+                        if inventory::consume_from_slot(&mut inv, slot_idx) {
+                            npcs[idx].ensure_animal_hp();
+                            npcs[idx].animal_hp = npcs[idx].animal_max_hp;
+                            npcs[idx].is_tamed = true;
+                            npcs[idx].in_love_timer = 30.0;
+                            let ax = npcs[idx].x;
+                            let ay = npcs[idx].y;
+                            let aname = npcs[idx].name.clone();
+                            let is_baby = npcs[idx].is_baby_animal;
+                            let eid = npcs[idx].entity_id.clone();
+
+                            if is_baby {
+                                npcs[idx].age_days += 1;
+                                let msg = format!("🌾 {} makan {} lahap! Tumbuh lebih cepat ♥", aname, fav_feed_name);
+                                npcs[idx].trigger_reaction("heart", msg.clone(), 4.0);
+                                return InteractionResult { success: true, entity_id: eid, action: "gift".into(), message: msg };
+                            }
+
+                            // O(1) Event-Driven Breeding Check: find a nearby same-species mate also in love!
+                            let mate_idx = npcs.iter().position(|other| {
+                                other.is_animal
+                                    && other.entity_id != eid
+                                    && !other.is_baby_animal
+                                    && other.animal_species() == species
+                                    && other.in_love_timer > 0.0
+                                    && other.breed_cooldown <= 0.0
+                                    && (other.x - ax).abs() <= 6
+                                    && (other.y - ay).abs() <= 6
+                            });
+
+                            if let Some(m_idx) = mate_idx {
+                                npcs[idx].in_love_timer = 0.0;
+                                npcs[idx].breed_cooldown = 45.0;
+                                npcs[m_idx].in_love_timer = 0.0;
+                                npcs[m_idx].breed_cooldown = 45.0;
+                                let bx = (ax + npcs[m_idx].x) / 2;
+                                let by = (ay + npcs[m_idx].y) / 2;
+                                let baby = crate::game::npc::NpcData::spawn_baby_animal(species, bx, by, npcs.len() + 1);
+                                let baby_name = baby.name.clone();
+                                npcs.push(baby);
+                                let msg = format!("💕 Selamat! Seekor {} baru lahir di peternakanmu! (Dewasa dalam 2 hari)", baby_name);
+                                npcs[idx].trigger_reaction("heart", "💕 Lahir anak baru!", 4.5);
+                                return InteractionResult { success: true, entity_id: eid, action: "gift".into(), message: msg };
+                            }
+
+                            let msg = format!(
+                                "💕 {} makan {} & jatuh cinta! Beri makan 1 {} lagi di dekatnya untuk berkembang biak!",
+                                aname, fav_feed_name, aname
+                            );
+                            npcs[idx].trigger_reaction("heart", "💕 Ingin punya anak!", 4.2);
+                            return InteractionResult { success: true, entity_id: eid, action: "gift".into(), message: msg };
+                        }
+                    }
+                }
+
+                // 2. Non-violent Livestock Harvest (Milk Cow / Gather Egg / Shear Sheep Wool!)
+                if npcs[idx].produce_ready && !npcs[idx].is_baby_animal {
+                    let mut inv = state.inventory.lock().unwrap();
+                    let harvest = match species {
+                        "cow" => Some(("milk", "🥛 Susu Sapi Segar")),
+                        "chicken" => Some(("egg", "🥚 Telur Segar")),
+                        "sheep" => Some(("wool", "🧶 Wol Domba")),
+                        _ => None,
+                    };
+                    if let Some((prod_id, prod_label)) = harvest {
+                        inventory::add_item(&mut inv, prod_id, 1);
+                        npcs[idx].produce_ready = false;
+                        npcs[idx].produce_timer = 90.0;
+                        npcs[idx].is_tamed = true;
+                        let eid = npcs[idx].entity_id.clone();
+                        let msg = format!("✨ Berhasil memanen +1 {} dari {}!", prod_label, npcs[idx].name);
+                        npcs[idx].trigger_reaction("sparkle", prod_label, 3.5);
+                        return InteractionResult { success: true, entity_id: eid, action: "gift".into(), message: msg };
+                    }
+                }
+
+                // 3. Petting + Helpful Feed Tip
+                let npc = &mut npcs[idx];
                 npc.mood_emote = "heart".to_string();
                 npc.emote_timer = 3.0;
+                let msg = format!("♥ {} senang dielus! (Pakan favorit: {} untuk menjinakkan & breeding)", npc.name, fav_feed_name);
+                return InteractionResult {
+                    success: true,
+                    entity_id: npc.entity_id.clone(),
+                    action: "talk".to_string(),
+                    message: msg,
+                };
             }
 
             let message = npc.next_dialogue();

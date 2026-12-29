@@ -225,6 +225,21 @@ pub struct NpcData {
     /// Consecutive days in relationship crisis (low intimacy/commitment). At >= 2 -> autonomous breakup/divorce!
     #[serde(default)]
     pub crisis_days: i32,
+    /// Active jealousy / betrayal distress (0.0..100.0) triggered if player flirts/romances others without consent!
+    #[serde(default)]
+    pub jealousy_level: f32,
+    /// True when this partner has consciously & consensually agreed to polygamy / open marriage!
+    #[serde(default)]
+    pub polygamy_consent: bool,
+    /// Cooldown in days before player can bring up the polygamy discussion again after a refusal.
+    #[serde(default)]
+    pub polygamy_cooldown_days: i32,
+    /// Lightweight 1-slot Event Memory so NPCs remember recent meaningful moments with the player!
+    #[serde(default)]
+    pub last_memory: String,
+    /// Tracks which day this partner already performed a proactive morning gift/greeting.
+    #[serde(default)]
+    pub proactive_done_day: i32,
     /// True when the NPC has walked home and entered their house for the night!
     #[serde(default)]
     pub is_indoors: bool,
@@ -240,6 +255,25 @@ pub struct NpcData {
     /// True when a newborn baby (`age_stage == "baby"`) is resting in the home crib (vs carried in player's arms!)
     #[serde(default)]
     pub in_crib: bool,
+    // --- O(1) Smart Wildlife, Hunting, Livestock & Breeding Ecosystem ---
+    #[serde(default)]
+    pub animal_hp: f32,
+    #[serde(default)]
+    pub animal_max_hp: f32,
+    #[serde(default)]
+    pub in_love_timer: f32,
+    #[serde(default)]
+    pub breed_cooldown: f32,
+    #[serde(default)]
+    pub flee_timer: f32,
+    #[serde(default)]
+    pub produce_ready: bool,
+    #[serde(default)]
+    pub is_tamed: bool,
+    #[serde(default)]
+    pub is_baby_animal: bool,
+    #[serde(skip)]
+    pub produce_timer: f32,
     #[serde(skip)]
     pub greet_cooldown: f32,
     #[serde(skip)]
@@ -362,11 +396,25 @@ impl NpcData {
             partner_desire_text: None,
             days_since_talked: 0,
             crisis_days: 0,
+            jealousy_level: 0.0,
+            polygamy_consent: false,
+            polygamy_cooldown_days: 0,
+            last_memory: String::new(),
+            proactive_done_day: 0,
             is_indoors: false,
             home_name: String::new(),
             pregnancy_stage: String::new(),
             pregnancy_days: 0,
             in_crib: false,
+            animal_hp: 0.0,
+            animal_max_hp: 0.0,
+            in_love_timer: 0.0,
+            breed_cooldown: 0.0,
+            flee_timer: 0.0,
+            produce_ready: false,
+            is_tamed: false,
+            is_baby_animal: false,
+            produce_timer: 65.0,
             greet_cooldown: 2.0,
             emote_timer: 0.0,
             move_timer: 0.4,
@@ -398,7 +446,85 @@ impl NpcData {
         a.is_animal = true;
         a.definition_id = format!("character.animal.{}", sprite_key);
         a.relationship_status = "Hewan".to_string();
+        let max_hp = Self::species_max_hp(sprite_key);
+        a.animal_hp = max_hp;
+        a.animal_max_hp = max_hp;
+        a.produce_ready = matches!(Self::species_from_key(sprite_key), "cow" | "sheep" | "chicken");
+        a.produce_timer = 75.0;
+        let (feed_id, feed_name) = Self::species_favorite_feed(sprite_key);
+        a.favorite_gift = feed_id.to_string();
+        a.favorite_gift_name = feed_name.to_string();
         a
+    }
+
+    pub fn species_from_key(key: &str) -> &'static str {
+        if key.contains("cow") { "cow" }
+        else if key.contains("sheep") { "sheep" }
+        else if key.contains("chicken") { "chicken" }
+        else if key.contains("rabbit") { "rabbit" }
+        else if key.contains("horse") { "horse" }
+        else if key.contains("slime") { "slime" }
+        else { "chicken" }
+    }
+
+    pub fn species_max_hp(key: &str) -> f32 {
+        match Self::species_from_key(key) {
+            "cow" => 45.0,
+            "horse" => 50.0,
+            "sheep" => 30.0,
+            "slime" => 30.0,
+            "chicken" | "rabbit" => 20.0,
+            _ => 25.0,
+        }
+    }
+
+    pub fn species_favorite_feed(key: &str) -> (&'static str, &'static str) {
+        match Self::species_from_key(key) {
+            "cow" | "sheep" => ("wheat", "Gandum Panen"),
+            "chicken" => ("wheat_seed", "Benih Gandum"),
+            "horse" => ("apple", "Apel Hutan"),
+            "rabbit" => ("berry", "Beri Segar"),
+            _ => ("wheat", "Gandum Panen"),
+        }
+    }
+
+    pub fn animal_species(&self) -> &'static str {
+        Self::species_from_key(&self.sprite_key)
+    }
+
+    pub fn ensure_animal_hp(&mut self) {
+        if self.is_animal && self.animal_max_hp <= 0.0 {
+            let max_hp = Self::species_max_hp(&self.sprite_key);
+            self.animal_max_hp = max_hp;
+            self.animal_hp = max_hp;
+        }
+    }
+
+    /// Spawns a cute baby animal (scale 0.68x in frontend, grows into adult in 2 days!).
+    pub fn spawn_baby_animal(species: &str, x: i32, y: i32, seq: usize) -> Self {
+        let (name, sprite, sound) = match species {
+            "cow" => ("Anak Sapi", "animal_cow", "Mooo kecil! 🐮💕"),
+            "sheep" => ("Anak Domba", "animal_sheep", "Mbeee kecil! 🐑💕"),
+            "chicken" => ("Anak Ayam", "animal_chicken", "Ciap ciap! 🐤💕"),
+            "horse" => ("Anak Kuda", "animal_horse", "Hiii kecil! 🐴💕"),
+            _ => ("Anak Kelinci", "animal_rabbit", "Cit cit! 🐰💕"),
+        };
+        let mut baby = Self::new_animal(
+            &format!("animal_baby_{}_{}", species, seq),
+            name,
+            sprite,
+            x,
+            y,
+            vec![sound.to_string(), "Senang bermain di padang rumput! ♥".to_string()],
+        );
+        baby.is_baby_animal = true;
+        baby.is_tamed = true;
+        baby.produce_ready = false;
+        baby.age_days = 0;
+        baby.animal_max_hp = (baby.animal_max_hp * 0.65).max(12.0);
+        baby.animal_hp = baby.animal_max_hp;
+        baby.trigger_reaction("heart", sound, 4.0);
+        baby
     }
 
     /// Creates a generatively named child NPC from two parents (Player+NPC or NPC+NPC).
@@ -536,7 +662,9 @@ impl NpcData {
             self.mood_state = "Nyaman".to_string();
             return;
         }
-        if self.intimacy < 30.0 || self.commitment < 30.0 {
+        if self.jealousy_level >= 35.0 {
+            self.mood_state = "Cemburu".to_string();
+        } else if self.intimacy < 30.0 || self.commitment < 30.0 {
             self.mood_state = "Merajuk".to_string();
         } else if self.intimacy < 50.0 || self.days_since_talked >= 2 {
             self.mood_state = "Kesepian".to_string();
@@ -594,12 +722,47 @@ impl NpcData {
         self.intimacy = (self.intimacy + d_int * ll_mult * attach_int * gender_int).clamp(0.0, 100.0);
         self.passion = (self.passion + d_pas * ll_mult).clamp(0.0, 100.0);
         self.commitment = (self.commitment + d_com * ll_mult * attach_com * gender_com).clamp(0.0, 100.0);
+        if d_int > 0.0 || d_com > 0.0 {
+            self.jealousy_level = (self.jealousy_level - if matched { 18.0 } else { 11.0 }).max(0.0);
+        }
         self.days_since_talked = 0;
         if self.intimacy >= 40.0 && self.commitment >= 40.0 {
             self.crisis_days = 0;
         }
         self.recompute_mood();
         matched
+    }
+
+    /// Calculates realistic psychological probability (0.0..0.82) that this partner will consensually
+    /// agree to polygamy / open marriage based on Attachment Style, Trait, Sternberg Pillars, & Jealousy.
+    pub fn polygamy_acceptance_chance(&self) -> f32 {
+        if self.polygamy_consent {
+            return 1.0;
+        }
+        let mut p: f32 = match self.attachment_style.as_str() {
+            "Aman" => 0.36,       // Secure attachment handles openness with highest emotional safety
+            "Menghindar" => 0.20, // Avoidant values autonomy, moderate openness
+            _ => 0.07,            // Anxious fears replacement — very hard without near-perfect trust
+        };
+        p += match self.trait_name.as_str() {
+            "Bijaksana" | "Petualang" => 0.18,
+            "Ramah" | "Ceria" => 0.10,
+            "Penyayang" | "Pekerja Keras" => 0.04,
+            "Pemalu" => -0.05,
+            _ => 0.0,
+        };
+        let avg_pillars = (self.intimacy + self.passion + self.commitment) / 3.0;
+        if avg_pillars >= 88.0 {
+            p += 0.16;
+        } else if avg_pillars >= 80.0 {
+            p += 0.08;
+        }
+        if self.days_married >= 5 && self.crisis_days == 0 {
+            p += 0.10;
+        }
+        // Any active jealousy sharply reduces trust for this conversation
+        p -= (self.jealousy_level / 100.0) * 0.45;
+        p.clamp(0.05, 0.82)
     }
 
     /// Generates a fresh, emotionally meaningful Partner Desire / Mini-Quest!
@@ -901,6 +1064,53 @@ impl NpcData {
             self.is_indoors = false;
         }
 
+        // Smart O(1) Animal Ecosystem AI: Flee when attacked, Temptation/Herding when player holds feed, Love & Produce cycle!
+        if self.is_animal && !self.definition_id.contains("slime") {
+            self.ensure_animal_hp();
+            if self.in_love_timer > 0.0 {
+                self.in_love_timer = (self.in_love_timer - dt).max(0.0);
+                if self.emote_timer <= 0.0 {
+                    self.mood_emote = "heart".to_string();
+                    self.emote_timer = 1.6;
+                }
+            }
+            if self.breed_cooldown > 0.0 {
+                self.breed_cooldown = (self.breed_cooldown - dt).max(0.0);
+            }
+            if !self.is_baby_animal && !self.produce_ready && matches!(self.animal_species(), "cow" | "sheep" | "chicken") {
+                self.produce_timer -= dt;
+                if self.produce_timer <= 0.0 {
+                    self.produce_ready = true;
+                    self.produce_timer = 90.0;
+                }
+            }
+            if self.flee_timer > 0.0 {
+                self.flee_timer = (self.flee_timer - dt).max(0.0);
+                // Panic flee away from player!
+                let fx = (self.x - player_pos.0).signum();
+                let fy = (self.y - player_pos.1).signum();
+                self.target_x = self.x + (if fx == 0 { 1 } else { fx }) * 4;
+                self.target_y = self.y + (if fy == 0 { 1 } else { fy }) * 4;
+                self.pause_timer = 0.0;
+            } else if dist_to_player <= 6 {
+                let (fav_feed, _) = Self::species_favorite_feed(&self.sprite_key);
+                if held_item_id == Some(fav_feed) {
+                    // Temptation AI: follow player holding favorite feed so player can herd animals into fenced pens!
+                    self.face_towards(player_pos.0, player_pos.1);
+                    if dist_to_player >= 2 {
+                        self.target_x = player_pos.0;
+                        self.target_y = player_pos.1;
+                        self.pause_timer = 0.0;
+                    }
+                    if self.greet_cooldown <= 0.0 {
+                        self.greet_cooldown = 7.0;
+                        self.mood_emote = "sparkle".to_string();
+                        self.emote_timer = 2.4;
+                    }
+                }
+            }
+        }
+
         // Smart Player-Aware Social AI: notice player within 3 tiles, face them, react by relationship tier!
         if !self.is_animal && dist_to_player <= 3 {
             self.face_towards(player_pos.0, player_pos.1);
@@ -1021,7 +1231,13 @@ impl NpcData {
         if self.move_timer > 0.0 {
             return;
         }
-        self.move_timer = if self.age_stage == "child" { 0.36 } else { 0.45 };
+        self.move_timer = if self.flee_timer > 0.0 {
+            0.22
+        } else if self.age_stage == "child" || self.is_baby_animal {
+            0.36
+        } else {
+            0.45
+        };
 
         let dx = self.target_x - self.x;
         let dy = self.target_y - self.y;
@@ -1083,9 +1299,28 @@ pub fn simulate_village_day(npcs: &mut Vec<NpcData>, seed: u32, terrain_type: &s
     let mut news = Vec::new();
     let mut rng = rand::thread_rng();
 
-    // 1. Age up villagers & children + Daily Relationship Psychology Simulation for Pacar / Pasangan!
+    // 1. Age up villagers, animals & children + Daily Relationship Psychology Simulation for Pacar / Pasangan!
     for npc in npcs.iter_mut() {
         if npc.is_animal {
+            npc.age_days += 1;
+            if npc.is_baby_animal && npc.age_days >= 2 {
+                npc.is_baby_animal = false;
+                let sp = npc.animal_species();
+                npc.name = match sp {
+                    "cow" => "Sapi Ternak".to_string(),
+                    "sheep" => "Domba Ternak".to_string(),
+                    "chicken" => "Ayam Ternak".to_string(),
+                    "horse" => "Kuda Ternak".to_string(),
+                    _ => "Kelinci Ternak".to_string(),
+                };
+                let max_hp = NpcData::species_max_hp(&npc.sprite_key);
+                npc.animal_max_hp = max_hp;
+                npc.animal_hp = max_hp;
+                news.push(format!("🐾 {} telah tumbuh dewasa di peternakanmu!", npc.name));
+            }
+            if !npc.is_baby_animal && matches!(npc.animal_species(), "cow" | "sheep" | "chicken") {
+                npc.produce_ready = true;
+            }
             continue;
         }
         npc.age_days += 1;
@@ -1104,6 +1339,8 @@ pub fn simulate_village_day(npcs: &mut Vec<NpcData>, seed: u32, terrain_type: &s
             npc.intimacy = (npc.intimacy - 7.0 * neglect * attach_decay).clamp(0.0, 100.0);
             npc.passion = (npc.passion - 9.0 * neglect).clamp(0.0, 100.0);
             npc.commitment = (npc.commitment - 4.0 * neglect).clamp(0.0, 100.0);
+            npc.jealousy_level = (npc.jealousy_level - 6.0).max(0.0);
+            npc.polygamy_cooldown_days = (npc.polygamy_cooldown_days - 1).max(0);
             npc.recompute_mood();
 
             let avg_pillars = (npc.intimacy + npc.passion + npc.commitment) / 3.0;
@@ -1271,7 +1508,7 @@ pub fn simulate_village_day(npcs: &mut Vec<NpcData>, seed: u32, terrain_type: &s
 
     let villager_count = npcs.iter().filter(|n| !n.is_animal).count();
 
-    // 2. Autonomous NPC-NPC marriage (only for NPCs not dating/married to the player)
+    // 2. Autonomous NPC-NPC marriage (predominantly opposite-gender ~97%, rare same-gender ~3%; never Keluarga/Anak!)
     let singles: Vec<usize> = npcs
         .iter()
         .enumerate()
@@ -1281,33 +1518,54 @@ pub fn simulate_village_day(npcs: &mut Vec<NpcData>, seed: u32, terrain_type: &s
                 && n.spouse_id.is_none()
                 && n.relationship_status != "Pacar"
                 && n.relationship_status != "Pasangan"
+                && n.relationship_status != "Keluarga"
+                && n.relationship_status != "Anak"
         })
         .map(|(i, _)| i)
         .collect();
 
     if singles.len() >= 2 && rng.gen_bool(0.35) {
-        let a_idx = singles[0];
-        let b_idx = singles[1];
-        let a_id = npcs[a_idx].entity_id.clone();
-        let a_name = npcs[a_idx].name.clone();
-        let b_id = npcs[b_idx].entity_id.clone();
-        let b_name = npcs[b_idx].name.clone();
+        let male_singles: Vec<usize> = singles.iter().copied().filter(|&i| npcs[i].gender == "Laki-laki").collect();
+        let female_singles: Vec<usize> = singles.iter().copied().filter(|&i| npcs[i].gender == "Perempuan").collect();
 
-        npcs[a_idx].spouse_id = Some(b_id);
-        npcs[a_idx].spouse_name = Some(b_name.clone());
-        npcs[a_idx].relationship_status = "Menikah".to_string();
+        let chosen_pair: Option<(usize, usize)> = if !male_singles.is_empty() && !female_singles.is_empty() && !rng.gen_bool(0.03) {
+            // 97% realistic opposite-gender pairing!
+            let m = male_singles[rng.gen_range(0..male_singles.len())];
+            let f = female_singles[rng.gen_range(0..female_singles.len())];
+            Some((m, f))
+        } else if rng.gen_bool(0.03) && singles.len() >= 2 {
+            // 3% rare same-gender pairing
+            let a = singles[rng.gen_range(0..singles.len())];
+            let rest: Vec<usize> = singles.iter().copied().filter(|&x| x != a).collect();
+            let b = rest[rng.gen_range(0..rest.len())];
+            Some((a, b))
+        } else {
+            None
+        };
 
-        npcs[b_idx].spouse_id = Some(a_id);
-        npcs[b_idx].spouse_name = Some(a_name.clone());
-        npcs[b_idx].relationship_status = "Menikah".to_string();
-        // Move home close together
-        npcs[b_idx].home_x = npcs[a_idx].home_x;
-        npcs[b_idx].home_y = npcs[a_idx].home_y;
+        if let Some((a_idx, b_idx)) = chosen_pair {
+            let a_id = npcs[a_idx].entity_id.clone();
+            let a_name = npcs[a_idx].name.clone();
+            let b_id = npcs[b_idx].entity_id.clone();
+            let b_name = npcs[b_idx].name.clone();
 
-        news.push(format!("💍 Kabar Desa: {} & {} resmi menikah!", a_name, b_name));
+            npcs[a_idx].spouse_id = Some(b_id);
+            npcs[a_idx].spouse_name = Some(b_name.clone());
+            npcs[a_idx].relationship_status = "Menikah".to_string();
+
+            npcs[b_idx].spouse_id = Some(a_id);
+            npcs[b_idx].spouse_name = Some(a_name.clone());
+            npcs[b_idx].relationship_status = "Menikah".to_string();
+            // Move home close together
+            npcs[b_idx].home_x = npcs[a_idx].home_x;
+            npcs[b_idx].home_y = npcs[a_idx].home_y;
+            npcs[b_idx].home_name = npcs[a_idx].home_name.clone();
+
+            news.push(format!("💍 Kabar Desa: {} & {} resmi menikah!", a_name, b_name));
+        }
     }
 
-    // 3. Autonomous NPC-NPC childbirth (capped so game stays super lightweight!)
+    // 3. Autonomous NPC-NPC childbirth (opposite-gender couples only, capped so game stays super lightweight!)
     if villager_count < MAX_VILLAGERS {
         let mut newborn: Option<NpcData> = None;
         for i in 0..npcs.len() {
@@ -1315,20 +1573,27 @@ pub fn simulate_village_day(npcs: &mut Vec<NpcData>, seed: u32, terrain_type: &s
                 continue;
             }
             if let Some(sp_id) = npcs[i].spouse_id.clone() {
-                if sp_id != "player" && npcs[i].days_married >= 2 && rng.gen_bool(0.4) {
-                    let parent_a = npcs[i].name.clone();
-                    let parent_b = npcs[i].spouse_name.clone().unwrap_or_else(|| "Pasangan".to_string());
-                    let fam = npcs[i].family_name.clone();
-                    let (cx, cy) = find_walkable_near(seed, terrain_type, npcs[i].x, npcs[i].y);
-                    let child = NpcData::spawn_child(villager_count + 1, &fam, &parent_a, &parent_b, false, cx, cy);
-                    let child_name = child.name.clone();
-                    npcs[i].children_count += 1;
-                    if let Some(sp) = npcs.iter_mut().find(|n| n.entity_id == sp_id) {
-                        sp.children_count += 1;
+                if sp_id != "player" && npcs[i].days_married >= 2 {
+                    let opposite_gender = npcs
+                        .iter()
+                        .find(|n| n.entity_id == sp_id)
+                        .map(|sp| sp.gender != npcs[i].gender)
+                        .unwrap_or(false);
+                    if opposite_gender && rng.gen_bool(0.4) {
+                        let parent_a = npcs[i].name.clone();
+                        let parent_b = npcs[i].spouse_name.clone().unwrap_or_else(|| "Pasangan".to_string());
+                        let fam = npcs[i].family_name.clone();
+                        let (cx, cy) = find_walkable_near(seed, terrain_type, npcs[i].x, npcs[i].y);
+                        let child = NpcData::spawn_child(villager_count + 1, &fam, &parent_a, &parent_b, false, cx, cy);
+                        let child_name = child.name.clone();
+                        npcs[i].children_count += 1;
+                        if let Some(sp) = npcs.iter_mut().find(|n| n.entity_id == sp_id) {
+                            sp.children_count += 1;
+                        }
+                        news.push(format!("👶 Lahir warga baru: {} (anak dari {} & {})!", child_name, parent_a, parent_b));
+                        newborn = Some(child);
+                        break;
                     }
-                    news.push(format!("👶 Lahir warga baru: {} (anak dari {} & {})!", child_name, parent_a, parent_b));
-                    newborn = Some(child);
-                    break;
                 }
             }
         }
@@ -2127,4 +2392,215 @@ pub fn spawn_default_npcs_for_mode(seed: u32, terrain_type: &str, structure_type
     }
 
     list
+}
+
+/// O(1) Smart Wildlife Respawn & Despawn Ecosystem (called once every ~8 seconds):
+/// - Despawns untamed wild animals beyond 40 tiles from player to keep active entity count strictly bounded.
+/// - Maintains up to `WILD_MOB_CAP` (12) wild animals/mobs in the 12..24 tile ring around player.
+/// - Tamed livestock (`is_tamed == true`) NEVER despawn!
+pub fn tick_wildlife_ecosystem(
+    npcs: &mut Vec<NpcData>,
+    player_x: i32,
+    player_y: i32,
+    seed: u32,
+    terrain_type: &str,
+    structure_type: &str,
+    world_w: i32,
+    world_h: i32,
+    current_hour: f32,
+    spawn_seq: &mut u32,
+) {
+    const WILD_MOB_CAP: usize = 12;
+    const DESPAWN_RADIUS: i32 = 40;
+
+    // 1. O(K) despawn of far untamed wild animals (K <= ~50 active entities, independent of world size!)
+    npcs.retain(|n| {
+        if !n.is_animal || n.is_tamed || n.entity_id == "animal_horse_kakek" {
+            return true;
+        }
+        let dist = (n.x - player_x).abs().max((n.y - player_y).abs());
+        dist <= DESPAWN_RADIUS
+    });
+
+    // 2. Count current wild animals near player
+    let wild_count = npcs
+        .iter()
+        .filter(|n| n.is_animal && !n.is_tamed)
+        .count();
+
+    if wild_count >= WILD_MOB_CAP {
+        return;
+    }
+
+    // 3. O(1) single-ring probe (at most 5 attempts) to spawn 1 biome-appropriate animal outside immediate view
+    let mut rng = rand::thread_rng();
+    let is_night = current_hour >= 20.0 || current_hour < 5.0;
+
+    for _ in 0..5 {
+        let angle: f32 = rng.gen_range(0.0..std::f32::consts::TAU);
+        let dist: f32 = rng.gen_range(12.0..23.0);
+        let sx = player_x + (angle.cos() * dist).round() as i32;
+        let sy = player_y + (angle.sin() * dist).round() as i32;
+
+        if !infinite::is_within_world_bounds(sx, sy, world_w, world_h) {
+            continue;
+        }
+        let tile = infinite::sample_base_tile_for_mode(seed, terrain_type, structure_type, sx, sy);
+        if !tile.is_walkable() {
+            continue;
+        }
+
+        *spawn_seq = spawn_seq.wrapping_add(1);
+        let id_num = *spawn_seq;
+
+        let mob = if is_night && rng.gen_bool(0.32) {
+            let mut slime = NpcData::new_animal(
+                &format!("wild_slime_{}", id_num),
+                "Slime Malam",
+                "mob_slime",
+                sx,
+                sy,
+                vec!["*boing boing* (Gunakan Pedang untuk melawannya!)".into()],
+            );
+            slime.definition_id = "character.mob.slime".to_string();
+            slime.relationship_status = "Monster".to_string();
+            slime
+        } else {
+            let roll: f32 = rng.gen();
+            let (name, sprite, sound) = if roll < 0.28 {
+                ("Sapi Liar", "animal_cow", "Moooo~ 🐮 (Beri Gandum untuk menjinakkan & membiakkan!)")
+            } else if roll < 0.54 {
+                ("Domba Liar", "animal_sheep", "Mbeee~ 🐑 (Beri Gandum atau cukur wolnya!)")
+            } else if roll < 0.78 {
+                ("Ayam Hutan", "animal_chicken", "Petok petok~ 🐔 (Beri Benih Gandum untuk beternak!)")
+            } else if roll < 0.92 {
+                ("Kelinci Liar", "animal_rabbit", "*lompat lincah* 🐰 (Suka Beri Segar!)")
+            } else {
+                ("Kuda Liar", "animal_horse", "Hiiii~ 🐴 (Suka Apel Hutan!)")
+            };
+            NpcData::new_animal(
+                &format!("wild_{}_{}", NpcData::species_from_key(sprite), id_num),
+                name,
+                sprite,
+                sx,
+                sy,
+                vec![sound.to_string()],
+            )
+        };
+
+        npcs.push(mob);
+        break;
+    }
+}
+
+/// O(1) Ambient Social Chatter (called once every ~12 seconds):
+/// Finds at most 1 pair of nearby outdoor villagers within player's view (<= 14 tiles) who are
+/// within 3 tiles of each other, turns them to face each other, and triggers a short, lively
+/// 2-way bubble chat reacting to weather, Festival Lampion, or the player's life!
+pub fn tick_ambient_social_chatter(
+    npcs: &mut [NpcData],
+    player_x: i32,
+    player_y: i32,
+    weather: &str,
+    current_hour: f32,
+    current_day: i32,
+) {
+    let mut rng = rand::thread_rng();
+    let is_fest = current_day > 0 && current_day % 7 == 0 && current_hour >= 17.0;
+    let is_rain = weather == "rain" || weather == "storm";
+    let player_married_name: Option<String> = npcs
+        .iter()
+        .find(|n| n.spouse_id.as_deref() == Some("player"))
+        .map(|n| n.name.clone());
+
+    let mut pair: Option<(usize, usize)> = None;
+    for i in 0..npcs.len() {
+        let a = &npcs[i];
+        if a.is_animal || a.is_indoors || a.following_player || a.greet_cooldown > 2.0 {
+            continue;
+        }
+        if (a.x - player_x).abs() > 14 || (a.y - player_y).abs() > 14 {
+            continue;
+        }
+        for j in (i + 1)..npcs.len() {
+            let b = &npcs[j];
+            if b.is_animal || b.is_indoors || b.following_player || b.greet_cooldown > 2.0 {
+                continue;
+            }
+            if (a.x - b.x).abs() <= 3 && (a.y - b.y).abs() <= 3 {
+                pair = Some((i, j));
+                break;
+            }
+        }
+        if pair.is_some() {
+            break;
+        }
+    }
+
+    if let Some((i, j)) = pair {
+        let (ax, ay) = (npcs[i].x, npcs[i].y);
+        let (bx, by) = (npcs[j].x, npcs[j].y);
+        npcs[i].face_towards(bx, by);
+        npcs[j].face_towards(ax, ay);
+        npcs[i].pause_timer = 3.5;
+        npcs[j].pause_timer = 3.5;
+        npcs[i].greet_cooldown = 26.0;
+        npcs[j].greet_cooldown = 26.0;
+
+        let (line_a, line_b) = if is_fest {
+            (
+                "Indah banget lampion malam ini! Ayo lihat ke alun-alun! 🏮".to_string(),
+                "Iya! Suasana Festival Lampion selalu bikin hangat hati ✨".to_string(),
+            )
+        } else if is_rain {
+            (
+                "Hujannya lumayan deras ya, tanaman pasti makin subur nih 🌧️".to_string(),
+                "Betul, tapi jangan sampai kehujanan nanti kena flu!".to_string(),
+            )
+        } else if let Some(sp_name) = player_married_name.filter(|_| rng.gen_bool(0.3)) {
+            (
+                format!("Senang lihat {} makin bahagia setelah menikah ya ♥", sp_name),
+                "Iya! Semoga rumah tangga mereka langgeng terus di sini!".to_string(),
+            )
+        } else {
+            let exchanges = [
+                ("Panen gandum hari ini kelihatannya bagus banget!", "Setuju, harga di Koperasi juga lagi ramai hari ini."),
+                ("Cuaca cerah begini paling enak jalan santai di taman.", "Haha iya, anginnya sejuk banget hari ini!"),
+                ("Tadi sempat mampir ke toko? Stok bahan bangunan lengkap lho.", "Oh bagus dong, warga makin rajin membangun rumah."),
+                ("Kabar keluargamu gimana hari ini?", "Alhamdulillah sehat semua, makasih sudah tanya 😊"),
+            ];
+            let (la, lb) = exchanges[rng.gen_range(0..exchanges.len())];
+            (la.to_string(), lb.to_string())
+        };
+
+        npcs[i].trigger_reaction("wave", line_a, 4.2);
+        npcs[j].trigger_reaction("happy", line_b, 4.6);
+    }
+}
+
+#[cfg(test)]
+mod wildlife_tests {
+    use super::*;
+
+    #[test]
+    fn test_wildlife_ecosystem_respects_cap_and_preserves_tamed() {
+        let mut npcs = Vec::new();
+        let mut tamed_cow = NpcData::new_animal("tamed_1", "Sapi Ternak", "animal_cow", 200, 200, vec![]);
+        tamed_cow.is_tamed = true;
+        npcs.push(tamed_cow);
+
+        let far_wild = NpcData::new_animal("far_1", "Ayam Liar", "animal_chicken", 200, 200, vec![]);
+        npcs.push(far_wild);
+
+        let mut seq = 0u32;
+        for _ in 0..25 {
+            tick_wildlife_ecosystem(&mut npcs, 0, 0, 42, "forest", "Village", 0, 0, 12.0, &mut seq);
+        }
+
+        // Far untamed animal must despawn, tamed cow must survive, wild count <= 12
+        assert!(npcs.iter().any(|n| n.entity_id == "tamed_1"));
+        assert!(!npcs.iter().any(|n| n.entity_id == "far_1"));
+        let wild_count = npcs.iter().filter(|n| n.is_animal && !n.is_tamed).count();
+        assert!(wild_count <= 12);
+    }
 }

@@ -474,36 +474,138 @@ pub fn use_equipped_item(state: State<'_, GameState>) -> ActionResult {
         }
     }
 
-    // 0. Sword Combat vs Slime Mobs within 2 tiles!
-    if item_id == "wood_sword" || item_id == "stone_sword" {
+    // 0. Combat & Hunting vs Slimes & Wildlife Animals (Sword / Axe / Bare Hand)!
+    let is_weapon = matches!(
+        item_id,
+        "wood_sword" | "stone_sword" | "wood_axe" | "stone_axe" | ""
+    );
+    if is_weapon {
+        let dmg: f32 = match item_id {
+            "stone_sword" => 26.0,
+            "wood_sword" => 18.0,
+            "stone_axe" => 16.0,
+            "wood_axe" => 12.0,
+            _ => 8.0,
+        };
+        let bonus_loot = item_id == "stone_sword" || item_id == "stone_axe";
         let mut npcs = state.npcs.lock().unwrap();
-        if let Some(s_idx) = npcs.iter().position(|n| {
-            n.definition_id.contains("slime")
+        if let Some(a_idx) = npcs.iter().position(|n| {
+            n.is_animal
                 && (n.x - target_x).abs() + (n.y - target_y).abs() <= 1
         }) {
-            let sx = npcs[s_idx].x;
-            let sy = npcs[s_idx].y;
-            npcs.remove(s_idx);
-            let gel_qty = if item_id == "stone_sword" { 3 } else { 2 };
-            let gold_drop = if item_id == "stone_sword" { 35 } else { 25 };
-            {
-                let mut inv = state.inventory.lock().unwrap();
-                inventory::add_item(&mut inv, "slime_gel", gel_qty);
-            }
+            npcs[a_idx].ensure_animal_hp();
+            let sx = npcs[a_idx].x;
+            let sy = npcs[a_idx].y;
+            let is_slime = npcs[a_idx].definition_id.contains("slime");
+            let species = npcs[a_idx].animal_species();
+            let aname = npcs[a_idx].name.clone();
+            let is_baby = npcs[a_idx].is_baby_animal;
+
+            npcs[a_idx].animal_hp -= dmg;
             {
                 let mut player = state.player.lock().unwrap();
-                player.gold += gold_drop;
-                player.hunger = (player.hunger - 1.5).max(0.0);
+                player.hunger = (player.hunger - 1.2).max(0.0);
             }
+
+            if npcs[a_idx].animal_hp > 0.0 {
+                // Animal survives hit -> Panic Flee AI!
+                npcs[a_idx].flee_timer = 4.2;
+                npcs[a_idx].in_love_timer = 0.0;
+                npcs[a_idx].trigger_reaction("!", "Aduh!!", 2.0);
+                let hp_left = npcs[a_idx].animal_hp.ceil() as i32;
+                let hp_max = npcs[a_idx].animal_max_hp.ceil() as i32;
+                return make_result(
+                    true,
+                    format!("⚔️ Menyerang {} (-{} HP • Sisa {}/{})", aname, dmg as i32, hp_left, hp_max),
+                    false,
+                    "combat",
+                    sx,
+                    sy,
+                    item_id,
+                    format!("-{} HP", dmg as i32),
+                );
+            }
+
+            // Defeated! Drop species-appropriate meat, leather, wool, feather or slime gel!
+            npcs.remove(a_idx);
+            let mut inv = state.inventory.lock().unwrap();
+            let (msg, pop) = if is_slime {
+                let gel_qty = if bonus_loot { 3 } else { 2 };
+                let gold_drop = if bonus_loot { 35 } else { 25 };
+                inventory::add_item(&mut inv, "slime_gel", gel_qty);
+                let mut player = state.player.lock().unwrap();
+                player.gold += gold_drop;
+                (
+                    format!("⚔️ Slime dikalahkan! +{} Gel Slime  +{} G", gel_qty, gold_drop),
+                    format!("+{} Gel +{} G", gel_qty, gold_drop),
+                )
+            } else if is_baby {
+                (
+                    format!("⚔️ {} dikalahkan (anak hewan tidak menjatuhkan loot).", aname),
+                    "Tumbang".to_string(),
+                )
+            } else {
+                match species {
+                    "cow" => {
+                        let meat = if bonus_loot { 3 } else { 2 };
+                        let hide = if bonus_loot { 2 } else { 1 };
+                        inventory::add_item(&mut inv, "raw_beef", meat);
+                        inventory::add_item(&mut inv, "leather", hide);
+                        (
+                            format!("🥩 Berburu {} berhasil! +{} Daging Sapi  +{} Kulit Hewan", aname, meat, hide),
+                            format!("+{} Daging +{} Kulit", meat, hide),
+                        )
+                    }
+                    "sheep" => {
+                        let meat = if bonus_loot { 2 } else { 1 };
+                        let wool = if bonus_loot { 2 } else { 1 };
+                        inventory::add_item(&mut inv, "raw_mutton", meat);
+                        inventory::add_item(&mut inv, "wool", wool);
+                        (
+                            format!("🥩 Berburu {} berhasil! +{} Daging Domba  +{} Wol Domba", aname, meat, wool),
+                            format!("+{} Daging +{} Wol", meat, wool),
+                        )
+                    }
+                    "chicken" => {
+                        let meat = if bonus_loot { 2 } else { 1 };
+                        let feath = if bonus_loot { 2 } else { 1 };
+                        inventory::add_item(&mut inv, "raw_chicken", meat);
+                        inventory::add_item(&mut inv, "feather", feath);
+                        (
+                            format!("🍗 Berburu {} berhasil! +{} Daging Ayam  +{} Bulu Ayam", aname, meat, feath),
+                            format!("+{} Ayam +{} Bulu", meat, feath),
+                        )
+                    }
+                    "horse" => {
+                        let hide = if bonus_loot { 3 } else { 2 };
+                        inventory::add_item(&mut inv, "leather", hide);
+                        inventory::add_item(&mut inv, "raw_beef", 1);
+                        (
+                            format!("🥩 Berburu {} berhasil! +{} Kulit Hewan  +1 Daging", aname, hide),
+                            format!("+{} Kulit +1 Daging", hide),
+                        )
+                    }
+                    _ => {
+                        // Rabbit
+                        inventory::add_item(&mut inv, "raw_chicken", 1);
+                        inventory::add_item(&mut inv, "leather", 1);
+                        (
+                            format!("🍗 Berburu {} berhasil! +1 Daging  +1 Kulit Hewan", aname),
+                            "+1 Daging +1 Kulit".to_string(),
+                        )
+                    }
+                }
+            };
+
             return make_result(
                 true,
-                format!("⚔️ Slime dikalahkan! +{} Gel Slime  +{} G", gel_qty, gold_drop),
+                msg,
                 false,
                 "combat",
                 sx,
                 sy,
                 item_id,
-                format!("+{} Gel  +{} G", gel_qty, gold_drop),
+                pop,
             );
         }
     }

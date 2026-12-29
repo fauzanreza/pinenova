@@ -32,6 +32,20 @@ import strawIcon from '../../assets/stardew/items/strawberry.png';
 import wheatIcon from '../../assets/stardew/items/wheat.png';
 import slimeGelIcon from '../../assets/stardew/items/slime_gel.png';
 import campfireIcon from '../../assets/stardew/items/campfire.png';
+import rawBeefIcon from '../../assets/stardew/items/raw_beef.png';
+import rawChickenIcon from '../../assets/stardew/items/raw_chicken.png';
+import rawMuttonIcon from '../../assets/stardew/items/raw_mutton.png';
+import leatherIcon from '../../assets/stardew/items/leather.png';
+import woolIcon from '../../assets/stardew/items/wool.png';
+import featherIcon from '../../assets/stardew/items/feather.png';
+import eggIcon from '../../assets/stardew/items/egg.png';
+import milkIcon from '../../assets/stardew/items/milk.png';
+import steakIcon from '../../assets/stardew/items/steak.png';
+import roastChickenIcon from '../../assets/stardew/items/roast_chicken.png';
+import lambStewIcon from '../../assets/stardew/items/lamb_stew.png';
+import omeletteIcon from '../../assets/stardew/items/omelette.png';
+import cheeseIcon from '../../assets/stardew/items/cheese.png';
+import leatherBagIcon from '../../assets/stardew/items/leather_bag.png';
 
 const ITEM_ICONS: Record<string, string> = {
     wood_axe: woodAxeIcon,
@@ -64,6 +78,20 @@ const ITEM_ICONS: Record<string, string> = {
     fence: fenceIcon,
     torch: torchIcon,
     campfire: campfireIcon,
+    raw_beef: rawBeefIcon,
+    raw_chicken: rawChickenIcon,
+    raw_mutton: rawMuttonIcon,
+    leather: leatherIcon,
+    wool: woolIcon,
+    feather: featherIcon,
+    egg: eggIcon,
+    milk: milkIcon,
+    steak: steakIcon,
+    roast_chicken: roastChickenIcon,
+    lamb_stew: lambStewIcon,
+    omelette: omeletteIcon,
+    cheese: cheeseIcon,
+    leather_bag: leatherBagIcon,
 };
 
 export const STORAGE_UI_SCALE = 'pinenova_ui_scale';
@@ -1315,7 +1343,46 @@ export class GameUI {
             this.miniMenuEl.appendChild(b);
         };
 
-        addBtn('💬 Ngobrol', '', handlers.onTalk);
+        const showTopicPicker = () => {
+            this.miniMenuEl.innerHTML = '';
+            const tHead = document.createElement('div');
+            tHead.className = 'pn-mini-title';
+            tHead.innerHTML = `<span>💬 Pilih Topik — ${npc.name}</span>`;
+            this.miniMenuEl.appendChild(tHead);
+
+            const pickTopic = (label: string, topic: string, cls = '') => {
+                addBtn(label, cls, async () => {
+                    const res = await TauriBridge.talkWithTopic(npc.entity_id, topic);
+                    if (res.success) SoundFX.playAction('till');
+                    if (!res.success || res.message.includes('💢')) {
+                        this.showMessage(res.message, 4200);
+                    }
+                });
+            };
+
+            pickTopic('☀️ Tanya Kabar & Aktivitas', 'kabar');
+            pickTopic('😄 Bercanda', 'bercanda');
+            pickTopic('✨ Puji & Apresiasi', 'puji', 'pn-btn-green');
+            pickTopic('🗞️ Kabar Desa & Tren Pasar', 'gosip');
+            if (isPartner || isCreative) {
+                pickTopic('💞 Curhat Mendalam (Deep Talk)', 'deeptalk', 'pn-btn-pink');
+                pickTopic('🌹 Rayu Romantis (Flirt)', 'flirt', 'pn-btn-pink');
+                pickTopic('🤝 Bicara Masa Depan / Minta Maaf', 'repair', 'pn-btn-green');
+            }
+            const backBtn = document.createElement('button');
+            backBtn.className = 'pn-btn pn-mini-btn';
+            backBtn.textContent = '← Kembali';
+            backBtn.addEventListener('click', () => {
+                this.openMiniNpcMenu(npc, screenX, screenY, equipped, handlers);
+            });
+            this.miniMenuEl.appendChild(backBtn);
+        };
+
+        const talkBtn = document.createElement('button');
+        talkBtn.className = 'pn-btn pn-mini-btn';
+        talkBtn.textContent = '💬 Ngobrol (Pilih Topik) ▸';
+        talkBtn.addEventListener('click', showTopicPicker);
+        this.miniMenuEl.appendChild(talkBtn);
 
         const eqId = equipped?.item_id || '';
         const isGiftable =
@@ -1402,6 +1469,15 @@ export class GameUI {
         }
         if (!isFamily && npc.age_stage === 'adult' && !npc.spouse_id && (isCreative || (npc.relationship_status === 'Pacar' && hearts >= 8))) {
             addBtn(isCreative ? '💍 Nikah Instan ✨' : '💍 Lamar / Nikahi', 'pn-btn-pink', handlers.onMarry);
+        }
+
+        // Consensual Polygamy Discussion (only for existing Pacar/Pasangan who haven't consented yet!)
+        if (isPartner && !npc.polygamy_consent) {
+            addBtn('💬 Diskusikan Poligami', '', async () => {
+                const res = await TauriBridge.discussPolygamy(npc.entity_id);
+                if (res.success) SoundFX.playAction('gift');
+                this.showMessage(res.message, 5200);
+            });
         }
 
         // Married-Only Intimate Interactions (with realistic random conception chance!)
@@ -2171,6 +2247,8 @@ export class GameUI {
                 n.mood_state,
                 n.partner_desire_text,
                 n.crisis_days,
+                Math.round(n.jealousy_level ?? 0),
+                n.polygamy_consent,
             ])
         );
         if (fp === this.lastNpcFingerprint) return;
@@ -2188,6 +2266,7 @@ export class GameUI {
             case 'Mesra': return '🔥 Mesra';
             case 'Kesepian': return '🥺 Kesepian';
             case 'Merajuk': return '😤 Merajuk';
+            case 'Cemburu': return '💢 Cemburu';
             default: return '✨ Nyaman';
         }
     }
@@ -2367,7 +2446,36 @@ export class GameUI {
                     psychBox.appendChild(pBox);
                 }
 
-                if ((n.crisis_days ?? 0) >= 1 || n.mood_state === 'Merajuk') {
+                if ((n.jealousy_level ?? 0) >= 15) {
+                    const jDiv = document.createElement('div');
+                    jDiv.style.cssText = 'background:rgba(154,52,18,0.65);border:1px solid #fb923c;border-radius:5px;padding:6px 8px;font-size:11px;color:#ffedd5;font-weight:700;';
+                    jDiv.innerHTML = `💢 Tingkat Cemburu: <b>${Math.round(n.jealousy_level ?? 0)}%</b> — Tenangkan ${n.name} lewat Ngobrol, Peluk [H], atau Hadiah favoritnya!`;
+                    psychBox.appendChild(jDiv);
+                }
+
+                // Consensual Polygamy Status / Discussion Box
+                const polyRow = document.createElement('div');
+                polyRow.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;background:rgba(30,41,59,0.65);border:1px solid #64748b;border-radius:5px;padding:6px 8px;font-size:11px;color:#e2e8f0;';
+                if (n.polygamy_consent) {
+                    polyRow.innerHTML = `<span>💛 <b>Persetujuan Poligami:</b> Sudah setuju secara terbuka &amp; sehat (tanpa cemburu)</span>`;
+                } else {
+                    const cd = n.polygamy_cooldown_days ?? 0;
+                    const note = cd > 0 ? `Tunggu ${cd} hari` : 'Syarat: 9♥, Keintiman ≥78, Komitmen ≥78, Cemburu ≤15%';
+                    polyRow.innerHTML = `<span>💬 <b>Poligami Konsensual:</b> ${note}</span>`;
+                    const pBtn = document.createElement('button');
+                    pBtn.className = 'pn-btn';
+                    pBtn.style.cssText = 'font-size:11px;padding:3px 9px;white-space:nowrap;';
+                    pBtn.textContent = '💬 Diskusikan';
+                    pBtn.addEventListener('click', async () => {
+                        const res = await TauriBridge.discussPolygamy(n.entity_id);
+                        if (res.success) SoundFX.playAction('gift');
+                        this.showMessage(res.message, 5200);
+                    });
+                    polyRow.appendChild(pBtn);
+                }
+                psychBox.appendChild(polyRow);
+
+                if ((n.crisis_days ?? 0) >= 1 || n.mood_state === 'Merajuk' || n.mood_state === 'Cemburu') {
                     const crisisDiv = document.createElement('div');
                     crisisDiv.style.cssText = 'background:rgba(153,27,27,0.75);border:1px solid #ef4444;border-radius:5px;padding:6px 8px;font-size:11px;color:#fecaca;font-weight:700;';
                     const risk = n.relationship_status === 'Pasangan' ? 'MINTA CERAI 💔' : 'MINTA PUTUS 💔';

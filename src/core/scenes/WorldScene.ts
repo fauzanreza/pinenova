@@ -243,6 +243,10 @@ export class WorldScene extends Phaser.Scene {
             this.input.keyboard.on('keydown-G', () => {
                 if (!this.ui.isModalOpen()) this.handleToggleFollowNearest();
             });
+            // J: Interactive Date Spot Moment (Water / Campfire / Cafe) when walking hand-in-hand with Partner!
+            this.input.keyboard.on('keydown-J', () => {
+                if (!this.ui.isBlockingModalOpen() && !this.blueprintUI) this.handleDateSpotAction();
+            });
 
             // B: Open Architect Blueprint Designer!
             this.input.keyboard.on('keydown-B', () => {
@@ -664,7 +668,23 @@ export class WorldScene extends Phaser.Scene {
             if (nearNpc.definition_id.includes('slime')) {
                 hints.push({ key: 'Klik Kiri / Spasi', label: '⚔️ Serang Slime (Pakai Pedang)' });
             } else if (nearNpc.is_animal) {
-                hints.push({ key: 'Klik Kanan / F / P', label: `♥ Elus ${nearNpc.name}` });
+                const sp = nearNpc.sprite_key || '';
+                const favFeed = sp.includes('cow') || sp.includes('sheep')
+                    ? 'wheat'
+                    : sp.includes('chicken')
+                    ? 'wheat_seed'
+                    : sp.includes('horse')
+                    ? 'apple'
+                    : 'berry';
+                if (eqId === favFeed && equipped) {
+                    hints.push({ key: 'Klik Kanan / F / P', label: `💕 Beri ${equipped.name} (Jinakkan & Breeding ${nearNpc.name})` });
+                } else if (nearNpc.produce_ready && !nearNpc.is_baby_animal) {
+                    const pLbl = sp.includes('cow') ? '🥛 Perah Susu Sapi' : sp.includes('chicken') ? '🥚 Ambil Telur Ayam' : '🧶 Cukur Wol Domba';
+                    hints.push({ key: 'Klik Kanan / F / P', label: pLbl });
+                } else {
+                    hints.push({ key: 'Klik Kanan / F / P', label: `♥ Elus / Cek Pakan ${nearNpc.name}` });
+                }
+                hints.push({ key: 'Klik Kiri / Spasi', label: `⚔️ Berburu ${nearNpc.name} (Daging & Kulit)` });
             } else {
                 if (isGiftable && equipped) {
                     hints.push({ key: 'Klik Kanan / F / P', label: `✨ Menu ${nearNpc.name} (Ngobrol / 🎁 Beri ${equipped.name})` });
@@ -753,7 +773,56 @@ export class WorldScene extends Phaser.Scene {
             hints.push({ key: 'Klik Kanan / F', label: `🍴 Makan ${equipped.name}` });
         }
 
+        // 6. Interactive Date Spot Hint when walking hand-in-hand with Pacar/Pasangan!
+        const dateSpot = this.detectNearbyDateSpot();
+        if (dateSpot) {
+            const spotLabel =
+                dateSpot.kind === 'water'
+                    ? `🌊 Piknik Tepi Air bersama ${dateSpot.partnerName}`
+                    : dateSpot.kind === 'campfire'
+                    ? `🔥 Menatap Bintang di Api Unggun (${dateSpot.partnerName})`
+                    : `☕ Ngopi & Santai Berdua (${dateSpot.partnerName})`;
+            hints.unshift({ key: 'J', label: spotLabel });
+        }
+
         this.ui.updateActionHints(hints.slice(0, 3));
+    }
+
+    private detectNearbyDateSpot(): { kind: 'water' | 'campfire' | 'cafe'; partnerName: string } | null {
+        const partner = this.latestNpcs.find(
+            (n) => !n.is_animal && n.following_player && (n.relationship_status === 'Pacar' || n.relationship_status === 'Pasangan')
+        );
+        if (!partner) return null;
+        const { x, y } = this.latestPlayerPos;
+        const nearbyEnts = this.entityChunks.getNearbyEntities(x, y);
+        if (nearbyEnts.some((e) => e.definition_id.includes('campfire') && Math.abs(e.x - x) <= 3 && Math.abs(e.y - y) <= 3)) {
+            return { kind: 'campfire', partnerName: partner.name };
+        }
+        if (nearbyEnts.some((e) => (e.definition_id.includes('cafe') || e.definition_id.includes('fountain') || e.definition_id.includes('bench')) && Math.abs(e.x - x) <= 4 && Math.abs(e.y - y) <= 4)) {
+            return { kind: 'cafe', partnerName: partner.name };
+        }
+        for (let dy = -2; dy <= 2; dy++) {
+            for (let dx = -2; dx <= 2; dx++) {
+                const t = this.tileRenderer.getTileAt(x + dx, y + dy);
+                if (t === 1 || t === 5) return { kind: 'water', partnerName: partner.name };
+            }
+        }
+        return null;
+    }
+
+    private async handleDateSpotAction() {
+        const spot = this.detectNearbyDateSpot();
+        if (!spot) {
+            this.ui.showMessage('Gandeng tangan Pacar/Pasangan ([G]) di dekat Danau, Api Unggun, atau Kafe/Taman untuk kencan [J]! 💕', 3200);
+            return;
+        }
+        try {
+            const res = await TauriBridge.triggerDateSpot(spot.kind);
+            if (res.success) SoundFX.playAction('dating');
+            this.ui.showMessage(res.message, 4600);
+        } catch (err) {
+            console.error(err);
+        }
     }
 
     /** Triggers in-world Hug ([H]) or Kiss ([K]) with affectionate lean-in animation & heart burst! */
@@ -1105,21 +1174,29 @@ export class WorldScene extends Phaser.Scene {
         const camY = this.cameras.main.midPoint.y;
         this.streamInfiniteChunks(camX, camY);
 
-        // Draw cozy glowing Hand-Holding ribbon between Player & any following companion!
+        // True Side-by-Side Hand-Holding: companion walks snugly beside the player so their hands physically touch (NO rope!)
         if (this.handHoldGfx && this.player) {
             this.handHoldGfx.clear();
-            const pPos = this.player.getSprite();
+            const pSprite = this.player.getSprite();
+            const pMoving = this.moveCooldown > 0;
+            let holdIdx = 0;
             for (const nState of this.latestNpcs) {
-                if (!nState.following_player) continue;
+                if (!nState.following_player || nState.is_animal) continue;
                 const nObj = this.npcs.get(nState.entity_id);
                 if (!nObj) continue;
+                nObj.syncHandHoldingPosition(pSprite.x, pSprite.y, this.latestPlayerPos.dir, holdIdx, pMoving);
+                holdIdx++;
                 const nPos = nObj.getWorldPosition();
-                const isRomantic = nState.relationship_status === 'Pacar' || nState.relationship_status === 'Pasangan';
-                this.handHoldGfx.lineStyle(2.5, isRomantic ? 0xff77aa : 0xffd35c, 0.78);
-                this.handHoldGfx.beginPath();
-                this.handHoldGfx.moveTo(pPos.x, pPos.y - 12);
-                this.handHoldGfx.lineTo(nPos.x, nPos.y - 12);
-                this.handHoldGfx.strokePath();
+                const dist = Math.hypot(pSprite.x - nPos.x, pSprite.y - nPos.y);
+                if (dist <= 20) {
+                    // Draw tiny pixel clasped hands right where their wrists touch!
+                    const mx = (pSprite.x + nPos.x) * 0.5;
+                    const my = (pSprite.y + nPos.y) * 0.5 - 13;
+                    this.handHoldGfx.fillStyle(0x5c3317, 0.9);
+                    this.handHoldGfx.fillCircle(mx, my, 2.6);
+                    this.handHoldGfx.fillStyle(0xffd2b3, 1);
+                    this.handHoldGfx.fillCircle(mx, my, 1.8);
+                }
             }
         }
 

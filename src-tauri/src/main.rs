@@ -42,6 +42,9 @@ fn main() {
             std::thread::spawn(move || {
                 let tick_duration = Duration::from_millis(33);
                 let mut last_simulated_day: i32 = 1;
+                let mut wildlife_timer: f32 = 6.0;
+                let mut wildlife_seq: u32 = 100;
+                let mut ambient_chat_timer: f32 = 5.0;
                 loop {
                     std::thread::sleep(tick_duration);
 
@@ -182,6 +185,58 @@ fn main() {
                                     &others,
                                 );
                             }
+                            wildlife_timer += 0.033;
+                            if wildlife_timer >= 8.0 {
+                                wildlife_timer = 0.0;
+                                game::npc::tick_wildlife_ecosystem(
+                                    &mut npcs,
+                                    player.x,
+                                    player.y,
+                                    seed,
+                                    &terrain,
+                                    &structure,
+                                    world_w,
+                                    world_h,
+                                    current_hour,
+                                    &mut wildlife_seq,
+                                );
+                            }
+                            ambient_chat_timer += 0.033;
+                            if ambient_chat_timer >= 12.0 {
+                                ambient_chat_timer = 0.0;
+                                let weather_now = state.weather.lock().unwrap().clone();
+                                game::npc::tick_ambient_social_chatter(
+                                    &mut npcs,
+                                    player.x,
+                                    player.y,
+                                    &weather_now,
+                                    current_hour,
+                                    current_day,
+                                );
+                                // Proactive Partner Morning Breakfast Initiative (06:30..10:30, once/day when nearby!)
+                                if (6.5..=10.5).contains(&current_hour) {
+                                    if let Some(sp) = npcs.iter_mut().find(|n| {
+                                        !n.is_animal
+                                            && n.spouse_id.as_deref() == Some("player")
+                                            && n.proactive_done_day < current_day
+                                            && n.mood_state != "Merajuk"
+                                            && n.mood_state != "Cemburu"
+                                            && (n.x - player.x).abs() <= 5
+                                            && (n.y - player.y).abs() <= 5
+                                    }) {
+                                        sp.proactive_done_day = current_day;
+                                        sp.face_towards(player.x, player.y);
+                                        sp.trigger_reaction(
+                                            "heart",
+                                            "Selamat pagi sayang! Aku buatin sarapan Telur Dadar biar kamu semangat hari ini 🍳♥",
+                                            5.5,
+                                        );
+                                        let mut inv = state.inventory.lock().unwrap();
+                                        game::inventory::add_item(&mut inv, "omelette", 1);
+                                        news.push(format!("🍳 {} menghampirimu & memberi 1x Telur Dadar Hangat untuk sarapan! ♥", sp.name));
+                                    }
+                                }
+                            }
                             (npcs.clone(), news)
                         };
 
@@ -250,6 +305,9 @@ fn main() {
             commands::social::have_child_with_spouse,
             commands::social::hug_npc,
             commands::social::kiss_npc,
+            commands::social::discuss_polygamy,
+            commands::social::talk_with_topic,
+            commands::social::trigger_date_spot,
             commands::social::toggle_follow_player,
             commands::social::creative_set_affinity,
             commands::social::intimate_with_spouse,

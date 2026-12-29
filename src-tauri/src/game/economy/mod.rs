@@ -137,7 +137,10 @@ pub fn item_market_category(item_id: &str) -> &'static str {
         "wheat" | "strawberry" | "corn" | "coffee_bean" => "crop",
         "stone" | "iron_ore" | "wood" | "plank" | "slime_gel" => "mining",
         "fish_carp" | "fish_salmon" | "fish_golden_koi" => "fish",
-        "bread" | "berry_jam" | "flower" | "apple" | "berry" => "craft",
+        "bread" | "berry_jam" | "flower" | "apple" | "berry"
+        | "steak" | "roast_chicken" | "lamb_stew" | "omelette" | "cheese"
+        | "leather_bag" | "leather" | "wool" | "egg" | "milk"
+        | "raw_beef" | "raw_chicken" | "raw_mutton" | "feather" => "craft",
         _ => "other",
     }
 }

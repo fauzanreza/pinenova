@@ -51,6 +51,8 @@ pub fn get_all_items() -> Vec<ItemDef> {
         "wood", "plank", "stick", "stone", "iron_ore", "flower", "slime_gel",
         "wheat_seed", "strawberry_seed", "wheat", "strawberry",
         "berry", "apple", "berry_jam", "bread",
+        "raw_beef", "raw_chicken", "raw_mutton", "leather", "wool", "feather", "egg", "milk",
+        "steak", "roast_chicken", "lamb_stew", "omelette", "cheese", "leather_bag",
         "fish_carp", "fish_salmon", "fish_golden_koi",
         "fence", "torch", "campfire",
     ];
@@ -257,6 +259,77 @@ pub fn get_item_def(item_id: &str) -> Option<ItemDef> {
             description: "Biji kopi aromatik kelas atas! Jual 125 G di Pasar (lebih tinggi saat tren!).".into(),
             max_stack: 99, hunger_restore: 0.0, health_restore: 0.0,
         },
+        // Hunting, Livestock & Cooking
+        "raw_beef" => ItemDef {
+            item_id: "raw_beef".into(), name: "Daging Sapi Mentah".into(), category: "food".into(),
+            description: "Hasil buruan Sapi (+18 Lapar). Masak jadi Steak Panggang untuk energi besar!".into(),
+            max_stack: 99, hunger_restore: 18.0, health_restore: 5.0,
+        },
+        "raw_chicken" => ItemDef {
+            item_id: "raw_chicken".into(), name: "Daging Ayam Mentah".into(), category: "food".into(),
+            description: "Hasil buruan Ayam/Kelinci (+14 Lapar). Masak jadi Ayam Panggang!".into(),
+            max_stack: 99, hunger_restore: 14.0, health_restore: 4.0,
+        },
+        "raw_mutton" => ItemDef {
+            item_id: "raw_mutton".into(), name: "Daging Domba Mentah".into(), category: "food".into(),
+            description: "Hasil buruan Domba (+16 Lapar). Olah jadi Sup Daging Domba!".into(),
+            max_stack: 99, hunger_restore: 16.0, health_restore: 5.0,
+        },
+        "leather" => ItemDef {
+            item_id: "leather".into(), name: "Kulit Hewan".into(), category: "resource".into(),
+            description: "Kulit berkualitas dari Sapi/Kuda/Kelinci. Bahan Tas Kulit atau jual 35 G!".into(),
+            max_stack: 99, hunger_restore: 0.0, health_restore: 0.0,
+        },
+        "wool" => ItemDef {
+            item_id: "wool".into(), name: "Wol Domba".into(), category: "resource".into(),
+            description: "Wol lembut dari Domba (dicukur atau berburu). Bahan kerajinan atau jual 30 G!".into(),
+            max_stack: 99, hunger_restore: 0.0, health_restore: 0.0,
+        },
+        "feather" => ItemDef {
+            item_id: "feather".into(), name: "Bulu Ayam".into(), category: "resource".into(),
+            description: "Bulu halus hasil peternakan/berburu. Jual 18 G di Pasar.".into(),
+            max_stack: 99, hunger_restore: 0.0, health_restore: 0.0,
+        },
+        "egg" => ItemDef {
+            item_id: "egg".into(), name: "Telur Segar".into(), category: "food".into(),
+            description: "Hasil ternak Ayam (+18 Lapar, +8 Nyawa). Masak jadi Telur Dadar!".into(),
+            max_stack: 99, hunger_restore: 18.0, health_restore: 8.0,
+        },
+        "milk" => ItemDef {
+            item_id: "milk".into(), name: "Susu Sapi Segar".into(), category: "food".into(),
+            description: "Hasil perahan Sapi (+22 Lapar, +15 Nyawa). Olah jadi Keju Susu!".into(),
+            max_stack: 99, hunger_restore: 22.0, health_restore: 15.0,
+        },
+        "steak" => ItemDef {
+            item_id: "steak".into(), name: "Steak Panggang".into(), category: "food".into(),
+            description: "Steak juicy panggang kayu (+55 Lapar, +35 Nyawa, jual 65 G)!".into(),
+            max_stack: 99, hunger_restore: 55.0, health_restore: 35.0,
+        },
+        "roast_chicken" => ItemDef {
+            item_id: "roast_chicken".into(), name: "Ayam Panggang".into(), category: "food".into(),
+            description: "Ayam panggang renyah (+45 Lapar, +25 Nyawa, jual 50 G)!".into(),
+            max_stack: 99, hunger_restore: 45.0, health_restore: 25.0,
+        },
+        "lamb_stew" => ItemDef {
+            item_id: "lamb_stew".into(), name: "Sup Daging Domba".into(), category: "food".into(),
+            description: "Sup hangat bergizi tinggi (+60 Lapar, +40 Nyawa, jual 75 G)!".into(),
+            max_stack: 99, hunger_restore: 60.0, health_restore: 40.0,
+        },
+        "omelette" => ItemDef {
+            item_id: "omelette".into(), name: "Telur Dadar Hangat".into(), category: "food".into(),
+            description: "Sarapan favorit warga (+38 Lapar, +20 Nyawa, jual 45 G)!".into(),
+            max_stack: 99, hunger_restore: 38.0, health_restore: 20.0,
+        },
+        "cheese" => ItemDef {
+            item_id: "cheese".into(), name: "Keju Susu".into(), category: "food".into(),
+            description: "Keju artisan peternakan (+42 Lapar, +28 Nyawa, jual 85 G)!".into(),
+            max_stack: 99, hunger_restore: 42.0, health_restore: 28.0,
+        },
+        "leather_bag" => ItemDef {
+            item_id: "leather_bag".into(), name: "Tas Kulit Kerajinan".into(), category: "resource".into(),
+            description: "Produk kerajinan mewah dari Kulit & Wol! Jual mahal 160 G di Pasar!".into(),
+            max_stack: 99, hunger_restore: 0.0, health_restore: 0.0,
+        },
         _ => return crate::game::mods::get_mod_item(item_id),
     };
     Some(def)
@@ -382,6 +455,70 @@ pub fn get_all_recipes() -> Vec<CraftRecipe> {
                 Ingredient { item_id: "wheat".into(), name: "Gandum Panen".into(), quantity: 2 },
             ],
         },
+        CraftRecipe {
+            recipe_id: "craft_steak".into(),
+            output_id: "steak".into(),
+            output_name: "Steak Panggang".into(),
+            output_qty: 1,
+            description: "Panggang Daging Sapi (+55 Lapar, +35 Nyawa).".into(),
+            ingredients: vec![
+                Ingredient { item_id: "raw_beef".into(), name: "Daging Sapi Mentah".into(), quantity: 1 },
+                Ingredient { item_id: "wood".into(), name: "Kayu".into(), quantity: 1 },
+            ],
+        },
+        CraftRecipe {
+            recipe_id: "craft_roast_chicken".into(),
+            output_id: "roast_chicken".into(),
+            output_name: "Ayam Panggang".into(),
+            output_qty: 1,
+            description: "Panggang Daging Ayam (+45 Lapar, +25 Nyawa).".into(),
+            ingredients: vec![
+                Ingredient { item_id: "raw_chicken".into(), name: "Daging Ayam Mentah".into(), quantity: 1 },
+                Ingredient { item_id: "wood".into(), name: "Kayu".into(), quantity: 1 },
+            ],
+        },
+        CraftRecipe {
+            recipe_id: "craft_lamb_stew".into(),
+            output_id: "lamb_stew".into(),
+            output_name: "Sup Daging Domba".into(),
+            output_qty: 1,
+            description: "Masak Sup Daging Domba (+60 Lapar, +40 Nyawa).".into(),
+            ingredients: vec![
+                Ingredient { item_id: "raw_mutton".into(), name: "Daging Domba Mentah".into(), quantity: 1 },
+                Ingredient { item_id: "wheat".into(), name: "Gandum Panen".into(), quantity: 1 },
+            ],
+        },
+        CraftRecipe {
+            recipe_id: "craft_omelette".into(),
+            output_id: "omelette".into(),
+            output_name: "Telur Dadar Hangat".into(),
+            output_qty: 1,
+            description: "Masak 2 Telur Segar (+38 Lapar, +20 Nyawa).".into(),
+            ingredients: vec![
+                Ingredient { item_id: "egg".into(), name: "Telur Segar".into(), quantity: 2 },
+            ],
+        },
+        CraftRecipe {
+            recipe_id: "craft_cheese".into(),
+            output_id: "cheese".into(),
+            output_name: "Keju Susu".into(),
+            output_qty: 1,
+            description: "Olah 2 Susu Sapi jadi Keju bernilai jual tinggi (85 G)!".into(),
+            ingredients: vec![
+                Ingredient { item_id: "milk".into(), name: "Susu Sapi Segar".into(), quantity: 2 },
+            ],
+        },
+        CraftRecipe {
+            recipe_id: "craft_leather_bag".into(),
+            output_id: "leather_bag".into(),
+            output_name: "Tas Kulit Kerajinan".into(),
+            output_qty: 1,
+            description: "Kerajinan mewah dari Kulit & Wol — jual 160 G di Pasar!".into(),
+            ingredients: vec![
+                Ingredient { item_id: "leather".into(), name: "Kulit Hewan".into(), quantity: 3 },
+                Ingredient { item_id: "wool".into(), name: "Wol Domba".into(), quantity: 2 },
+            ],
+        },
     ];
     recipes.extend(crate::game::mods::get_mod_recipes());
     recipes
@@ -437,6 +574,20 @@ pub fn get_sell_price(item_id: &str) -> i32 {
         "fish_salmon" => 65,
         "fish_golden_koi" => 180,
         "slime_gel" => 20,
+        "raw_beef" => 24,
+        "raw_chicken" => 18,
+        "raw_mutton" => 22,
+        "leather" => 35,
+        "wool" => 30,
+        "feather" => 18,
+        "egg" => 20,
+        "milk" => 28,
+        "steak" => 65,
+        "roast_chicken" => 50,
+        "lamb_stew" => 75,
+        "omelette" => 45,
+        "cheese" => 85,
+        "leather_bag" => 160,
         _ => 15,
     }
 }

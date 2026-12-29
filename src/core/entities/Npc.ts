@@ -323,7 +323,23 @@ export class Npc {
         const dirChanged = state.direction !== this.currentDirection;
         this.currentDirection = state.direction;
 
+        // When holding hands with the player, WorldScene positions us snugly side-by-side so hands physically touch!
+        if (state.following_player && !this.isAnimal) {
+            this.targetGridX = state.x;
+            this.targetGridY = state.y;
+            if (this.moveTween) {
+                this.moveTween.stop();
+                this.moveTween = null;
+            }
+            return;
+        }
+
         if (this.isAnimal) {
+            const targetScale = state.is_baby_animal ? 0.68 : 1.0;
+            if (Math.abs(this.sprite.scaleX - targetScale) > 0.01) {
+                this.sprite.setScale(targetScale);
+                this.syncAttachments();
+            }
             if (state.direction === 'west') this.sprite.setFlipX(true);
             else if (state.direction === 'east') this.sprite.setFlipX(false);
         }
@@ -405,6 +421,58 @@ export class Npc {
                 });
             },
         });
+    }
+
+    /** Positions this companion snugly side-by-side with the player so their hands physically touch (no rope!). */
+    syncHandHoldingPosition(
+        playerX: number,
+        playerY: number,
+        playerDir: string,
+        sideIdx: number,
+        playerMoving: boolean
+    ) {
+        if (this.isAnimal) return;
+        const sideSign = sideIdx % 2 === 0 ? 1 : -1;
+        let ox = 15 * sideSign;
+        let oy = 1;
+        if (playerDir === 'east') {
+            ox = -10;
+            oy = 6 * sideSign;
+        } else if (playerDir === 'west') {
+            ox = 10;
+            oy = 6 * sideSign;
+        }
+
+        const tx = playerX + ox;
+        const ty = playerY + oy;
+        const dx = tx - this.sprite.x;
+        const dy = ty - this.sprite.y;
+        const dist = Math.hypot(dx, dy);
+
+        if (dist > 96) {
+            this.sprite.setPosition(tx, ty);
+        } else {
+            this.sprite.x += dx * 0.26;
+            this.sprite.y += dy * 0.26;
+        }
+
+        const movingNow = playerMoving || dist > 2.5;
+        const animKey = `${this.spriteKey}_walk_${playerDir}`;
+        if (movingNow && this.scene.anims.exists(animKey)) {
+            if (!this.sprite.anims.isPlaying || this.sprite.anims.currentAnim?.key !== animKey) {
+                this.sprite.play(animKey, true);
+            }
+        } else {
+            this.sprite.stop();
+            this.sprite.setFrame(this.getIdleFrame(playerDir));
+        }
+
+        const currentGridY = (this.sprite.y - this.tileSize) / this.tileSize;
+        this.sprite.setDepth(DepthManager.getEntityDepth(currentGridY));
+        this.syncAttachments();
+        if (this.nameLabel) {
+            this.nameLabel.setDepth(DepthManager.getEntityDepth(currentGridY, 2));
+        }
     }
 
     private getIdleFrame(direction: string): number {

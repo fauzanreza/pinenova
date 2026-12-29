@@ -18,6 +18,8 @@ interface IndoorNpcActor {
     gy: number;
     moveTimer: number;
     isMoving: boolean;
+    bubble?: Phaser.GameObjects.Container;
+    bubbleTimer?: Phaser.Time.TimerEvent;
 }
 
 export class InteriorScene extends Phaser.Scene {
@@ -405,6 +407,79 @@ export class InteriorScene extends Phaser.Scene {
         });
     }
 
+    /** Displays a crisp Stardew-style speech bubble directly above an indoor NPC's head! */
+    private showIndoorSpeechBubble(actor: IndoorNpcActor, rawMessage: string, durationMs: number = 4200) {
+        if (actor.bubbleTimer) {
+            actor.bubbleTimer.remove(false);
+            actor.bubbleTimer = undefined;
+        }
+        if (actor.bubble) {
+            actor.bubble.destroy();
+            actor.bubble = undefined;
+        }
+
+        const cleanText = rawMessage.replace(/^[^:]+:\s*/, '').replace(/^"(.*)"$/, '$1');
+        const padX = 7;
+        const padY = 5;
+        const textObj = this.add.text(0, 0, cleanText, {
+            fontSize: '14px',
+            fontFamily: '"Pixelify Sans", monospace',
+            color: '#2b180c',
+            align: 'center',
+            wordWrap: { width: 210, useAdvancedWrap: true },
+            resolution: 4,
+        }).setOrigin(0.5, 1).setScale(0.55);
+
+        const bw = Math.max(44, textObj.displayWidth + padX * 2);
+        const bh = textObj.displayHeight + padY * 2;
+        const tailH = 5;
+
+        const gfx = this.add.graphics();
+        gfx.fillStyle(0xfff8e7, 0.96);
+        gfx.lineStyle(1.5, 0x3b2313, 1);
+        gfx.fillRoundedRect(-bw / 2, -bh - tailH, bw, bh, 4);
+        gfx.strokeRoundedRect(-bw / 2, -bh - tailH, bw, bh, 4);
+
+        gfx.fillStyle(0xfff8e7, 0.96);
+        gfx.fillTriangle(-4, -tailH - 1, 4, -tailH - 1, 0, 0);
+        gfx.lineStyle(1.5, 0x3b2313, 1);
+        gfx.beginPath();
+        gfx.moveTo(-4, -tailH);
+        gfx.lineTo(0, 0);
+        gfx.lineTo(4, -tailH);
+        gfx.strokePath();
+
+        textObj.setPosition(0, -tailH - padY);
+
+        const bubble = this.add.container(actor.sprite.x, actor.sprite.y - 54, [gfx, textObj]);
+        bubble.setDepth(9500);
+        bubble.setScale(0.7);
+        bubble.setAlpha(0);
+        actor.bubble = bubble;
+
+        this.tweens.add({
+            targets: bubble,
+            scale: 1,
+            alpha: 1,
+            duration: 140,
+            ease: 'Back.easeOut',
+        });
+
+        actor.bubbleTimer = this.time.delayedCall(durationMs, () => {
+            if (!actor.bubble) return;
+            const targetBubble = actor.bubble;
+            this.tweens.add({
+                targets: targetBubble,
+                alpha: 0,
+                duration: 200,
+                onComplete: () => {
+                    targetBubble.destroy();
+                    if (actor.bubble === targetBubble) actor.bubble = undefined;
+                },
+            });
+        });
+    }
+
     private openIndoorNpcMenu(actor: IndoorNpcActor) {
         this.closeIndoorNpcMenu();
         const npc = actor.data;
@@ -442,47 +517,81 @@ export class InteriorScene extends Phaser.Scene {
             menu.appendChild(b);
         };
 
-        addBtn('💬 Ngobrol', '#764c29', () => {
-            SoundFX.playAction('till');
-            const lines =
-                npc.spouse_id === 'player'
-                    ? [
-                        `♥ ${npc.name}: "Selamat pulang, sayang! Hari ini kerjaanku lancar, bagaimana harimu?"`,
-                        `♥ ${npc.name}: "Senang sekali bisa santai berdua di rumah kita yang hangat ini ♥"`,
-                        `♥ ${npc.name}: "Jangan lupa istirahat di kasur kalau sudah lelah ya, sayang!"`,
-                    ]
-                    : [`💬 ${npc.name}: "Halo! Silakan duduk santai, rumah ini selalu terbuka untukmu."`];
-            this.showToast(lines[Math.floor(Math.random() * lines.length)], 4200);
-        });
+        const isPartner = npc.relationship_status === 'Pacar' || npc.relationship_status === 'Pasangan';
+        const showIndoorTopics = () => {
+            menu.innerHTML = '';
+            const tHead = document.createElement('div');
+            tHead.style.cssText = header.style.cssText;
+            tHead.innerHTML = `<span>💬 Topik — ${npc.name}</span>`;
+            menu.appendChild(tHead);
+
+            const addTopic = (label: string, topic: string, bg: string) => {
+                addBtn(label, bg, async () => {
+                    const res = await TauriBridge.talkWithTopic(npc.entity_id, topic);
+                    if (res.success) SoundFX.playAction('till');
+                    this.showIndoorSpeechBubble(actor, res.message, 4600);
+                });
+            };
+            addTopic('☀️ Tanya Kabar & Aktivitas', 'kabar', '#764c29');
+            addTopic('😄 Bercanda', 'bercanda', '#764c29');
+            addTopic('✨ Puji & Apresiasi', 'puji', '#2f7a38');
+            addTopic('🗞️ Kabar Desa & Pasar', 'gosip', '#764c29');
+            if (isPartner) {
+                addTopic('💞 Curhat Mendalam (Deep Talk)', 'deeptalk', '#be185d');
+                addTopic('🌹 Rayu Romantis (Flirt)', 'flirt', '#9d174d');
+                addTopic('🤝 Masa Depan / Minta Maaf', 'repair', '#15803d');
+            }
+            const backBtn = document.createElement('button');
+            backBtn.textContent = '← Kembali';
+            backBtn.style.cssText = 'background:#475569;border:2px solid #2b180c;color:#fff6e5;font-family:"Pixelify Sans",monospace;font-size:12px;font-weight:700;padding:5px 10px;border-radius:5px;cursor:pointer;text-align:left;';
+            backBtn.addEventListener('click', () => this.openIndoorNpcMenu(actor));
+            menu.appendChild(backBtn);
+        };
+
+        const talkBtn = document.createElement('button');
+        talkBtn.textContent = '💬 Ngobrol (Pilih Topik) ▸';
+        talkBtn.style.cssText = 'background:#764c29;border:2px solid #2b180c;color:#fff6e5;font-family:"Pixelify Sans",monospace;font-size:13px;font-weight:700;padding:6px 10px;border-radius:5px;cursor:pointer;text-align:left;';
+        talkBtn.addEventListener('click', showIndoorTopics);
+        menu.appendChild(talkBtn);
 
         addBtn('🤗 Peluk', '#6d4c41', async () => {
             const res = await TauriBridge.hugNpc(npc.entity_id);
-            this.showToast(res.message, 3600);
+            this.showIndoorSpeechBubble(actor, res.success ? 'Mmm~ pelukanmu selalu bikin hangat, sayang 🤗♥' : res.message, 3800);
             if (res.success) this.launchIndoorRomance('hug', npc);
         });
 
         if (npc.relationship_status === 'Pacar' || npc.relationship_status === 'Pasangan') {
             addBtn('💋 Cium', '#be185d', async () => {
                 const res = await TauriBridge.kissNpc(npc.entity_id);
-                this.showToast(res.message, 3600);
+                this.showIndoorSpeechBubble(actor, res.success ? 'Muah~ ♥ Aku sayang banget sama kamu 💋' : res.message, 3800);
                 if (res.success) this.launchIndoorRomance('kiss', npc);
             });
+            if (!npc.polygamy_consent) {
+                addBtn('💬 Diskusikan Poligami', '#475569', async () => {
+                    const res = await TauriBridge.discussPolygamy(npc.entity_id);
+                    if (res.success) {
+                        SoundFX.playAction('gift');
+                        npc.polygamy_consent = true;
+                    }
+                    this.showIndoorSpeechBubble(actor, res.message, 5200);
+                });
+            }
         }
 
         if (npc.spouse_id === 'player') {
             addBtn('🍵 Dirawat & Sup Hangat (Sembuh/HP 100%)', '#15803d', async () => {
                 const res = await TauriBridge.spouseCareAtHome();
                 if (res.success) SoundFX.playAction('eat');
-                this.showToast(res.message, 4400);
+                this.showIndoorSpeechBubble(actor, res.message, 4600);
             });
             addBtn('🔥 Bercinta / Seks (18+)', '#881337', async () => {
                 const res = await TauriBridge.intimateWithSpouse(npc.entity_id, 'woohoo');
-                this.showToast(res.message, 4200);
+                this.showIndoorSpeechBubble(actor, res.message, 4200);
                 if (res.success) this.launchIndoorRomance('woohoo', npc);
             });
             addBtn('🕯️ Kencan Lilin', '#9d174d', async () => {
                 const res = await TauriBridge.intimateWithSpouse(npc.entity_id, 'romantic_dinner');
-                this.showToast(res.message, 4000);
+                this.showIndoorSpeechBubble(actor, res.message, 4200);
                 if (res.success) this.launchIndoorRomance('romantic_dinner', npc);
             });
         }
@@ -490,7 +599,7 @@ export class InteriorScene extends Phaser.Scene {
         addBtn('🤝 Gandeng Jalan Keluar', '#2f7a38', async () => {
             const res = await TauriBridge.toggleFollowPlayer(npc.entity_id);
             if (res.success) SoundFX.playAction('gift');
-            this.showToast(res.message, 3200);
+            this.showIndoorSpeechBubble(actor, res.message, 3400);
         });
 
         addBtn('✖ Tutup', '#442916', () => {});
@@ -560,6 +669,9 @@ export class InteriorScene extends Phaser.Scene {
                 ease: 'Linear',
                 onUpdate: () => {
                     actor.label.setPosition(actor.sprite.x, actor.sprite.y - 44);
+                    if (actor.bubble) {
+                        actor.bubble.setPosition(actor.sprite.x, actor.sprite.y - 54);
+                    }
                 },
                 onComplete: () => {
                     actor.isMoving = false;
