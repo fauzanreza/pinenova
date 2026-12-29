@@ -51,6 +51,7 @@ export class LivingAtmosphere {
     private tileSize: number;
 
     private lightGfx: Phaser.GameObjects.Graphics;
+    private haloPool: Phaser.GameObjects.Image[] = [];
     private mistOverlay: Phaser.GameObjects.Rectangle;
     private lightningOverlay: Phaser.GameObjects.Rectangle;
     private clouds: CloudShadow[] = [];
@@ -74,8 +75,17 @@ export class LivingAtmosphere {
         this.scene = scene;
         this.tileSize = tileSize;
 
-        // 1. Additive dynamic light halo layer (renders above night overlay so torches/windows/lamps GLOW!)
-        this.lightGfx = scene.add.graphics().setDepth(9020).setBlendMode(Phaser.BlendModes.ADD);
+        // 1. Generate smooth radial gradient halo texture once (zero hard-edge banding!) + object-pooled ADD images
+        LivingAtmosphere.ensureSoftHaloTexture(scene);
+        this.lightGfx = scene.add.graphics().setDepth(9022).setBlendMode(Phaser.BlendModes.ADD);
+        for (let i = 0; i < 28; i++) {
+            const img = scene.add
+                .image(startPxX, startPxY, 'soft_light_halo')
+                .setDepth(9020)
+                .setBlendMode(Phaser.BlendModes.ADD)
+                .setVisible(false);
+            this.haloPool.push(img);
+        }
 
         // 2. Soft morning mist overlay (camera-locked)
         this.mistOverlay = scene.add
@@ -164,6 +174,33 @@ export class LivingAtmosphere {
                 homeY: startPxY,
             });
         }
+    }
+
+    /** Creates a silky-smooth 128x128 radial gradient texture once for soft night lighting. */
+    static ensureSoftHaloTexture(scene: Phaser.Scene) {
+        if (scene.textures.exists('soft_light_halo')) return;
+        const size = 128;
+        const canvasTex = scene.textures.createCanvas('soft_light_halo', size, size);
+        if (!canvasTex) return;
+        const ctx = canvasTex.getContext();
+        const half = size / 2;
+        const grad = ctx.createRadialGradient(half, half, 1, half, half, half);
+        grad.addColorStop(0.0, 'rgba(255, 240, 195, 0.72)');
+        grad.addColorStop(0.25, 'rgba(255, 205, 120, 0.42)');
+        grad.addColorStop(0.55, 'rgba(255, 165, 75, 0.15)');
+        grad.addColorStop(0.82, 'rgba(255, 140, 50, 0.03)');
+        grad.addColorStop(1.0, 'rgba(255, 130, 40, 0.0)');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, size, size);
+        canvasTex.refresh();
+    }
+
+    /** Computes smooth 0..1 night-light intensity: 0 during daytime (07:00..17:15), smooth ramp at dusk & dawn! */
+    static getNightLightFactor(hour: number): number {
+        if (hour >= 7.0 && hour < 17.25) return 0.0;
+        if (hour >= 17.25 && hour < 19.5) return (hour - 17.25) / 2.25;
+        if (hour >= 5.25 && hour < 7.0) return 1.0 - (hour - 5.25) / 1.75;
+        return 1.0;
     }
 
     /** Computes the 4-season cycle (7 in-game days per season): Semi -> Panas -> Gugur -> Dingin! */
@@ -291,29 +328,41 @@ export class LivingAtmosphere {
             }
         }
 
-        // 4. Dynamic Warm Light Halos (Torches, Campfires, House Windows, Streetlamps + Night Moths!)
+        // 4. Soft Radial-Gradient Warm Light Halos (OFF in daytime, silky-smooth glow at dusk/night!)
         this.lightGfx.clear();
-        for (let i = 0; i < this.cachedLights.length; i++) {
+        const nightFactor = LivingAtmosphere.getNightLightFactor(hour);
+        let usedHalos = 0;
+        for (let i = 0; i < this.cachedLights.length && usedHalos < this.haloPool.length; i++) {
             const lp = this.cachedLights[i];
-            const showLight = lp.kind === 'fire' || isDuskOrNight;
-            if (!showLight) continue;
-            const flick = 1.0 + 0.08 * Math.sin(this.elapsed * (lp.kind === 'fire' ? 9.0 : 2.5) + i * 1.7);
-            const rOuter = (lp.kind === 'fire' ? 54 : lp.kind === 'lamp' ? 48 : 38) * flick;
-            const col = lp.kind === 'fire' ? 0xff8c2b : 0xffd26a;
-            const alpha = lp.kind === 'fire' ? 0.22 : isNight ? 0.26 : 0.12;
-            this.lightGfx.fillStyle(col, alpha * 0.45);
-            this.lightGfx.fillCircle(lp.x, lp.y, rOuter);
-            this.lightGfx.fillStyle(0xffe6a3, alpha * 0.75);
-            this.lightGfx.fillCircle(lp.x, lp.y, rOuter * 0.48);
+            // Windows & lamps are 100% OFF during daytime; fires have only a whisper of warmth (0.04) by day
+            const baseAlpha =
+                lp.kind === 'fire'
+                    ? 0.04 + nightFactor * 0.36
+                    : nightFactor * (lp.kind === 'lamp' ? 0.34 : 0.28);
+            if (baseAlpha < 0.02) continue;
+
+            const flick = 1.0 + (lp.kind === 'fire' ? 0.05 : 0.02) * Math.sin(this.elapsed * (lp.kind === 'fire' ? 7.5 : 2.2) + i * 1.7);
+            const diameter = (lp.kind === 'fire' ? 116 : lp.kind === 'lamp' ? 104 : 84) * flick;
+            const tint = lp.kind === 'fire' ? 0xffa858 : 0xffe29a;
+
+            const halo = this.haloPool[usedHalos++];
+            halo.setPosition(lp.x, lp.y)
+                .setDisplaySize(diameter, diameter)
+                .setTint(tint)
+                .setAlpha(baseAlpha)
+                .setVisible(true);
 
             // Tiny orbiting moths around streetlamps at night!
-            if (lp.kind === 'lamp' && isNight) {
+            if (lp.kind === 'lamp' && nightFactor > 0.6) {
                 const ang = this.elapsed * 3.2 + i * 2.1;
                 const mx = lp.x + Math.cos(ang) * 11;
                 const my = lp.y + Math.sin(ang * 1.4) * 7;
-                this.lightGfx.fillStyle(0xfffbeb, 0.85);
-                this.lightGfx.fillCircle(mx, my, 1.2);
+                this.lightGfx.fillStyle(0xfffbeb, 0.72 * nightFactor);
+                this.lightGfx.fillCircle(mx, my, 1.1);
             }
+        }
+        for (let k = usedHalos; k < this.haloPool.length; k++) {
+            this.haloPool[k].setVisible(false);
         }
 
         // 5. Chimney Smoke Puffs & Fire Embers (once every 650ms)
@@ -516,6 +565,7 @@ export class LivingAtmosphere {
 
     destroy() {
         this.lightGfx.destroy();
+        for (const h of this.haloPool) h.destroy();
         this.mistOverlay.destroy();
         this.lightningOverlay.destroy();
         for (const c of this.clouds) c.rect.destroy();

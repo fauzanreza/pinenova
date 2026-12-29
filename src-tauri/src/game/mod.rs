@@ -9,4 +9,5 @@ pub mod save;
 pub mod time;
 pub mod mods;
 pub mod building;
+pub mod mine;
 pub mod economy;

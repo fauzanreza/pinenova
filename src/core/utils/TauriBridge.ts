@@ -157,6 +157,23 @@ export interface NpcState {
     eco_state?: string;
 }
 
+export interface MineFloorData {
+    depth: number;
+    zone_name: string;
+    width: number;
+    height: number;
+    spawn_x: number;
+    spawn_y: number;
+    grid: number[];
+}
+
+export interface MineActionResult {
+    success: boolean;
+    message: string;
+    popup_text: string;
+    revealed_ladder: boolean;
+}
+
 export interface SocialActionResult {
     success: boolean;
     message: string;
@@ -584,6 +601,14 @@ export class TauriBridge {
 
     static async fastTravelHome(): Promise<string> {
         return invoke('fast_travel_home');
+    }
+
+    static async getMineFloor(depth: number): Promise<MineFloorData> {
+        return invoke('get_mine_floor', { depth });
+    }
+
+    static async mineBreakTile(depth: number, tileKind: number): Promise<MineActionResult> {
+        return invoke('mine_break_tile', { depth, tileKind });
     }
 
     static onGameTick(callback: (payload: GameTickPayload) => void): Promise<() => void> {

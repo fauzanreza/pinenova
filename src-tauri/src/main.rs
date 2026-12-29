@@ -398,6 +398,8 @@ fn main() {
             commands::building::place_interior_furniture,
             commands::building::get_civic_status,
             commands::building::set_home_base,
+            commands::mine::get_mine_floor,
+            commands::mine::mine_break_tile,
             commands::building::fast_travel_home,
         ])
         .run(tauri::generate_context!())

@@ -46,9 +46,9 @@ pub struct CraftRecipe {
 /// Returns the complete catalog of built-in + enabled Mod items (used by Creative Mode Catalog!).
 pub fn get_all_items() -> Vec<ItemDef> {
     let builtin_ids = [
-        "wood_axe", "stone_axe", "wood_pickaxe", "stone_pickaxe", "wood_hoe",
-        "wood_sword", "stone_sword", "fishing_rod", "watering_can",
-        "wood", "plank", "stick", "stone", "iron_ore", "flower", "slime_gel",
+        "wood_axe", "stone_axe", "wood_pickaxe", "stone_pickaxe", "iron_pickaxe", "wood_hoe",
+        "wood_sword", "stone_sword", "iron_sword", "fishing_rod", "watering_can",
+        "wood", "plank", "stick", "stone", "coal", "iron_ore", "gold_ore", "diamond", "aether_crystal", "flower", "slime_gel",
         "wheat_seed", "strawberry_seed", "wheat", "strawberry",
         "berry", "apple", "berry_jam", "bread",
         "raw_beef", "raw_chicken", "raw_mutton", "leather", "wool", "feather", "egg", "milk",
@@ -114,6 +114,36 @@ pub fn get_item_def(item_id: &str) -> Option<ItemDef> {
             item_id: "stone_sword".into(), name: "Pedang Batu".into(), category: "tool".into(),
             description: "Pedang batu tajam buatan tangan.".into(),
             max_stack: 1, hunger_restore: 0.0, health_restore: 0.0,
+        },
+        "iron_pickaxe" => ItemDef {
+            item_id: "iron_pickaxe".into(), name: "Beliung Besi".into(), category: "tool".into(),
+            description: "Beliung besi super kuat — bonus besar untuk Emas, Berlian & Gunung!".into(),
+            max_stack: 1, hunger_restore: 0.0, health_restore: 0.0,
+        },
+        "iron_sword" => ItemDef {
+            item_id: "iron_sword".into(), name: "Pedang Besi".into(), category: "tool".into(),
+            description: "Pedang besi tempaan kuat (38 dmg) untuk berburu & menjaga diri di gua!".into(),
+            max_stack: 1, hunger_restore: 0.0, health_restore: 0.0,
+        },
+        "coal" => ItemDef {
+            item_id: "coal".into(), name: "Batu Bara".into(), category: "resource".into(),
+            description: "Mineral bahan bakar dari tambang & gunung (jual 20 G).".into(),
+            max_stack: 99, hunger_restore: 0.0, health_restore: 0.0,
+        },
+        "gold_ore" => ItemDef {
+            item_id: "gold_ore".into(), name: "Biji Emas".into(), category: "resource".into(),
+            description: "Mineral berharga dari Gua Tambang Lantai 5+ (jual 95 G)!".into(),
+            max_stack: 99, hunger_restore: 0.0, health_restore: 0.0,
+        },
+        "diamond" => ItemDef {
+            item_id: "diamond".into(), name: "Berlian Murni".into(), category: "resource".into(),
+            description: "Permata langka dari Gua Tambang Lantai 10+ (jual 260 G)!".into(),
+            max_stack: 99, hunger_restore: 0.0, health_restore: 0.0,
+        },
+        "aether_crystal" => ItemDef {
+            item_id: "aether_crystal".into(), name: "Kristal Aether".into(), category: "resource".into(),
+            description: "Kristal bercahaya mistis dari Inti Bumi Lantai 20+ (jual 450 G)!".into(),
+            max_stack: 99, hunger_restore: 0.0, health_restore: 0.0,
         },
         // Resources
         "wood" => ItemDef {
@@ -519,6 +549,28 @@ pub fn get_all_recipes() -> Vec<CraftRecipe> {
                 Ingredient { item_id: "wool".into(), name: "Wol Domba".into(), quantity: 2 },
             ],
         },
+        CraftRecipe {
+            recipe_id: "craft_iron_pickaxe".into(),
+            output_id: "iron_pickaxe".into(),
+            output_name: "Beliung Besi".into(),
+            output_qty: 1,
+            description: "Upgrade Beliung kuat untuk Emas, Berlian & menambang gunung!".into(),
+            ingredients: vec![
+                Ingredient { item_id: "iron_ore".into(), name: "Biji Besi".into(), quantity: 3 },
+                Ingredient { item_id: "stick".into(), name: "Tongkat".into(), quantity: 2 },
+            ],
+        },
+        CraftRecipe {
+            recipe_id: "craft_iron_sword".into(),
+            output_id: "iron_sword".into(),
+            output_name: "Pedang Besi".into(),
+            output_qty: 1,
+            description: "Pedang besi tajam (38 dmg) untuk berburu & gua dalam!".into(),
+            ingredients: vec![
+                Ingredient { item_id: "iron_ore".into(), name: "Biji Besi".into(), quantity: 3 },
+                Ingredient { item_id: "stick".into(), name: "Tongkat".into(), quantity: 1 },
+            ],
+        },
     ];
     recipes.extend(crate::game::mods::get_mod_recipes());
     recipes
@@ -559,7 +611,11 @@ pub fn get_sell_price(item_id: &str) -> i32 {
         "plank" => 8,
         "stick" => 4,
         "stone" => 6,
+        "coal" => 20,
         "iron_ore" => 25,
+        "gold_ore" => 95,
+        "diamond" => 260,
+        "aether_crystal" => 450,
         "flower" => 15,
         "berry" => 12,
         "apple" => 18,

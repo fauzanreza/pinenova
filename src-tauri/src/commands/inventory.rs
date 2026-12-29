@@ -486,17 +486,18 @@ pub fn use_equipped_item(state: State<'_, GameState>) -> ActionResult {
     // 0. Combat & Hunting vs Slimes & Wildlife Animals (Sword / Axe / Bare Hand)!
     let is_weapon = matches!(
         item_id,
-        "wood_sword" | "stone_sword" | "wood_axe" | "stone_axe" | ""
+        "wood_sword" | "stone_sword" | "iron_sword" | "wood_axe" | "stone_axe" | ""
     );
     if is_weapon {
         let dmg: f32 = match item_id {
+            "iron_sword" => 38.0,
             "stone_sword" => 26.0,
             "wood_sword" => 18.0,
             "stone_axe" => 16.0,
             "wood_axe" => 12.0,
             _ => 8.0,
         };
-        let bonus_loot = item_id == "stone_sword" || item_id == "stone_axe";
+        let bonus_loot = item_id == "stone_sword" || item_id == "iron_sword" || item_id == "stone_axe";
         let mut npcs = state.npcs.lock().unwrap();
         if let Some(a_idx) = npcs.iter().position(|n| {
             n.is_animal
@@ -925,6 +926,45 @@ pub fn use_equipped_item(state: State<'_, GameState>) -> ActionResult {
                 res.removed_entity_id = Some(ent_id);
                 return res;
             }
+        }
+    }
+
+    // 1.5. Pickaxe -> Mine Mountains directly in Overworld (carves into walkable Dirt + drops Stone, Coal & Iron!)
+    if item_id == "wood_pickaxe" || item_id == "stone_pickaxe" || item_id == "iron_pickaxe" {
+        if state.get_tile_at(target_x, target_y) == TileType::Stone {
+            state.tile_overrides.lock().unwrap().insert((target_x, target_y), TileType::Dirt as i32);
+            state.invalidate_chunk_at(target_x, target_y);
+            let bonus = if item_id == "iron_pickaxe" { 2 } else if item_id == "stone_pickaxe" { 1 } else { 0 };
+            let stone_qty = 3 + bonus;
+            let mut rng = rand::thread_rng();
+            let coal_qty = if rng.gen_bool(0.55) { 1 + bonus / 2 } else { 0 };
+            let iron_qty = if rng.gen_bool(0.35) { 1 + bonus / 2 } else { 0 };
+            {
+                let mut inv = state.inventory.lock().unwrap();
+                inventory::add_item(&mut inv, "stone", stone_qty);
+                if coal_qty > 0 { inventory::add_item(&mut inv, "coal", coal_qty); }
+                if iron_qty > 0 { inventory::add_item(&mut inv, "iron_ore", iron_qty); }
+            }
+            {
+                let mut player = state.player.lock().unwrap();
+                player.hunger = (player.hunger - 2.2).max(0.0);
+            }
+            let mut parts = vec![format!("+{} Batu", stone_qty)];
+            if coal_qty > 0 { parts.push(format!("+{} Bara", coal_qty)); }
+            if iron_qty > 0 { parts.push(format!("+{} Besi", iron_qty)); }
+            let joined = parts.join(" ");
+            let mut res = make_result(
+                true,
+                format!("⛰️ Gunung berhasil ditambang! {} (Tekan [U] untuk menggali masuk ke Gua Bawah Tanah!)", joined),
+                true,
+                "mine",
+                target_x,
+                target_y,
+                item_id,
+                joined,
+            );
+            res.changed_tile = Some((target_x, target_y, TileType::Dirt as i32));
+            return res;
         }
     }
 

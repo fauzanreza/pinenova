@@ -253,6 +253,10 @@ export class WorldScene extends Phaser.Scene {
             this.input.keyboard.on('keydown-J', () => {
                 if (!this.ui.isBlockingModalOpen() && !this.blueprintUI) this.handleDateSpotAction();
             });
+            // U: Enter Infinite Underground Mine (Gua Tambang Bawah Tanah) when near mountain/rock or holding Pickaxe!
+            this.input.keyboard.on('keydown-U', () => {
+                if (!this.ui.isBlockingModalOpen() && !this.blueprintUI) this.enterUndergroundMine();
+            });
 
             // B: Open Architect Blueprint Designer!
             this.input.keyboard.on('keydown-B', () => {
@@ -644,6 +648,9 @@ export class WorldScene extends Phaser.Scene {
             !!equipped &&
             (equipped.category === 'food' ||
                 eqId === 'flower' ||
+                eqId === 'diamond' ||
+                eqId === 'aether_crystal' ||
+                eqId === 'gold_ore' ||
                 eqId === 'iron_ore' ||
                 eqId === 'wood' ||
                 eqId === 'stone');
@@ -749,17 +756,31 @@ export class WorldScene extends Phaser.Scene {
             }
         }
 
-        // 4. Facing terrain (O(1) infinite chunk lookup: Water -> Fish, Grass + Hoe -> Till, Dirt + Seed -> Plant)
+        // 4. Facing terrain (O(1) infinite chunk lookup: Water -> Fish, Mountain -> Mine/Cave, Grass + Hoe -> Till, Dirt + Seed -> Plant)
         const tile = this.tileRenderer.getTileAt(tx, ty);
         if (tile === 1 || tile === 5) {
             hints.push({
                 key: eqId === 'fishing_rod' ? 'Klik Kiri / Spasi' : 'Slot 5 (Pancingan)',
                 label: '🎣 Memancing Ikan',
             });
+        } else if (tile === 3) {
+            hints.push({
+                key: eqId.includes('pickaxe') ? 'Klik Kiri / Spasi' : 'Slot 2 (Beliung)',
+                label: '⛰️ Tambang Tebing Gunung',
+            });
+            hints.push({
+                key: 'U',
+                label: '🕳️ Masuk Gua Tambang Bawah Tanah',
+            });
         } else if (tile === 0 && eqId === 'wood_hoe' && !targetEnt) {
             hints.push({ key: 'Klik Kiri / Spasi', label: '🌾 Cangkul jadi Tanah Kebun' });
         } else if (tile === 4 && (eqId === 'wheat_seed' || eqId === 'strawberry_seed') && !targetEnt) {
             hints.push({ key: 'Klik Kiri / Spasi', label: `🌱 Tanam ${equipped?.name}` });
+        } else if (eqId.includes('pickaxe')) {
+            hints.push({
+                key: 'U',
+                label: '🕳️ Gali Masuk Gua Tambang Bawah Tanah',
+            });
         }
 
         // 5. Holding food (when not gifting to an NPC)
@@ -817,6 +838,41 @@ export class WorldScene extends Phaser.Scene {
         } catch (err) {
             console.error(err);
         }
+    }
+
+    /** Enters the O(1) Infinite-Depth Underground Mine (`MineScene`) when near a mountain/rock or holding a Pickaxe! */
+    private enterUndergroundMine() {
+        const { x, y } = this.latestPlayerPos;
+        const eqId = this.ui.getEquippedItem()?.item_id || '';
+        let nearRockOrMountain = eqId.includes('pickaxe');
+        if (!nearRockOrMountain) {
+            for (let dy = -2; dy <= 2 && !nearRockOrMountain; dy++) {
+                for (let dx = -2; dx <= 2; dx++) {
+                    if (this.tileRenderer.getTileAt(x + dx, y + dy) === 3) {
+                        nearRockOrMountain = true;
+                        break;
+                    }
+                }
+            }
+        }
+        if (!nearRockOrMountain) {
+            const ents = this.entityChunks.getNearbyEntities(x, y);
+            nearRockOrMountain = ents.some(
+                (e) => (e.definition_id.includes('rock') || e.definition_id.includes('iron')) && Math.abs(e.x - x) <= 2 && Math.abs(e.y - y) <= 2
+            );
+        }
+        if (!nearRockOrMountain) {
+            this.ui.showMessage('⛏️ Dekati Gunung / Batu atau pegang Beliung (Slot 2) lalu tekan [U] untuk masuk ke Gua Tambang!', 3400);
+            return;
+        }
+        this.ui.closeModal();
+        SoundFX.playAction('mine');
+        this.cameras.main.fadeOut(180, 0, 0, 0);
+        this.time.delayedCall(190, () => {
+            this.scene.pause();
+            this.scene.launch('MineScene', { depth: 1 });
+            this.cameras.main.resetFX();
+        });
     }
 
     /** Triggers in-world Hug ([H]) or Kiss ([K]) with affectionate lean-in animation & heart burst! */

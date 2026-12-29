@@ -6,3 +6,4 @@ pub mod inventory;
 pub mod social;
 pub mod mods;
 pub mod building;
+pub mod mine;

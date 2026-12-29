@@ -43,15 +43,24 @@ Mulailah perjalananmu sebagai seorang perantau, bangun kehidupan dari bawah, ran
 - **Festival Lampion Mingguan (Setiap Hari ke-7):** Pasar Malam buka 24 jam dengan diskon belanja 25%, bonus jual +35% untuk semua barang, dan lampion emas di langit malam.
 
 ### 4. Kehidupan Sosial, Psikologi Hubungan, Klinik & Keluarga Realistis
-- **NPC Hidup dengan Jadwal & Rumah Masing-Masing:** Setiap warga (dewasa maupun anak-anak) memiliki profil eksplisit (gender, umur, sifat, pekerjaan, rumah) dan pulang masuk ke dalam rumahnya saat malam hari.
-- **Mesin Psikologi Hubungan:** Terbuka saat berpacaran atau menikah — mencakup **Keintiman, Gairah, Komitmen**, **Gaya Kelekatan** (*Aman*, *Cemas*, *Menghindar*), **5 Bahasa Cinta** (bonus resonansi `1.7×`), status emosi, keinginan harian pasangan, hingga konsekuensi krisis (merajuk, putus, atau cerai jika diabaikan).
-- **Interaksi Lengkap:** Ngobrol, Beri Hadiah Favorit, Gandeng Tangan (`[G]`), Peluk (`[H]`), Cium (`[K]`), Kencan Lilin, Bercinta (`18+`), serta upacara pernikahan dan adegan khusus. Pasangan nikah tetap menjalani karirnya di siang hari dan pulang tinggal bersama di rumahmu sejak petang hingga pagi — bisa diajak interaksi langsung dan merawatmu gratis dengan sup hangat saat kamu sakit!
+- **NPC Hidup & Kesadaran Sosial (*Attentive Pause*):** Setiap warga (dewasa maupun anak-anak) memiliki profil eksplisit, jadwal kerja, dan pulang ke rumahnya saat malam. Saat kamu mendekat, warga otomatis berhenti sejenak dan menoleh sabar menunggumu berbicara, serta sesekali saling mengobrol satu sama lain.
+- **Percakapan Berbasis Topik & Memori:** Pilih topik obrolan (*Kabar & Cuaca*, *Bercanda*, *Puji*, *Kabar Desa & Tren Pasar*, serta khusus pasangan: *Curhat Mendalam*, *Rayu Romantis*, dan *Bicara Masa Depan / Minta Maaf*), dilengkapi ingatan momen penting dan inisiatif sarapan pagi dari pasangan.
+- **Mesin Psikologi Hubungan, Cemburu & Poligami Konsensual:** Mencakup **Keintiman, Gairah, Komitmen**, **Gaya Kelekatan** (*Aman*, *Cemas*, *Menghindar*), **5 Bahasa Cinta** (bonus resonansi `1.7×`), dinamika rasa **Cemburu** jika menggoda warga lain tanpa izin, hingga opsi diskusi jujur **Poligami Konsensual** berbasis tingkat kepercayaan dan karakter pasangan.
+- **Interaksi Lengkap & Momen Kencan (`[J]`):** Gandeng Tangan berdampingan (`[G]`), Peluk (`[H]`), Cium (`[K]`), momen kencan di tepi air/api unggun/kafe (`[J]`), Kencan Lilin, Bercinta (`18+`), upacara pernikahan, serta perawatan sup hangat gratis dari pasangan saat kamu sakit.
 - **Klinik, Kesehatan & Siklus Kehamilan Edukatif (9 Hari = 9 Bulan):**
   - Peluang kecil terkena sakit ringan harian yang bisa diobati di **Klinik (Dokter Sari)**, dengan **Jamu Herbal**, atau dirawat pasangan di rumah.
   - Konsepsi terjadi secara realistis melalui peluang acak (khusus pasangan nikah lawan jenis): mulai dari tanda mual pagi → cek kehamilan di Klinik → **Trimester 1, 2, 3** lengkap dengan quest ngidam & panduan suami siaga → persalinan di Klinik di Bulan ke-9 dengan pilihan menamai bayimu sendiri.
-  - **Boks Bayi & Pertumbuhan Bertahap:** Bayi lahir otomatis memiliki boks bayi di rumahmu, bisa digendong dan ditidurkan kembali, lalu tumbuh perlahan menjadi balita/anak kecil (yang sesekali memberimu hadiah!) hingga dewasa.
+  - **Boks Bayi & Pertumbuhan Bertahap:** Bayi lahir otomatis memiliki boks bayi di rumahmu, bisa digendong dan ditidurkan kembali, lalu tumbuh perlahan menjadi balita/anak kecil hingga dewasa.
 
-### 5. Kustomisasi Skin, Pengaturan GUI & Ekosistem Mod JSON
+### 5. Ekologi Alam Hidup, 4 Musim, Pencahayaan Halus & Gua Tambang Tak Terbatas
+- **Siklus 4 Musim (*Semi, Panas, Gugur, Dingin*):** Berganti setiap 7 hari lengkap dengan kelopak bunga, daun gugur, salju lembut, kabut pagi, bayangan awan, regenerasi jamur/bunga setelah hujan, serta jejak kaki di pasir/salju/tanah basah.
+- **Ekologi Siang vs Nokturnal, Berburu & Peternakan:**
+  - Hewan diurnal (Sapi, Domba, Ayam, Kuda, Kelinci) merumput, minum di tepi air, berteduh saat hujan, dan tidur malam (`20:30–06:00`); makhluk nokturnal (**Burung Hantu**, **Serigala Rimba** yang takut api/obor, **Roh Hutan Wisp** penuntun tambang, dan **Slime Malam**) aktif di malam hari bersama kunang-kunang dan soundscape jangkrik/burung/hujan.
+  - Berburu hewan untuk daging, kulit, wol, & bulu (lengkap resep masakan Steak, Ayam Panggang, Sup Domba, Keju, & Tas Kulit), atau giring hewan dengan pakan favorit ke dalam kandang pagar untuk **dijinakkan, dikawinkan (melahirkan anak hewan), diperah susunya, diambil telurnya, & dicukur wolnya**.
+- **Pencahayaan Malam *Soft Radial Gradient*:** Siang hari bersih alami, lalu saat senja hingga malam cahaya jendela rumah, lampu jalan, obor, dan api unggun menyala lembut dengan gradasi halus serta asap cerobong.
+- **Tambang Tebing Gunung & Gua Bawah Tanah Tak Terbatas (`[U]`):** Pahat tebing gunung di permukaan dengan Beliung, atau tekan **`[U]`** untuk turun ke **Gua Tambang Bawah Tanah** tak terbatas (Lantai `1` hingga tak terhingga) untuk menggali **Batu Bara**, **Biji Besi**, **Biji Emas** (Lt.5+), **Berlian Murni** (Lt.10+), **Kristal Aether** (Lt.20+), serta menempa **Beliung Besi** & **Pedang Besi**.
+
+### 6. Kustomisasi Skin, Pengaturan GUI & Ekosistem Mod JSON
 - **Wardrobe Skin:** 6 skin bawaan bergaya anime chibi 4 arah, pratinjau animasi live, upload skin PNG custom (`128×192`), & unduh template 1-klik.
 - **Skala GUI (`85% – 160%`)** di Settings & Pause Menu, mode **Survival** maupun **Creative**.
 - **Mod & Add-On 100% Data-Driven:** Tambah item, resep crafting, NPC, bangunan, dan misi baru cukup lewat file JSON di folder `mods/` tanpa mengubah kode inti.
@@ -63,14 +72,15 @@ Mulailah perjalananmu sebagai seorang perantau, bangun kehidupan dari bawah, ran
 | Tombol | Aksi |
 | :--- | :--- |
 | **W A S D / Panah** | Bergerak |
-| **Klik Kiri / Spasi** | Tebang pohon, tambang batu/besi, cangkul, tanam, siram, mancing, serang slime |
-| **Klik Kanan / F / P** | Masuk pintu rumah, buka Klinik, buka Menu Interaksi NPC/Pasangan, gendong bayi |
+| **Klik Kiri / Spasi** | Tebang pohon, tambang batu/besi/tebing gunung, cangkul, tanam, siram, mancing, berburu/serang |
+| **Klik Kanan / F / P** | Masuk pintu rumah, buka Klinik, buka Menu Interaksi NPC/Pasangan, beri pakan/panen ternak |
+| **U** | Masuk / keluar **Gua Tambang Bawah Tanah** (saat dekat gunung/batu atau memegang Beliung) |
 | **1 – 9 / Scroll Mouse** | Pilih slot Hotbar |
 | **E / Tombol `•••`** | Buka menu Tas, Crafting, Sosial, Misi, & Pasar/Bisnis |
 | **B** | Buka Layar Cetak Biru Arsitek |
 | **M** | Buka Peta Layar Penuh |
-| **G / H / K** | Shortcut Gandeng Tangan / Peluk / Cium |
-| **ESC** | Tutup menu / Pause & Settings |
+| **G / H / K / J** | Gandeng Tangan (atau turun lantai di gua) / Peluk / Cium / Momen Kencan Lokasi |
+| **ESC** | Tutup menu / Naik ke permukaan tambang / Pause & Settings |
 
 ---
 

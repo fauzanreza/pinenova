@@ -46,6 +46,12 @@ import lambStewIcon from '../../assets/stardew/items/lamb_stew.png';
 import omeletteIcon from '../../assets/stardew/items/omelette.png';
 import cheeseIcon from '../../assets/stardew/items/cheese.png';
 import leatherBagIcon from '../../assets/stardew/items/leather_bag.png';
+import coalIcon from '../../assets/stardew/items/coal.png';
+import goldOreIcon from '../../assets/stardew/items/gold_ore.png';
+import diamondIcon from '../../assets/stardew/items/diamond.png';
+import aetherCrystalIcon from '../../assets/stardew/items/aether_crystal.png';
+import ironPickaxeIcon from '../../assets/stardew/items/iron_pickaxe.png';
+import ironSwordIcon from '../../assets/stardew/items/iron_sword.png';
 
 const ITEM_ICONS: Record<string, string> = {
     wood_axe: woodAxeIcon,
@@ -92,6 +98,12 @@ const ITEM_ICONS: Record<string, string> = {
     omelette: omeletteIcon,
     cheese: cheeseIcon,
     leather_bag: leatherBagIcon,
+    coal: coalIcon,
+    gold_ore: goldOreIcon,
+    diamond: diamondIcon,
+    aether_crystal: aetherCrystalIcon,
+    iron_pickaxe: ironPickaxeIcon,
+    iron_sword: ironSwordIcon,
 };
 
 export const STORAGE_UI_SCALE = 'pinenova_ui_scale';
@@ -1387,7 +1399,14 @@ export class GameUI {
         const eqId = equipped?.item_id || '';
         const isGiftable =
             !!equipped &&
-            (equipped.category === 'food' || eqId === 'flower' || eqId === 'iron_ore' || eqId === 'wood' || eqId === 'stone');
+            (equipped.category === 'food' ||
+                eqId === 'flower' ||
+                eqId === 'diamond' ||
+                eqId === 'aether_crystal' ||
+                eqId === 'gold_ore' ||
+                eqId === 'iron_ore' ||
+                eqId === 'wood' ||
+                eqId === 'stone');
         if (isGiftable && equipped) {
             addBtn(`🎁 Beri ${equipped.name}`, 'pn-btn-green', handlers.onGift);
         }

@@ -288,6 +288,10 @@ pub struct NpcData {
     #[serde(skip)]
     pub pause_timer: f32,
     #[serde(skip)]
+    pub attentive_timer: f32,
+    #[serde(skip)]
+    pub attentive_cooldown: f32,
+    #[serde(skip)]
     pub dialogue_idx: usize,
 }
 
@@ -425,6 +429,8 @@ impl NpcData {
             emote_timer: 0.0,
             move_timer: 0.4,
             pause_timer: 1.0,
+            attentive_timer: 0.0,
+            attentive_cooldown: 0.0,
             dialogue_idx: 0,
         }
     }
@@ -1124,7 +1130,38 @@ impl NpcData {
             }
         }
 
-        // Smart Player-Aware Social AI: notice player within 3 tiles, face them, react by relationship tier!
+        // Smart Player-Aware Social AI: Attentive Pause!
+        // When the player walks within 3 tiles, the NPC politely stops & observes the player for ~4.5-6s
+        // (never bolting away right as the player tries to talk!), then resumes their daily schedule naturally.
+        if !self.is_animal {
+            if self.attentive_cooldown > 0.0 {
+                self.attentive_cooldown = (self.attentive_cooldown - dt).max(0.0);
+            }
+            if dist_to_player <= 3 {
+                if self.attentive_timer <= 0.0 && self.attentive_cooldown <= 0.0 {
+                    self.attentive_timer = if self.mood_state == "Merajuk" || self.mood_state == "Cemburu" {
+                        2.8
+                    } else if self.relationship_status == "Pasangan" || self.attachment_style == "Cemas" {
+                        6.5
+                    } else {
+                        5.0
+                    };
+                }
+                if self.attentive_timer > 0.0 {
+                    self.attentive_timer = (self.attentive_timer - dt).max(0.0);
+                    if self.attentive_timer <= 0.0 {
+                        self.attentive_cooldown = 9.0;
+                    }
+                    self.face_towards(player_pos.0, player_pos.1);
+                    self.state = "idle".to_string();
+                    self.pause_timer = self.pause_timer.max(0.4);
+                }
+            } else if self.attentive_timer > 0.0 {
+                // Player walked away -> resume normal routine immediately
+                self.attentive_timer = 0.0;
+            }
+        }
+
         if !self.is_animal && dist_to_player <= 3 {
             self.face_towards(player_pos.0, player_pos.1);
 

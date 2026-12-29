@@ -6,6 +6,9 @@ use crate::game::interaction::{self, InteractionResult};
 fn is_giftable(category: &str, item_id: &str) -> bool {
     category == "food"
         || item_id == "flower"
+        || item_id == "diamond"
+        || item_id == "aether_crystal"
+        || item_id == "gold_ore"
         || item_id == "iron_ore"
         || item_id == "wood"
         || item_id == "stone"
@@ -53,9 +56,13 @@ pub fn interact(state: State<'_, GameState>) -> InteractionResult {
                     if is_giftable(&item.category, &item.item_id) {
                         let mut inv = state.inventory.lock().unwrap();
                         if inventory::consume_from_slot(&mut inv, slot_idx) {
-                            let is_fav = item.item_id == npc.favorite_gift;
-                            let pts = if is_fav { 100 } else { 40 };
+                            let is_luxury = item.item_id == "diamond" || item.item_id == "aether_crystal";
+                            let is_fav = is_luxury || item.item_id == npc.favorite_gift;
+                            let pts = if is_luxury { 150 } else if is_fav { 100 } else { 40 };
                             npc.add_affinity(pts);
+                            if is_luxury {
+                                npc.jealousy_level = (npc.jealousy_level - 35.0).max(0.0);
+                            }
                             let ll_hit = npc.apply_psychology(
                                 if is_fav { 20.0 } else { 10.0 },
                                 if is_fav { 10.0 } else { 4.0 },
