@@ -20,7 +20,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - platform: 'macos-latest' # Universal macOS (Apple Silicon M1-M4 + Intel x64 in 1 runner!)
+          - platform: 'macos-15-intel' # Universal macOS (avoids arm64 runner capacity queue while still building M1-M4 + Intel!)
             args: '--target universal-apple-darwin'
             rust_target: 'aarch64-apple-darwin,x86_64-apple-darwin'
             os_label: 'macos-universal'
