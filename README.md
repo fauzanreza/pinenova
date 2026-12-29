@@ -9,7 +9,12 @@ Mulailah perjalananmu sebagai seorang perantau, bangun kehidupan dari bawah, ran
 ## Fitur Utama
 
 ### 1. Dunia Luas Berbasis Chunk Streaming (60 FPS Ringan)
-- **Pilihan Ukuran Dunia:** `50×50`, `100×100`, `Custom`, hingga **`Infinite` (`±30.000.000` petak)** menggunakan *on-demand* `16×16` chunk streaming dengan penggunaan RAM konstan.
+- **Pilihan Ukuran Dunia:** `50×50`, `100×100`, `Custom`, hingga **`Infinite` (`±30.000.000` petak)** dengan performa stabil dan penggunaan RAM konstan.
+  > 🌍 **Seberapa Luas Mode Infinite Pinenova?**  
+  > Jika diproyeksikan ke dunia nyata dengan skala **1 petak ≈ 1 meter × 1 meter** (seukuran 1 langkah karakter / pintu / kasur):
+  > - **Panjang & Lebar Dunia:** `60.000 km × 60.000 km` *(keliling khatulistiwa Bumi saja ~40.075 km)*
+  > - **Luas Total Pinenova:** **`3.600.000.000 km²` (3,6 miliar km²)**
+  > - **Perbandingan dengan Bumi:** Luas total permukaan Bumi (darat + laut) hanya sekitar **510 juta km²** — artinya dunia Pinenova seluas **~7 kali lipat permukaan Bumi** (atau **~24 kali lipat seluruh daratan Bumi**)! 🌍×7
 - **3 Pilihan Mode Awal & Cerita Pembuka Berbeda:**
   - **🌲 Kosong (Alam Liar Perintis):** Mulai dari nol di rimba perawan dengan api unggun pertama, bangun peradaban sendiri dari awal.
   - **🏡 Desa (Lembah Pinus):** Kisah perantau yang disambut Kepala Desa (Kakek Oren) dan diizinkan tinggal di Gubuk Perantau bersama Kakek Darma (`4♥ Keluarga`) serta kuda setia Surya, terhubung jalan raya rapi menuju alun-alun desa.
