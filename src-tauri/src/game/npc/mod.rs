@@ -1130,9 +1130,9 @@ impl NpcData {
             }
         }
 
-        // Smart Player-Aware Social AI: Attentive Pause!
-        // When the player walks within 3 tiles, the NPC politely stops & observes the player for ~4.5-6s
-        // (never bolting away right as the player tries to talk!), then resumes their daily schedule naturally.
+        // Smart Player-Aware Social AI: Natural Attentive Pause!
+        // When the player walks within 3 tiles, the NPC politely stops, faces the player, and observes
+        // patiently (7.5-10s normally, up to 15s while picking a chat topic!) before resuming their schedule.
         if !self.is_animal {
             if self.attentive_cooldown > 0.0 {
                 self.attentive_cooldown = (self.attentive_cooldown - dt).max(0.0);
@@ -1140,21 +1140,54 @@ impl NpcData {
             if dist_to_player <= 3 {
                 if self.attentive_timer <= 0.0 && self.attentive_cooldown <= 0.0 {
                     self.attentive_timer = if self.mood_state == "Merajuk" || self.mood_state == "Cemburu" {
-                        2.8
+                        4.5
                     } else if self.relationship_status == "Pasangan" || self.attachment_style == "Cemas" {
-                        6.5
+                        10.0
+                    } else if self.relationship_status == "Pacar"
+                        || self.relationship_status == "Keluarga"
+                        || self.relationship_status == "Sahabat"
+                        || self.relationship_status == "Anak"
+                    {
+                        8.5
                     } else {
-                        5.0
+                        7.5
                     };
                 }
                 if self.attentive_timer > 0.0 {
+                    let prev_t = self.attentive_timer;
                     self.attentive_timer = (self.attentive_timer - dt).max(0.0);
+
+                    // Natural idle nudge if player lingers attentively for a few seconds without acting
+                    if prev_t > 2.2 && self.attentive_timer <= 2.2 && self.emote_timer <= 0.0 {
+                        let nudge = if self.mood_state == "Merajuk" || self.mood_state == "Cemburu" {
+                            "Kalau nggak ada yang mau dibilang, aku lanjut dulu ya..."
+                        } else if self.relationship_status == "Pasangan" {
+                            "Iya, sayang? Ada yang mau kamu bicarakan? ♥"
+                        } else if self.relationship_status == "Pacar" {
+                            "Hehe, kok diam aja? Jadi ngobrol nggak nih? 💕"
+                        } else if self.relationship_status == "Keluarga" {
+                            "Ada yang perlu kakek bantu, nak?"
+                        } else {
+                            "Hmm? Ada yang mau kamu tanyakan?"
+                        };
+                        self.mood_emote = if self.mood_state == "Merajuk" || self.mood_state == "Cemburu" {
+                            "question".to_string()
+                        } else if self.relationship_status == "Pasangan" || self.relationship_status == "Pacar" {
+                            "heart".to_string()
+                        } else {
+                            "question".to_string()
+                        };
+                        self.speech_bubble = Some(nudge.to_string());
+                        self.speech_seq = self.speech_seq.wrapping_add(1);
+                        self.emote_timer = 2.6;
+                    }
+
                     if self.attentive_timer <= 0.0 {
-                        self.attentive_cooldown = 9.0;
+                        self.attentive_cooldown = 7.5;
                     }
                     self.face_towards(player_pos.0, player_pos.1);
                     self.state = "idle".to_string();
-                    self.pause_timer = self.pause_timer.max(0.4);
+                    self.pause_timer = self.pause_timer.max(0.6);
                 }
             } else if self.attentive_timer > 0.0 {
                 // Player walked away -> resume normal routine immediately

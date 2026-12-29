@@ -431,7 +431,7 @@ export class IntroScene extends Phaser.Scene {
                 }
             }
             if (this.textures.exists('animal_horse')) {
-                const h = this.add.sprite(cx + 95, cy + 44, 'animal_horse', 0).setScale(1.7);
+                const h = this.add.sprite(cx + 95, cy + 44, 'animal_horse', 0).setScale(0.9);
                 this.tweens.add({ targets: h, x: cx + 120, duration: 2200, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
                 this.stageContainer.add(h);
             }
@@ -478,7 +478,7 @@ export class IntroScene extends Phaser.Scene {
                 this.stageContainer.add(this.add.image(cx + 125, cy - 18, 'house_red').setScale(1.05));
             }
             if (this.textures.exists('animal_horse')) {
-                const horse = this.add.sprite(cx - 55, cy + 48, 'animal_horse', 0).setScale(1.8);
+                const horse = this.add.sprite(cx - 55, cy + 48, 'animal_horse', 0).setScale(0.95);
                 this.tweens.add({ targets: horse, y: cy + 44, duration: 520, yoyo: true, repeat: -1 });
                 this.stageContainer.add(horse);
             }

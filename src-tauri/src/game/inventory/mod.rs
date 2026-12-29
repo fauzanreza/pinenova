@@ -55,6 +55,7 @@ pub fn get_all_items() -> Vec<ItemDef> {
         "steak", "roast_chicken", "lamb_stew", "omelette", "cheese", "leather_bag",
         "fish_carp", "fish_salmon", "fish_golden_koi",
         "fence", "torch", "campfire",
+        "fuel_can", "horse_saddle", "motorbike_key", "car_key",
     ];
     let mut out = Vec::new();
     for id in builtin_ids {
@@ -144,6 +145,26 @@ pub fn get_item_def(item_id: &str) -> Option<ItemDef> {
             item_id: "aether_crystal".into(), name: "Kristal Aether".into(), category: "resource".into(),
             description: "Kristal bercahaya mistis dari Inti Bumi Lantai 20+ (jual 450 G)!".into(),
             max_stack: 99, hunger_restore: 0.0, health_restore: 0.0,
+        },
+        "fuel_can" => ItemDef {
+            item_id: "fuel_can".into(), name: "Jerigen Bensin".into(), category: "resource".into(),
+            description: "Bahan bakar untuk Motor Klasik & Mobil Touring (tekan [R] saat berkendara untuk isi bensin!).".into(),
+            max_stack: 99, hunger_restore: 0.0, health_restore: 0.0,
+        },
+        "horse_saddle" => ItemDef {
+            item_id: "horse_saddle".into(), name: "Pelana Kuda".into(), category: "tool".into(),
+            description: "Panggil & tunggangi Kuda cepat kapan saja dengan tombol [V]! (Pakan: Apel/Gandum)".into(),
+            max_stack: 1, hunger_restore: 0.0, health_restore: 0.0,
+        },
+        "motorbike_key" => ItemDef {
+            item_id: "motorbike_key".into(), name: "Kunci Motor Klasik".into(), category: "tool".into(),
+            description: "Kendarai Motor Klasik lincah dengan tombol [V]! Kencang di jalan raya & aspal kota.".into(),
+            max_stack: 1, hunger_restore: 0.0, health_restore: 0.0,
+        },
+        "car_key" => ItemDef {
+            item_id: "car_key".into(), name: "Kunci Mobil Touring".into(), category: "tool".into(),
+            description: "Kendarai Mobil Touring berkecepatan tertinggi di jalan raya dengan tombol [V]!".into(),
+            max_stack: 1, hunger_restore: 0.0, health_restore: 0.0,
         },
         // Resources
         "wood" => ItemDef {
@@ -601,6 +622,11 @@ pub fn get_shop_offers() -> Vec<ShopOffer> {
         ShopOffer { item_id: "iron_ore".into(), name: "Biji Besi Proyek".into(), description: "🧱 Toko Bangunan: Bahan rangka besi proyek & peralatan.".into(), buy_price: 45 },
         ShopOffer { item_id: "fence".into(), name: "Pagar Kayu".into(), description: "🧱 Toko Bangunan: Hias halaman rumah & kebunmu.".into(), buy_price: 20 },
         ShopOffer { item_id: "campfire".into(), name: "Api Unggun".into(), description: "🏕️ Peralatan: Pasang di mana saja untuk berkemah.".into(), buy_price: 40 },
+        // 🚗 Tunggangan, Kendaraan & Bahan Bakar
+        ShopOffer { item_id: "fuel_can".into(), name: "Jerigen Bensin".into(), description: "⛽ Otomotif: Isi bahan bakar Motor Klasik & Mobil Touring ([R]).".into(), buy_price: 45 },
+        ShopOffer { item_id: "horse_saddle".into(), name: "Pelana Kuda".into(), description: "🐎 Tunggangan: Tunggangi Kuda cepat di padang & desa ([V]).".into(), buy_price: 350 },
+        ShopOffer { item_id: "motorbike_key".into(), name: "Kunci Motor Klasik".into(), description: "🛵 Kendaraan: Motor klasik lincah & cepat di aspal kota ([V]).".into(), buy_price: 650 },
+        ShopOffer { item_id: "car_key".into(), name: "Kunci Mobil Touring".into(), description: "🚗 Kendaraan: Mobil konvertibel kecepatan tertinggi di jalan raya ([V]).".into(), buy_price: 1800 },
     ]
 }
 

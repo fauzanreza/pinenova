@@ -1,6 +1,10 @@
 import * as Phaser from 'phaser';
 import { DepthManager } from '../rendering/DepthManager';
+import { LivingAtmosphere } from '../rendering/LivingAtmosphere';
+import { attachHD2DEntity, HD2DEntityHandle } from '../rendering/HD2DSpritePipeline';
 import { getSelectedSkinId } from '../ui/SkinMenuUI';
+import { SoundFX } from '../utils/SoundFX';
+import { VehicleState } from '../utils/TauriBridge';
 
 /**
  * Player entity — Stardew-style 4-direction animated character with
@@ -19,7 +23,17 @@ export class Player {
     private targetGridX: number;
     private targetGridY: number;
     private currentDirection: string = 'south';
-    private readonly STEP_DURATION_MS = 155;
+    private stepDurationMs = 155;
+    private mountSprite: Phaser.GameObjects.Sprite | null = null;
+    private headlightHalo: Phaser.GameObjects.Image | null = null;
+    private mountedKind: string | null = null;
+    private basePxX: number;
+    private basePxY: number;
+    private destPxX: number;
+    private destPxY: number;
+    private isGliding = false;
+    private idleGraceMs = 0;
+    private hd2dHandle: HD2DEntityHandle | null = null;
 
     constructor(scene: Phaser.Scene, gridX: number, gridY: number, tileSize: number) {
         this.scene = scene;
@@ -32,12 +46,33 @@ export class Player {
 
         const px = gridX * tileSize + tileSize / 2;
         const py = gridY * tileSize + tileSize;
+        this.basePxX = px;
+        this.basePxY = py;
+        this.destPxX = px;
+        this.destPxY = py;
 
         this.sprite = scene.add.sprite(px, py, this.skinKey, 0);
         this.sprite.setOrigin(0.5, 0.92);
         this.sprite.setDepth(DepthManager.getEntityDepth(gridY));
 
+        this.hd2dHandle = attachHD2DEntity(scene, this.sprite, {
+            castShadow: true,
+            contactShadow: true,
+            contactWidth: 16,
+            contactHeight: 6,
+            shadowOffsetY: -2,
+        });
+
         this.ensureAnimations();
+    }
+
+    /** Updates player's dynamic skewed silhouette cast shadow (#4A6580) & contact shadow. */
+    updateHD2D(hour: number, weather: string) {
+        if (!this.hd2dHandle) return;
+        const isNight = hour >= 19.2 || hour < 5.3;
+        const sunDelta = Phaser.Math.Clamp((hour - 12.2) / 6.2, -1, 1);
+        const alpha = isNight || weather === 'storm' ? 0 : weather === 'rain' ? 0.16 : 0.30;
+        this.hd2dHandle.update(sunDelta, alpha);
     }
 
     private ensureAnimations() {
@@ -56,7 +91,7 @@ export class Player {
                         start: def.start,
                         end: def.end,
                     }),
-                    frameRate: 9,
+                    frameRate: 11,
                     repeat: -1,
                 });
             }
@@ -189,7 +224,143 @@ export class Player {
         });
     }
 
-    updateFromState(gridX: number, gridY: number, direction: string) {
+    /** Syncs unified mounted steed / vehicle visual (Horse, Motorbike, or Car) & nighttime headlights! */
+    syncMountedVehicle(vehicle: VehicleState | null | undefined, hour: number = 12) {
+        const wantKind = vehicle?.kind || null;
+        this.stepDurationMs = vehicle?.effective_move_delay_ms
+            ? Math.max(42, Math.min(210, vehicle.effective_move_delay_ms))
+            : 155;
+
+        if (!wantKind) {
+            if (this.mountSprite) {
+                this.mountSprite.destroy();
+                this.mountSprite = null;
+            }
+            if (this.headlightHalo) {
+                this.headlightHalo.destroy();
+                this.headlightHalo = null;
+            }
+            if (this.mountedKind !== null) {
+                this.mountedKind = null;
+                this.sprite.setPosition(this.basePxX, this.basePxY);
+            }
+            return;
+        }
+
+        const texKey =
+            wantKind === 'car' ? 'vehicle_car' :
+            wantKind === 'motorbike' ? 'vehicle_motorbike' :
+            'mount_horse';
+
+        if (this.mountedKind !== wantKind || !this.mountSprite) {
+            this.mountSprite?.destroy();
+            this.mountedKind = wantKind;
+            this.mountSprite = this.scene.add
+                .sprite(this.basePxX, this.basePxY + 2, texKey, 0)
+                .setOrigin(0.5, wantKind === 'car' ? 0.85 : wantKind === 'horse' ? 0.88 : 0.92);
+            if (wantKind === 'motorbike' || wantKind === 'car') {
+                LivingAtmosphere.ensureSoftHaloTexture(this.scene);
+                this.headlightHalo?.destroy();
+                this.headlightHalo = this.scene.add
+                    .image(this.basePxX, this.basePxY, 'soft_light_halo')
+                    .setDisplaySize(wantKind === 'car' ? 145 : 115, wantKind === 'car' ? 145 : 115)
+                    .setTint(0xfff3b0)
+                    .setBlendMode(Phaser.BlendModes.ADD)
+                    .setDepth(9025)
+                    .setVisible(false);
+            } else {
+                this.headlightHalo?.destroy();
+                this.headlightHalo = null;
+            }
+        }
+
+        this.syncMountTransform(hour);
+    }
+
+    private syncMountTransform(hour: number = 12) {
+        if (!this.mountSprite || !this.mountedKind) return;
+        const riderLift = this.mountedKind === 'car' ? -5 : -8;
+        this.sprite.y = this.basePxY + riderLift;
+        this.sprite.x = this.basePxX;
+        this.mountSprite.setPosition(this.basePxX, this.basePxY + 2);
+
+        const currentGridY = (this.basePxY - this.tileSize) / this.tileSize;
+        const baseDepth = DepthManager.getEntityDepth(currentGridY);
+        // Car chassis wraps around driver from front/back; horse & motorbike sit just beneath rider
+        this.mountSprite.setDepth(this.mountedKind === 'car' && this.currentDirection === 'north' ? baseDepth + 1 : baseDepth - 1);
+        this.sprite.setDepth(baseDepth);
+
+        this.mountSprite.setFlipX(false);
+        if (this.mountedKind === 'horse') {
+            const dIdx = this.currentDirection === 'south' ? 0 : this.currentDirection === 'west' ? 1 : this.currentDirection === 'east' ? 2 : 3;
+            const horseKey = `mount_horse_gait_${this.currentDirection}`;
+            if (!this.scene.anims.exists(horseKey)) {
+                this.scene.anims.create({
+                    key: horseKey,
+                    frames: this.scene.anims.generateFrameNumbers('mount_horse', { start: dIdx * 4, end: dIdx * 4 + 3 }),
+                    frameRate: 12,
+                    repeat: -1,
+                });
+            }
+            if (this.isGliding || this.idleGraceMs > 0) {
+                // Gallop cycle speeds up with the horse's actual velocity
+                this.mountSprite.anims.timeScale = Phaser.Math.Clamp(155 / Math.max(60, this.stepDurationMs), 0.8, 2.0);
+                if (this.mountSprite.anims.currentAnim?.key !== horseKey || !this.mountSprite.anims.isPlaying) {
+                    this.mountSprite.play(horseKey, true);
+                }
+            } else {
+                this.mountSprite.stop();
+                this.mountSprite.setFrame(dIdx * 4);
+            }
+        } else {
+            const dirFrame =
+                this.currentDirection === 'south' ? 0 :
+                this.currentDirection === 'west' ? 1 :
+                this.currentDirection === 'east' ? 2 : 3;
+            this.mountSprite.setFrame(dirFrame);
+        }
+
+        if (this.headlightHalo) {
+            const nf = LivingAtmosphere.getNightLightFactor(hour);
+            if (nf > 0.05) {
+                const fwd =
+                    this.currentDirection === 'east' ? [34, -8] :
+                    this.currentDirection === 'west' ? [-34, -8] :
+                    this.currentDirection === 'north' ? [0, -34] : [0, 26];
+                this.headlightHalo
+                    .setPosition(this.basePxX + fwd[0], this.basePxY + fwd[1])
+                    .setAlpha(nf * 0.46)
+                    .setVisible(true);
+            } else {
+                this.headlightHalo.setVisible(false);
+            }
+        }
+    }
+
+    private emitVehicleTrail() {
+        if (!this.mountedKind) return;
+        SoundFX.playVehicleStep(this.mountedKind);
+        const isMotor = this.mountedKind === 'motorbike' || this.mountedKind === 'car';
+        const back =
+            this.currentDirection === 'east' ? [-14, -3] :
+            this.currentDirection === 'west' ? [14, -3] :
+            this.currentDirection === 'north' ? [0, 8] : [0, -14];
+        const col = isMotor ? 0xcbd5e1 : 0xd6b88d;
+        const puff = this.scene.add
+            .circle(this.basePxX + back[0], this.basePxY + back[1], isMotor ? 2.4 : 2.0, col, isMotor ? 0.42 : 0.36)
+            .setDepth(this.sprite.depth - 2);
+        this.scene.tweens.add({
+            targets: puff,
+            x: puff.x + back[0] * 0.5 + Phaser.Math.Between(-4, 4),
+            y: puff.y - Phaser.Math.Between(5, 11),
+            scale: 2.1,
+            alpha: 0,
+            duration: 460,
+            onComplete: () => puff.destroy(),
+        });
+    }
+
+    updateFromState(gridX: number, gridY: number, direction: string, hour: number = 12) {
         const gridChanged = gridX !== this.targetGridX || gridY !== this.targetGridY;
         const dirChanged = direction !== this.currentDirection;
 
@@ -199,6 +370,7 @@ export class Player {
             if (dirChanged && (!this.moveTween || !this.moveTween.isPlaying())) {
                 this.sprite.stop();
                 this.sprite.setFrame(this.getIdleFrame(direction));
+                this.syncMountTransform(hour);
             }
             return;
         }
@@ -218,46 +390,72 @@ export class Player {
 
         const tileDist = Math.abs(gridX - prevGridX) + Math.abs(gridY - prevGridY);
         if (tileDist > 2) {
-            if (this.moveTween) {
-                this.moveTween.stop();
-                this.moveTween = null;
-            }
-            this.sprite.setPosition(targetPx, targetPy);
+            this.isGliding = false;
+            this.idleGraceMs = 0;
+            this.basePxX = targetPx;
+            this.basePxY = targetPy;
+            this.destPxX = targetPx;
+            this.destPxY = targetPy;
+            const riderLift = this.mountedKind ? (this.mountedKind === 'car' ? -5 : -8) : 0;
+            this.sprite.setPosition(targetPx, targetPy + riderLift);
             this.sprite.setDepth(DepthManager.getEntityDepth(gridY));
             this.sprite.stop();
             this.sprite.setFrame(this.getIdleFrame(direction));
+            this.syncMountTransform(hour);
             return;
         }
 
-        if (this.moveTween) {
-            this.moveTween.stop();
+        // Smooth continuous 60 FPS velocity glide (eliminates stop-go tween jitter between IPC steps!)
+        this.destPxX = targetPx;
+        this.destPxY = targetPy;
+        this.isGliding = true;
+        this.idleGraceMs = 145;
+
+        if (!this.mountedKind) {
+            const animKey = this.getWalkAnimKey(direction);
+            if (this.sprite.anims.currentAnim?.key !== animKey || !this.sprite.anims.isPlaying) {
+                this.sprite.play(animKey, true);
+            }
+        } else {
+            this.sprite.stop();
+            this.sprite.setFrame(this.getIdleFrame(direction));
+            this.emitVehicleTrail();
         }
+    }
 
-        const animKey = this.getWalkAnimKey(direction);
-        this.sprite.play(animKey, true);
+    /** Called every frame at 60 FPS from WorldScene.update() for silky-smooth continuous walking! */
+    updateMovement(delta: number, hour: number = 12) {
+        const riderLift = this.mountedKind ? (this.mountedKind === 'car' ? -5 : -8) : 0;
 
-        this.moveTween = this.scene.tweens.add({
-            targets: this.sprite,
-            x: targetPx,
-            y: targetPy,
-            duration: this.STEP_DURATION_MS,
-            ease: 'Linear',
-            onUpdate: () => {
-                const currentGridY = (this.sprite.y - this.tileSize) / this.tileSize;
-                this.sprite.setDepth(DepthManager.getEntityDepth(currentGridY));
-            },
-            onComplete: () => {
-                this.moveTween = null;
-                this.sprite.setDepth(DepthManager.getEntityDepth(this.targetGridY));
-                this.idleTimer = this.scene.time.delayedCall(75, () => {
-                    if (!this.moveTween || !this.moveTween.isPlaying()) {
-                        this.sprite.stop();
-                        this.sprite.setFrame(this.getIdleFrame(this.currentDirection));
-                    }
-                    this.idleTimer = null;
-                });
-            },
-        });
+        if (this.isGliding) {
+            const dx = this.destPxX - this.basePxX;
+            const dy = this.destPxY - this.basePxY;
+            const dist = Math.hypot(dx, dy);
+            const speedPxPerMs = (this.tileSize / Math.max(42, this.stepDurationMs)) * 1.04;
+            const maxStep = speedPxPerMs * Math.min(delta, 40);
+
+            if (dist <= maxStep || dist < 0.25) {
+                this.basePxX = this.destPxX;
+                this.basePxY = this.destPxY;
+                this.isGliding = false;
+            } else {
+                this.basePxX += (dx / dist) * maxStep;
+                this.basePxY += (dy / dist) * maxStep;
+            }
+
+            this.sprite.setPosition(this.basePxX, this.basePxY + riderLift);
+            const currentGridY = (this.basePxY - this.tileSize) / this.tileSize;
+            this.sprite.setDepth(DepthManager.getEntityDepth(currentGridY));
+            this.syncMountTransform(hour);
+        } else if (this.idleGraceMs > 0) {
+            this.idleGraceMs -= delta;
+            if (this.idleGraceMs <= 0) {
+                this.idleGraceMs = 0;
+                this.sprite.stop();
+                this.sprite.setFrame(this.getIdleFrame(this.currentDirection));
+                this.syncMountTransform(hour);
+            }
+        }
     }
 
     private getWalkAnimKey(direction: string): string {

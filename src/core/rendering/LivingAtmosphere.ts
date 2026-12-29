@@ -1,6 +1,8 @@
 import * as Phaser from 'phaser';
 import { EntityData } from '../utils/TauriBridge';
 import { SoundFX } from '../utils/SoundFX';
+import { HD2DPostFXPipeline } from './HD2DPostFXPipeline';
+import { HD2DSpritePipeline } from './HD2DSpritePipeline';
 
 interface Firefly {
     dot: Phaser.GameObjects.Arc;
@@ -51,7 +53,14 @@ export class LivingAtmosphere {
     private tileSize: number;
 
     private lightGfx: Phaser.GameObjects.Graphics;
+    private haloContainer: Phaser.GameObjects.Container;
     private haloPool: Phaser.GameObjects.Image[] = [];
+    private hd2dFx: HD2DPostFXPipeline | null = null;
+    private shadowGfx: Phaser.GameObjects.Graphics;
+    private reflectionGfx: Phaser.GameObjects.Graphics;
+    private godRays: Phaser.GameObjects.Image[] = [];
+    private pollenMotes: Array<{ dot: Phaser.GameObjects.Arc; x: number; y: number; vx: number; vy: number; phase: number }> = [];
+    private sunwashOverlay: Phaser.GameObjects.Rectangle;
     private mistOverlay: Phaser.GameObjects.Rectangle;
     private lightningOverlay: Phaser.GameObjects.Rectangle;
     private clouds: CloudShadow[] = [];
@@ -61,6 +70,7 @@ export class LivingAtmosphere {
     private bees: Array<{ dot: Phaser.GameObjects.Arc; phase: number; homeX: number; homeY: number }> = [];
 
     private cachedLights: LightPoint[] = [];
+    private cachedShadowCasters: Array<{ x: number; y: number; rx: number; ry: number; tall: boolean; gx: number; gy: number }> = [];
     private cachedWaterTiles: Array<{ x: number; y: number }> = [];
     private cachedFlowerTiles: Array<{ x: number; y: number }> = [];
     private scanTimer = 0;
@@ -75,21 +85,74 @@ export class LivingAtmosphere {
         this.scene = scene;
         this.tileSize = tileSize;
 
-        // 1. Generate smooth radial gradient halo texture once (zero hard-edge banding!) + object-pooled ADD images
+        // 1. HD-2D Dynamic Sun-Skewed Shadows & Wavy Water Reflections layers
+        this.shadowGfx = scene.add.graphics().setDepth(-460);
+        this.reflectionGfx = scene.add.graphics().setDepth(118);
+
+        // 2. Smooth radial gradient halo texture + Light Container with WebGL Bloom Post-FX!
         LivingAtmosphere.ensureSoftHaloTexture(scene);
+        LivingAtmosphere.ensureGodRayTexture(scene);
+        this.haloContainer = scene.add.container(0, 0).setDepth(9020);
         this.lightGfx = scene.add.graphics().setDepth(9022).setBlendMode(Phaser.BlendModes.ADD);
         for (let i = 0; i < 28; i++) {
             const img = scene.add
                 .image(startPxX, startPxY, 'soft_light_halo')
-                .setDepth(9020)
                 .setBlendMode(Phaser.BlendModes.ADD)
                 .setVisible(false);
             this.haloPool.push(img);
+            this.haloContainer.add(img);
         }
 
-        // 2. Soft morning mist overlay (camera-locked)
+        // Safe WebGL Post-FX: Single-Pass Ultra-Fast 5-Tap Dreamy HD-2D Shader (ZERO extra FBO bloom passes!)
+        try {
+            if (scene.game.renderer.type === Phaser.WEBGL) {
+                const renderer = scene.game.renderer as Phaser.Renderer.WebGL.WebGLRenderer;
+                if (renderer.pipelines && !renderer.pipelines.has('HD2DPostFX')) {
+                    renderer.pipelines.addPostPipeline('HD2DPostFX', HD2DPostFXPipeline);
+                }
+                scene.cameras.main.setPostPipeline('HD2DPostFX');
+                const pipe = scene.cameras.main.getPostPipeline('HD2DPostFX');
+                this.hd2dFx = (Array.isArray(pipe) ? pipe[0] : pipe) as HD2DPostFXPipeline;
+            }
+        } catch {
+            // Graceful fallback if GPU/driver lacks postFX pipeline support
+        }
+
+        // 3. Diagonal HD-2D God Rays (ADD blend) + Slow Floating Pollen/Dust Motes
+        for (let i = 0; i < 4; i++) {
+            const ray = scene.add
+                .image(startPxX + (i - 1.5) * 110, startPxY - 40, 'soft_god_ray')
+                .setAngle(-26)
+                .setScale(1.3 + (i % 2) * 0.4, 1.7)
+                .setBlendMode(Phaser.BlendModes.ADD)
+                .setDepth(8960)
+                .setAlpha(0);
+            this.godRays.push(ray);
+        }
+        for (let i = 0; i < 14; i++) {
+            const mx = startPxX + Phaser.Math.Between(-210, 210);
+            const my = startPxY + Phaser.Math.Between(-150, 150);
+            const dot = scene.add.circle(mx, my, Phaser.Math.FloatBetween(0.9, 1.5), 0xfff3c4, 0).setDepth(8955).setBlendMode(Phaser.BlendModes.ADD);
+            this.pollenMotes.push({
+                dot,
+                x: mx,
+                y: my,
+                vx: Phaser.Math.FloatBetween(3, 8),
+                vy: Phaser.Math.FloatBetween(-3, 3),
+                phase: Phaser.Math.FloatBetween(0, Math.PI * 2),
+            });
+        }
+
+        // 4. Warm Daytime Additive Sunwash + Soft Morning Mist overlays (camera-locked)
+        this.sunwashOverlay = scene.add
+            .rectangle(scene.scale.width / 2, scene.scale.height / 2, scene.scale.width * 2, scene.scale.height * 2, 0xfff2cc, 0)
+            .setOrigin(0.5)
+            .setScrollFactor(0)
+            .setBlendMode(Phaser.BlendModes.ADD)
+            .setDepth(8935);
+
         this.mistOverlay = scene.add
-            .rectangle(scene.scale.width / 2, scene.scale.height / 2, scene.scale.width * 2, scene.scale.height * 2, 0xfff5e4, 0)
+            .rectangle(scene.scale.width / 2, scene.scale.height / 2, scene.scale.width * 2, scene.scale.height * 2, 0xfce7f3, 0)
             .setOrigin(0.5)
             .setScrollFactor(0)
             .setDepth(8940);
@@ -195,6 +258,31 @@ export class LivingAtmosphere {
         canvasTex.refresh();
     }
 
+    /** Creates a soft diagonal sunbeam texture ('soft_god_ray') once for morning & golden-hour God Rays! */
+    static ensureGodRayTexture(scene: Phaser.Scene) {
+        if (scene.textures.exists('soft_god_ray')) return;
+        const w = 72;
+        const h = 260;
+        const canvasTex = scene.textures.createCanvas('soft_god_ray', w, h);
+        if (!canvasTex) return;
+        const ctx = canvasTex.getContext();
+        const hGrad = ctx.createLinearGradient(0, 0, w, 0);
+        hGrad.addColorStop(0.0, 'rgba(255, 232, 170, 0.0)');
+        hGrad.addColorStop(0.5, 'rgba(255, 235, 180, 0.28)');
+        hGrad.addColorStop(1.0, 'rgba(255, 232, 170, 0.0)');
+        ctx.fillStyle = hGrad;
+        ctx.fillRect(0, 0, w, h);
+        ctx.globalCompositeOperation = 'destination-in';
+        const vGrad = ctx.createLinearGradient(0, 0, 0, h);
+        vGrad.addColorStop(0.0, 'rgba(255,255,255,0.0)');
+        vGrad.addColorStop(0.25, 'rgba(255,255,255,0.95)');
+        vGrad.addColorStop(0.85, 'rgba(255,255,255,0.35)');
+        vGrad.addColorStop(1.0, 'rgba(255,255,255,0.0)');
+        ctx.fillStyle = vGrad;
+        ctx.fillRect(0, 0, w, h);
+        canvasTex.refresh();
+    }
+
     /** Computes smooth 0..1 night-light intensity: 0 during daytime (07:00..17:15), smooth ramp at dusk & dawn! */
     static getNightLightFactor(hour: number): number {
         if (hour >= 7.0 && hour < 17.25) return 0.0;
@@ -209,40 +297,39 @@ export class LivingAtmosphere {
         return (['spring', 'summer', 'autumn', 'winter'] as const)[idx];
     }
 
-    /** Computes rich, cinema-grade sky tint color & alpha for the day/night overlay. */
+    /** Vibrant HD-2D Color Grading: Day 100% Bright -> Golden Hour (#FFB86C/#9E7BB5) -> Vibrant Cobalt Night (#233B6E, NEVER black!) -> Rain (#76B4D6)! */
     static getSkyTint(hour: number, weather: string, day: number = 1): { color: number; alpha: number } {
-        let color = 0x142048;
+        let color = 0x233b6e;
         let alpha = 0;
-        if (hour >= 5.0 && hour < 7.5) {
-            // Dawn: Indigo -> Golden Rose Mist
-            const t = (hour - 5.0) / 2.5;
-            color = t < 0.5 ? 0x2a2356 : 0xffb36b;
-            alpha = t < 0.5 ? 0.35 * (1 - t * 2) + 0.14 : 0.14 * (1 - (t - 0.5) * 2);
-        } else if (hour >= 16.5 && hour < 19.2) {
-            // Golden Hour & Pink Twilight
-            const t = (hour - 16.5) / 2.7;
-            color = t < 0.55 ? 0xff7b3a : 0x3b1f5e;
-            alpha = t < 0.55 ? t * 0.28 : 0.15 + (t - 0.55) * 0.55;
-        } else if (hour >= 19.2 || hour < 5.0) {
-            // Deep Starry Midnight
-            color = 0x0d1638;
-            alpha = 0.46;
+        if (hour >= 5.0 && hour < 7.6) {
+            const t = (hour - 5.0) / 2.6;
+            color = t < 0.45 ? 0x5c8aff : 0xffc6a8;
+            alpha = t < 0.45 ? 0.20 * (1 - t * 1.6) + 0.06 : 0.08 * (1 - (t - 0.45) / 0.55);
+        } else if (hour >= 16.2 && hour < 19.3) {
+            const t = (hour - 16.2) / 3.1;
+            color = t < 0.58 ? 0xffb86c : 0x9e7bb5;
+            alpha = t < 0.58 ? t * 0.22 : 0.14 + (t - 0.58) * 0.26;
+        } else if (hour >= 19.3 || hour < 5.0) {
+            // Vibrant Cobalt Night (#233B6E) — combined with shader Cobalt multiply stays cleanly <= 42%, never black!
+            color = 0x233b6e;
+            alpha = 0.24;
         } else {
-            // Subtle seasonal daytime atmosphere
+            // Daytime: 100% bright vibrant!
             const s = LivingAtmosphere.getSeason(day);
             if (s === 'autumn') {
-                color = 0xd97706;
-                alpha = 0.06;
+                color = 0xffb86c;
+                alpha = 0.04;
             } else if (s === 'winter') {
                 color = 0x93c5fd;
-                alpha = 0.08;
+                alpha = 0.05;
             }
         }
         if (weather === 'rain') {
-            alpha = Math.max(alpha, 0.16);
+            color = 0x76b4d6;
+            alpha = Math.max(alpha, 0.14);
         } else if (weather === 'storm') {
-            color = 0x0f1a33;
-            alpha = Math.max(alpha, 0.30);
+            color = 0x233b6e;
+            alpha = Math.max(alpha, 0.24);
         }
         return { color, alpha };
     }
@@ -276,14 +363,19 @@ export class LivingAtmosphere {
             this.scanTimer = 400;
             this.cachedLights = [];
             this.cachedFlowerTiles = [];
+            this.cachedShadowCasters = [];
             for (const e of nearbyEntities) {
+                // Viewport cull: only process lights/shadows/flowers actually visible near camera (O(1) bounded!)
+                if (Math.abs(e.x - playerGridX) > 13 || Math.abs(e.y - playerGridY) > 9) continue;
                 const d = e.definition_id;
                 const ex = e.x * this.tileSize + 16;
                 const ey = e.y * this.tileSize + 16;
+                const canAddShadow = this.cachedShadowCasters.length < 40;
                 if (d.includes('torch') || d.includes('campfire')) {
                     this.cachedLights.push({ x: ex, y: ey - 6, kind: 'fire' });
                 } else if (d.includes('lamp')) {
                     this.cachedLights.push({ x: ex, y: ey - 16, kind: 'lamp' });
+                    if (canAddShadow) this.cachedShadowCasters.push({ x: ex, y: ey + 12, rx: 6, ry: 3, tall: true, gx: e.x, gy: e.y });
                 } else if (
                     d.includes('house') ||
                     d.includes('cottage') ||
@@ -293,8 +385,26 @@ export class LivingAtmosphere {
                     d.includes('cafe')
                 ) {
                     this.cachedLights.push({ x: ex, y: ey - 10, kind: 'window' });
+                    if (canAddShadow) this.cachedShadowCasters.push({ x: ex - 10, y: ey + 12, rx: 38, ry: 12, tall: true, gx: e.x, gy: e.y });
+                } else if (d.includes('tree')) {
+                    if (canAddShadow) {
+                        const giant = d.includes('giant');
+                        this.cachedShadowCasters.push({
+                            x: giant ? ex + 16 : ex,
+                            y: ey + 12,
+                            rx: giant ? 22 : 13,
+                            ry: giant ? 8 : 5,
+                            tall: true,
+                            gx: e.x,
+                            gy: e.y,
+                        });
+                    }
+                } else if (d.includes('rock') || d.includes('iron')) {
+                    if (canAddShadow) this.cachedShadowCasters.push({ x: ex, y: ey + 11, rx: 10, ry: 4, tall: false, gx: e.x, gy: e.y });
+                } else if (d.includes('fence')) {
+                    if (canAddShadow) this.cachedShadowCasters.push({ x: ex, y: ey + 12, rx: 11, ry: 3.5, tall: false, gx: e.x, gy: e.y });
                 } else if (d.includes('flower')) {
-                    this.cachedFlowerTiles.push({ x: ex, y: ey });
+                    if (this.cachedFlowerTiles.length < 16) this.cachedFlowerTiles.push({ x: ex, y: ey });
                 }
             }
 
@@ -313,14 +423,185 @@ export class LivingAtmosphere {
             SoundFX.updateAmbientState(hour, weather, this.cachedWaterTiles.length > 0, false);
         }
 
-        // 2. Morning Mist Overlay
-        const wantMist = isMorningMist ? 0.09 * Math.sin(((hour - 5.2) / 3.0) * Math.PI) : 0;
-        this.mistOverlay.setAlpha(wantMist);
+        // 2. Drive Custom Vibrant HD-2D WebGL Post-FX & Shared Sprite Pipeline Uniforms
+        if (this.hd2dFx) {
+            const dawnMix = hour >= 5.0 && hour <= 7.8 ? Math.sin(((hour - 5.0) / 2.8) * Math.PI) : 0;
+            const duskMix = hour >= 16.0 && hour <= 19.4 ? Math.sin(((hour - 16.0) / 3.4) * Math.PI) : 0;
+            const nightMix = LivingAtmosphere.getNightLightFactor(hour);
+            this.hd2dFx.dawnMix = dawnMix;
+            this.hd2dFx.duskMix = duskMix;
+            this.hd2dFx.nightMix = nightMix;
+            this.hd2dFx.rainMix = weather === 'rain' || weather === 'storm' ? 1.0 : 0.0;
+            this.hd2dFx.bloomStrength = 0.34 + duskMix * 0.22 + nightMix * 0.28;
+            this.hd2dFx.dofStrength = 0.78;
+            this.hd2dFx.vignette = 0.21 + nightMix * 0.12;
+            const wv = cam.worldView;
+            this.hd2dFx.camViewX = wv.x;
+            this.hd2dFx.camViewY = wv.y;
+            this.hd2dFx.camViewW = Math.max(1, wv.width);
+            this.hd2dFx.camViewH = Math.max(1, wv.height);
 
-        // 3. Drifting Daytime Cloud Shadows
+            // Natural real-world sky cloud-cover cycle (undulates smoothly across the day & weather!)
+            const skyWave = 0.5 + 0.5 * Math.sin(hour * 0.85 + day * 1.9);
+            const targetCloudCover =
+                weather === 'storm'
+                    ? 0.92
+                    : weather === 'rain'
+                      ? 0.82
+                      : weather === 'cloudy'
+                        ? 0.56 + skyWave * 0.14
+                        : 0.30 + skyWave * 0.18;
+            this.hd2dFx.cloudCover += (targetCloudCover - this.hd2dFx.cloudCover) * Math.min(1, dt * 1.2);
+        }
+        if (this.scene.game.renderer.type === Phaser.WEBGL) {
+            const renderer = this.scene.game.renderer as Phaser.Renderer.WebGL.WebGLRenderer;
+            const spPipe = renderer.pipelines?.get('HD2DSprite') as HD2DSpritePipeline | undefined;
+            spPipe?.syncEnvironment(hour, weather);
+        }
+
+        // Morning Mist + World-Anchored Volumetric God Rays (NEVER glued to camera!) + Floating Pollen Motes!
+        const wantMist = isMorningMist ? 0.08 * Math.sin(((hour - 5.2) / 3.0) * Math.PI) : 0;
+        this.mistOverlay.setFillStyle(hour < 6.5 ? 0xfce7f3 : 0xe0f2fe);
+        this.mistOverlay.setAlpha(wantMist);
+        // Disable yellow sunwash overlay when HD2D shader is active so midday stays pure crisp 6500K daylight (not afternoon yellow!)
+        this.sunwashOverlay.setAlpha(this.hd2dFx ? 0 : isSunnyDay ? 0.015 : 0);
+
+        const isRayWindow = weather !== 'rain' && weather !== 'storm' && ((hour >= 5.5 && hour <= 10.2) || (hour >= 15.8 && hour <= 19.0));
+        const rayPeak = isRayWindow
+            ? hour < 12
+                ? Math.sin(((hour - 5.5) / 4.7) * Math.PI)
+                : Math.sin(((hour - 15.8) / 3.2) * Math.PI)
+            : 0;
+        // Crisp clean white-sky sunbeams in morning/day, warm golden-amber ONLY at late afternoon/sunset!
+        const rayTint = hour >= 15.8 ? 0xffb36b : hour < 7.2 ? 0xffe8c2 : 0xf0f9ff;
+        // Anchor each sunbeam to a FIXED world coordinate (tall trees/buildings or fixed 320px world grid landmarks — ZERO camera following!)
+        const tallAnchors = this.cachedShadowCasters.filter((s) => s.tall && ((s.gx * 7 + s.gy * 13) & 3) === 0);
+        const baseCellX = Math.floor(cx / 320) * 320;
+        const baseCellY = Math.floor(cy / 280) * 280;
+        for (let i = 0; i < this.godRays.length; i++) {
+            const ray = this.godRays[i];
+            if (rayPeak <= 0.01) {
+                ray.setAlpha(0);
+                continue;
+            }
+            let wx: number;
+            let wy: number;
+            if (i < tallAnchors.length) {
+                // Falls directly onto a specific tree canopy or building roof in the world!
+                wx = tallAnchors[i].x;
+                wy = tallAnchors[i].y - 54;
+            } else {
+                // Fixed deterministic world-grid meadow clearing coordinate!
+                const cellX = baseCellX + ((i % 2) * 320 - 160);
+                const cellY = baseCellY + (Math.floor(i / 2) * 280 - 140);
+                const h = Math.abs(Math.imul(cellX, 374761) ^ Math.imul(cellY, 668265));
+                wx = cellX + (h % 140) - 70;
+                wy = cellY + ((h >>> 8) % 110) - 55;
+            }
+            const shimmer = 0.85 + 0.15 * Math.sin(this.elapsed * 0.8 + wx * 0.02);
+            ray.setPosition(wx, wy)
+                .setTint(rayTint)
+                .setAlpha(rayPeak * 0.18 * shimmer);
+        }
+
+        const showPollen = !isNight && weather !== 'rain' && weather !== 'storm';
+        for (const pm of this.pollenMotes) {
+            if (!showPollen) {
+                pm.dot.setAlpha(0);
+                continue;
+            }
+            pm.x += pm.vx * dt;
+            pm.y += (pm.vy + Math.sin(this.elapsed * 1.4 + pm.phase) * 3.5) * dt;
+            if (Math.abs(pm.x - cx) > 230 || Math.abs(pm.y - cy) > 175) {
+                pm.x = cx + Phaser.Math.Between(-210, 210);
+                pm.y = cy + Phaser.Math.Between(-150, 150);
+            }
+            const pAlpha = 0.22 + 0.30 * (0.5 + 0.5 * Math.sin(this.elapsed * 2.0 + pm.phase));
+            pm.dot.setPosition(pm.x, pm.y).setAlpha(pAlpha);
+        }
+
+        // 2.5. Grounded Contact Ambient Occlusion + Crisp Sun-Angle Skewed Shadows & Wavy Water Reflections!
+        this.shadowGfx.clear();
+        this.reflectionGfx.clear();
+        if (!isNight && weather !== 'storm') {
+            // Sun moves East -> West (hour 6..18.5): shadows lean West in morning, compact at noon, stretch East with deep indigo/purple tint at dusk!
+            const sunDelta = Phaser.Math.Clamp((hour - 12.2) / 6.2, -1, 1);
+            const skewX = sunDelta * 18;
+            const stretchX = 1.05 + Math.abs(sunDelta) * 0.65;
+            const isGolden = hour >= 16.0;
+            const shadowCol = isGolden ? 0x6b5684 : 0x4a6580; // Vibrant HD-2D #4A6580 (warm violet-slate at sunset)
+            const castAlpha = weather === 'rain' ? 0.16 : 0.30;
+            const aoAlpha = weather === 'rain' ? 0.20 : 0.32;
+
+            for (const sc of this.cachedShadowCasters) {
+                // Soft Contact Shadow directly beneath base
+                this.shadowGfx.fillStyle(0x4a6580, aoAlpha);
+                if (sc.rx >= 30) {
+                    this.shadowGfx.fillRoundedRect(sc.x - sc.rx * 0.95, sc.y - 6, sc.rx * 1.9, 13, 4);
+                } else {
+                    this.shadowGfx.fillEllipse(sc.x, sc.y + 1, sc.rx * 1.65, sc.ry * 1.55);
+                }
+
+                // Crisp Diagonal Cast Shadow (#4A6580, alpha 0.30) skewed by sun hour
+                this.shadowGfx.fillStyle(shadowCol, castAlpha);
+                const off = sc.tall ? skewX : skewX * 0.55;
+                if (sc.rx >= 30) {
+                    const bx = sc.x - sc.rx * 0.92;
+                    const bw = sc.rx * 1.84;
+                    const sy = sc.y + 2;
+                    const dy = 14 + Math.abs(sunDelta) * 8;
+                    this.shadowGfx.beginPath();
+                    this.shadowGfx.moveTo(bx, sy);
+                    this.shadowGfx.lineTo(bx + bw, sy);
+                    this.shadowGfx.lineTo(bx + bw + off * 1.3, sy + dy);
+                    this.shadowGfx.lineTo(bx + off * 1.3, sy + dy);
+                    this.shadowGfx.closePath();
+                    this.shadowGfx.fillPath();
+                } else {
+                    const w = sc.rx * 2 * (sc.tall ? stretchX : 1.2);
+                    this.shadowGfx.fillEllipse(sc.x + off, sc.y + 3, w, sc.ry * 2.1);
+                }
+
+                // Wavy inverted reflection if a shoreline tree stands right above water!
+                if (sc.tall && sc.rx <= 24) {
+                    const belowTile = getTileAt(sc.gx, sc.gy + 1);
+                    if (belowTile === 1 || belowTile === 5) {
+                        const wave = Math.sin(this.elapsed * 3.6 + sc.gx) * 2.5;
+                        this.reflectionGfx.fillStyle(0x28748a, 0.22);
+                        this.reflectionGfx.fillEllipse(sc.x + wave, sc.y + 15, sc.rx * 1.5, 16);
+                    }
+                }
+            }
+        }
+        const tileBelowPlayer = getTileAt(playerGridX, playerGridY + 1);
+        if (tileBelowPlayer === 1 || tileBelowPlayer === 5) {
+            const pWave = Math.sin(this.elapsed * 4.2) * 2.2;
+            this.reflectionGfx.fillStyle(0x28748a, 0.22);
+            this.reflectionGfx.fillEllipse(playerPxX + pWave, playerPxY + 13, 13, 17);
+        }
+        // Sparkling turquoise water highlights (#C4F6FF) & star-glints!
+        for (let i = 0; i < Math.min(12, this.cachedWaterTiles.length); i++) {
+            const wt = this.cachedWaterTiles[i];
+            const sh = 0.5 + 0.5 * Math.sin(this.elapsed * 3.2 + i * 1.9);
+            if (sh > 0.58) {
+                const col = isNight ? 0x7ce8ff : hour >= 16.0 ? 0xffe082 : 0xc4f6ff;
+                const sx = wt.x - 4 + Math.sin(this.elapsed * 2 + i) * 6;
+                const sy = wt.y - 2 + Math.cos(this.elapsed * 1.6 + i) * 3;
+                const a = (sh - 0.58) * 1.85;
+                this.reflectionGfx.fillStyle(col, Math.min(0.95, a));
+                this.reflectionGfx.fillRect(sx, sy, 5, 1.4);
+                if (sh > 0.86) {
+                    // Crisp 4-point HD-2D water sparkle glint
+                    this.reflectionGfx.fillRect(sx + 2, sy - 2, 1.2, 5.4);
+                }
+            }
+        }
+
+        // 3. Drifting Daytime Cloud Shadows (Canvas fallback only — WebGL uses organic world-anchored GPU cloud shadows!)
+        const showFallbackClouds = isSunnyDay && !this.hd2dFx;
         for (const cl of this.clouds) {
-            cl.rect.setVisible(isSunnyDay);
-            if (!isSunnyDay) continue;
+            cl.rect.setVisible(showFallbackClouds);
+            if (!showFallbackClouds) continue;
             cl.rect.x += cl.speed * dt;
             if (cl.rect.x > cx + 320) {
                 cl.rect.x = cx - 320;
@@ -351,6 +632,15 @@ export class LivingAtmosphere {
                 .setTint(tint)
                 .setAlpha(baseAlpha)
                 .setVisible(true);
+
+            // Night-only warm glowing house windows & door lantern (#FFE082) — 100% OFF by day!
+            if (lp.kind === 'window' && nightFactor > 0.05) {
+                this.lightGfx.fillStyle(0xffe082, nightFactor * 0.72);
+                // Left & right window panes + brass door lantern glow
+                this.lightGfx.fillRoundedRect(lp.x - 36, lp.y - 16, 15, 15, 2);
+                this.lightGfx.fillRoundedRect(lp.x + 22, lp.y - 16, 15, 15, 2);
+                this.lightGfx.fillCircle(lp.x + 15, lp.y - 6, 3.5);
+            }
 
             // Tiny orbiting moths around streetlamps at night!
             if (lp.kind === 'lamp' && nightFactor > 0.6) {
@@ -564,8 +854,19 @@ export class LivingAtmosphere {
     }
 
     destroy() {
+        try {
+            this.scene.cameras?.main?.removePostPipeline('HD2DPostFX');
+        } catch {
+            // ignore
+        }
+        this.hd2dFx = null;
         this.lightGfx.destroy();
-        for (const h of this.haloPool) h.destroy();
+        this.shadowGfx.destroy();
+        this.reflectionGfx.destroy();
+        this.haloContainer.destroy();
+        for (const r of this.godRays) r.destroy();
+        for (const p of this.pollenMotes) p.dot.destroy();
+        this.sunwashOverlay.destroy();
         this.mistOverlay.destroy();
         this.lightningOverlay.destroy();
         for (const c of this.clouds) c.rect.destroy();

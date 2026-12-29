@@ -15,6 +15,7 @@ export interface PlayerState {
     max_hunger: number;
     gold?: number;
     illness?: string | null;
+    mounted_vehicle?: VehicleState | null;
 }
 
 export interface InventorySlot {
@@ -155,6 +156,22 @@ export interface NpcState {
     is_tamed?: boolean;
     is_baby_animal?: boolean;
     eco_state?: string;
+}
+
+export interface VehicleState {
+    vehicle_id: string;
+    kind: 'horse' | 'motorbike' | 'car' | string;
+    name: string;
+    energy: number;
+    max_energy: number;
+    effective_move_delay_ms: number;
+    source_npc_id?: string | null;
+}
+
+export interface VehicleActionResult {
+    success: boolean;
+    message: string;
+    mounted_vehicle?: VehicleState | null;
 }
 
 export interface MineFloorData {
@@ -384,6 +401,10 @@ export class TauriBridge {
         return invoke('interact');
     }
 
+    static async engageNpc(entityId: string, durationSecs: number): Promise<boolean> {
+        return invoke('engage_npc', { entityId, durationSecs });
+    }
+
     static async selectHotbarSlot(slot: number): Promise<number> {
         return invoke('select_hotbar_slot', { slot });
     }
@@ -609,6 +630,14 @@ export class TauriBridge {
 
     static async mineBreakTile(depth: number, tileKind: number): Promise<MineActionResult> {
         return invoke('mine_break_tile', { depth, tileKind });
+    }
+
+    static async toggleMountVehicle(preferredKind?: string): Promise<VehicleActionResult> {
+        return invoke('toggle_mount_vehicle', { preferredKind: preferredKind ?? null });
+    }
+
+    static async refuelMountedVehicle(): Promise<VehicleActionResult> {
+        return invoke('refuel_mounted_vehicle');
     }
 
     static onGameTick(callback: (payload: GameTickPayload) => void): Promise<() => void> {

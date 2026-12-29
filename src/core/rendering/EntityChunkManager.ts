@@ -145,6 +145,22 @@ export class EntityChunkManager {
         return out;
     }
 
+    /** O(1) proximity toggle for building nameplates (only checks 3x3 chunk neighborhood). */
+    updateProximityLabels(playerGridX: number, playerGridY: number) {
+        const cx = Math.floor(playerGridX / this.CHUNK_SIZE);
+        const cy = Math.floor(playerGridY / this.CHUNK_SIZE);
+        for (let dy = -1; dy <= 1; dy++) {
+            for (let dx = -1; dx <= 1; dx++) {
+                const bucket = this.activeSprites.get(`${cx + dx},${cy + dy}`);
+                if (bucket) {
+                    for (const obj of bucket.values()) {
+                        obj.updateProximity(playerGridX, playerGridY);
+                    }
+                }
+            }
+        }
+    }
+
     clearAll() {
         for (const objs of this.activeSprites.values()) {
             for (const obj of objs.values()) obj.destroy();

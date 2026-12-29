@@ -83,6 +83,9 @@ pub struct PlayerData {
     /// Player gender ("Laki-laki" | "Perempuan") synced from chosen skin/profile!
     #[serde(default = "default_player_gender")]
     pub gender: String,
+    /// Unified mounted steed / vehicle state (Horse, Motorbike, or Car)!
+    #[serde(default)]
+    pub mounted_vehicle: Option<crate::game::vehicle::VehicleState>,
 }
 
 impl Default for PlayerData {
@@ -103,6 +106,7 @@ impl Default for PlayerData {
             illness: None,
             owned_businesses: Vec::new(),
             gender: default_player_gender(),
+            mounted_vehicle: None,
         }
     }
 }

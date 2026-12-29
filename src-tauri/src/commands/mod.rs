@@ -7,3 +7,4 @@ pub mod social;
 pub mod mods;
 pub mod building;
 pub mod mine;
+pub mod vehicle;

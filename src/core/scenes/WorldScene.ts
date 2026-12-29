@@ -37,6 +37,7 @@ export class WorldScene extends Phaser.Scene {
     private useKey!: Phaser.Input.Keyboard.Key;
     private moveCooldown: number = 0;
     private readonly MOVE_DELAY = 155;
+    private currentMountedVehicle: import('../utils/TauriBridge').VehicleState | null = null;
     private unlistenTick: (() => void) | null = null;
     private lastWorldVersion: number = 0;
     private isSyncingWorld: boolean = false;
@@ -257,6 +258,16 @@ export class WorldScene extends Phaser.Scene {
             this.input.keyboard.on('keydown-U', () => {
                 if (!this.ui.isBlockingModalOpen() && !this.blueprintUI) this.enterUndergroundMine();
             });
+            // V: Mount / Dismount (Park) Horse, Motorbike, or Car!
+            this.input.keyboard.on('keydown-V', () => {
+                if (!this.ui.isBlockingModalOpen() && !this.blueprintUI) this.handleToggleMountVehicle();
+            });
+            // R: Refuel Motorbike/Car with Fuel Can or feed Horse!
+            this.input.keyboard.on('keydown-R', () => {
+                if (!this.ui.isBlockingModalOpen() && !this.blueprintUI && this.currentMountedVehicle) {
+                    this.handleRefuelVehicle();
+                }
+            });
 
             // B: Open Architect Blueprint Designer!
             this.input.keyboard.on('keydown-B', () => {
@@ -298,10 +309,21 @@ export class WorldScene extends Phaser.Scene {
                 dir: payload.player.direction,
             };
 
+            const wasMounted = !!this.currentMountedVehicle;
+            this.currentMountedVehicle = payload.player.mounted_vehicle || null;
+            const nowMounted = !!this.currentMountedVehicle;
+            if (nowMounted && !wasMounted) {
+                // Immediately trigger expanded 7x7 chunk prefetch for high-speed driving!
+                this.lastStreamCX = Number.NaN;
+            }
+            this.player.syncMountedVehicle(this.currentMountedVehicle, payload.hour);
+            this.ui.updateVehicleStatus(this.currentMountedVehicle);
+
             this.player.updateFromState(
                 payload.player.x,
                 payload.player.y,
-                payload.player.direction
+                payload.player.direction,
+                payload.hour
             );
 
             this.ui.updateStats(
@@ -641,6 +663,7 @@ export class WorldScene extends Phaser.Scene {
 
         const hints: Array<{ key: string; label: string }> = [];
         const { x, y } = this.latestPlayerPos;
+        this.entityChunks.updateProximityLabels(x, y);
         const { tx, ty } = this.getFacingTile();
         const equipped = this.ui.getEquippedItem();
         const eqId = equipped?.item_id || '';
@@ -800,6 +823,28 @@ export class WorldScene extends Phaser.Scene {
             hints.unshift({ key: 'J', label: spotLabel });
         }
 
+        // 6.5. Mounted Vehicle / Nearby Steed or Parked Vehicle hints!
+        if (this.currentMountedVehicle) {
+            const pct = Math.round((this.currentMountedVehicle.energy / Math.max(1, this.currentMountedVehicle.max_energy)) * 100);
+            hints.unshift({
+                key: pct <= 35 ? 'R / V' : 'V',
+                label: pct <= 35
+                    ? `⛽ Isi ${this.currentMountedVehicle.name} (${pct}%) [R] • Parkir [V]`
+                    : `🅿️ Turun & Parkir ${this.currentMountedVehicle.name}`,
+            });
+        } else {
+            const nearHorse = this.latestNpcs.find((n) => n.is_animal && (n.sprite_key || '').includes('horse') && Math.abs(n.x - x) <= 2 && Math.abs(n.y - y) <= 2);
+            const nearParked = nearbyEnts.find((e) => e.definition_id.startsWith('prop.vehicle_') && Math.abs(e.x - x) <= 2 && Math.abs(e.y - y) <= 2);
+            if (nearParked) {
+                const vLbl = nearParked.definition_id.includes('car') ? '🚗 Naik Mobil Touring' : nearParked.definition_id.includes('motorbike') ? '🛵 Naik Motor Klasik' : '🐎 Tunggangi Kuda';
+                hints.unshift({ key: 'V', label: vLbl });
+            } else if (nearHorse) {
+                hints.unshift({ key: 'V', label: `🐎 Tunggangi ${nearHorse.name}` });
+            } else if (eqId === 'car_key' || eqId === 'motorbike_key' || eqId === 'horse_saddle') {
+                hints.unshift({ key: 'V', label: `🔑 Kendarai ${equipped?.name}` });
+            }
+        }
+
         this.ui.updateActionHints(hints.slice(0, 3));
     }
 
@@ -873,6 +918,39 @@ export class WorldScene extends Phaser.Scene {
             this.scene.launch('MineScene', { depth: 1 });
             this.cameras.main.resetFX();
         });
+    }
+
+    private async handleToggleMountVehicle() {
+        try {
+            const eqId = this.ui.getEquippedItem()?.item_id || '';
+            const pref = eqId === 'car_key' ? 'car' : eqId === 'motorbike_key' ? 'motorbike' : eqId === 'horse_saddle' ? 'horse' : undefined;
+            const res = await TauriBridge.toggleMountVehicle(pref);
+            if (res.success) {
+                SoundFX.playAction('place');
+                this.currentMountedVehicle = res.mounted_vehicle || null;
+                this.player.syncMountedVehicle(this.currentMountedVehicle, this.ui.getCurrentHour());
+                this.ui.updateVehicleStatus(this.currentMountedVehicle);
+                this.lastStreamCX = Number.NaN;
+                this.syncWorldFromRust(this.lastWorldVersion);
+            }
+            this.ui.showMessage(res.message, 3400);
+        } catch (err) {
+            console.error(err);
+        }
+    }
+
+    private async handleRefuelVehicle() {
+        try {
+            const res = await TauriBridge.refuelMountedVehicle();
+            if (res.success) {
+                SoundFX.playAction('gift');
+                this.currentMountedVehicle = res.mounted_vehicle || null;
+                this.ui.updateVehicleStatus(this.currentMountedVehicle);
+            }
+            this.ui.showMessage(res.message, 3400);
+        } catch (err) {
+            console.error(err);
+        }
     }
 
     /** Triggers in-world Hug ([H]) or Kiss ([K]) with affectionate lean-in animation & heart burst! */
@@ -1086,6 +1164,8 @@ export class WorldScene extends Phaser.Scene {
                 }).catch(console.error);
             };
 
+            // Ask the NPC to pause, face the player & wait attentively while picking a topic (15s timeout)
+            TauriBridge.engageNpc(nearVillager.entity_id, 15.0).catch(() => {});
             this.ui.openMiniNpcMenu(nearVillager, screenX, screenY, this.ui.getEquippedItem(), {
                 onTalk: doDirectInteract,
                 onGift: doDirectInteract,
@@ -1152,9 +1232,10 @@ export class WorldScene extends Phaser.Scene {
         this.lastStreamCX = centerCX;
         this.lastStreamCY = centerCY;
 
-        // Unload chunks farther than 3 chunks away so RAM stays constant forever
-        const loadRadius = 2; // 5x5 chunks = 80x80 tiles (>2x fullscreen viewport)
-        const keepRadius = 3;
+        // Dynamic Chunk Streaming Prefetch: widens from 5x5 (radius 2) to 7x7 (radius 3) when driving/riding at high speed!
+        const isFastMount = !!this.currentMountedVehicle;
+        const loadRadius = isFastMount ? 3 : 2;
+        const keepRadius = isFastMount ? 4 : 3;
         this.tileRenderer.unloadOutside(centerCX, centerCY, keepRadius);
         this.entityChunks.unloadOutside(centerCX, centerCY, keepRadius);
 
@@ -1225,10 +1306,13 @@ export class WorldScene extends Phaser.Scene {
         this.streamInfiniteChunks(camX, camY);
 
         if (this.atmosphere && this.player) {
+            const curHour = this.ui.getCurrentHour();
+            this.player.updateMovement(delta, curHour);
             const pSp = this.player.getSprite();
+            this.player.updateHD2D(curHour, this.currentWeather);
             this.atmosphere.update(
                 delta,
-                this.ui.getCurrentHour(),
+                curHour,
                 this.currentDay,
                 this.currentWeather,
                 pSp.x,
@@ -1340,7 +1424,10 @@ export class WorldScene extends Phaser.Scene {
                 if (this.ui.isMiniMenuOpen()) {
                     this.ui.closeMiniNpcMenu();
                 }
-                this.moveCooldown = this.MOVE_DELAY;
+                const stepDelay = this.currentMountedVehicle?.effective_move_delay_ms
+                    ? Math.max(42, Math.min(210, this.currentMountedVehicle.effective_move_delay_ms))
+                    : this.MOVE_DELAY;
+                this.moveCooldown = stepDelay;
                 // Soft fading footprints on sand, tilled soil, winter snow, or wet grass during rain!
                 const curTile = this.tileRenderer.getTileAt(this.latestPlayerPos.x, this.latestPlayerPos.y);
                 const isWet = this.currentWeather === 'rain' || this.currentWeather === 'storm';
@@ -1359,7 +1446,12 @@ export class WorldScene extends Phaser.Scene {
                 }
                 TauriBridge.movePlayer(direction)
                     .then((updated) => {
-                        this.player.updateFromState(updated.x, updated.y, updated.direction);
+                        if (updated.mounted_vehicle !== undefined) {
+                            this.currentMountedVehicle = updated.mounted_vehicle || null;
+                            this.player.syncMountedVehicle(this.currentMountedVehicle, this.ui.getCurrentHour());
+                            this.ui.updateVehicleStatus(this.currentMountedVehicle);
+                        }
+                        this.player.updateFromState(updated.x, updated.y, updated.direction, this.ui.getCurrentHour());
                     })
                     .catch((err) => {
                         console.error(err);

@@ -11,6 +11,8 @@ import { MineScene } from './core/scenes/MineScene';
 import { WeddingScene } from './core/scenes/WeddingScene';
 import { RomanceScene } from './core/scenes/RomanceScene';
 import { PauseMenuScene } from './core/scenes/PauseMenuScene';
+import { HD2DPostFXPipeline } from './core/rendering/HD2DPostFXPipeline';
+import { HD2DSpritePipeline } from './core/rendering/HD2DSpritePipeline';
 
 /**
  * Pinenova — Entry point.
@@ -33,6 +35,7 @@ const config: Phaser.Types.Core.GameConfig = {
         pixelArt: true,
         antialias: false,
     },
+    pipeline: { HD2DPostFX: HD2DPostFXPipeline, HD2DSprite: HD2DSpritePipeline } as any,
     scale: {
         mode: Phaser.Scale.RESIZE,
         autoCenter: Phaser.Scale.CENTER_BOTH,

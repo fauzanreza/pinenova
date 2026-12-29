@@ -32,6 +32,9 @@ function resolveEntityTexture(definitionId: string, state: string): string {
     if (definitionId.includes('house.red')) return 'house_red';
     if (definitionId.includes('house.blue')) return 'house_blue';
     if (definitionId.includes('house.green')) return 'house_green';
+    if (definitionId.includes('prop.vehicle_car')) return 'vehicle_car';
+    if (definitionId.includes('prop.vehicle_motorbike')) return 'vehicle_motorbike';
+    if (definitionId.includes('prop.vehicle_horse')) return 'animal_horse';
     if (definitionId.includes('fence')) return 'prop_fence';
     if (definitionId.includes('torch')) return 'prop_torch';
     if (definitionId.includes('well')) return 'prop_well';
@@ -58,6 +61,8 @@ export class WorldObject {
     private entityId: string;
     private gridX: number;
     private gridY: number;
+    private hovered = false;
+    private playerNear = false;
 
     constructor(scene: Phaser.Scene, data: EntityData, tileSize: number) {
         this.entityId = data.entity_id;
@@ -83,7 +88,7 @@ export class WorldObject {
             this.sprite.setDepth(DepthManager.getEntityDepth(data.y));
         }
 
-        // Crisp high-DPI wooden nameplate above each house / Koperasi Desa / City building roof!
+        // Building nameplate stays HIDDEN by default (shows cleanly ONLY on hover or when player walks close!)
         if (isBuilding && data.state && data.state !== 'normal') {
             const isShop = data.definition_id.includes('structure.shop.');
             const isTall = data.definition_id.includes('city_tower') || data.definition_id.includes('city_hall');
@@ -99,7 +104,37 @@ export class WorldObject {
             this.nameplate.setOrigin(0.5, 1);
             this.nameplate.setScale(0.52);
             this.nameplate.setDepth(DepthManager.getEntityDepth(data.y) + 50);
+            this.nameplate.setVisible(false);
+
+            this.sprite.setInteractive({ useHandCursor: false });
+            this.sprite.on('pointerover', () => {
+                this.hovered = true;
+                this.refreshNameplateVisibility();
+            });
+            this.sprite.on('pointerout', () => {
+                this.hovered = false;
+                this.refreshNameplateVisibility();
+            });
         }
+    }
+
+    private refreshNameplateVisibility() {
+        if (!this.nameplate) return;
+        this.nameplate.setVisible(this.hovered || this.playerNear);
+    }
+
+    /** Called O(1) for nearby buildings when player moves. */
+    updateProximity(playerGridX: number, playerGridY: number) {
+        if (!this.nameplate) return;
+        const near = Math.hypot(this.gridX - playerGridX, this.gridY - playerGridY) <= 3.2;
+        if (near !== this.playerNear) {
+            this.playerNear = near;
+            this.refreshNameplateVisibility();
+        }
+    }
+
+    getSprite(): Phaser.GameObjects.Image {
+        return this.sprite;
     }
 
     /** O(1) in-place texture swap (e.g. crop growing from stage_0 to stage_1/stage_2). */

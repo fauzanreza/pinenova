@@ -57,7 +57,8 @@ Mulailah perjalananmu sebagai seorang perantau, bangun kehidupan dari bawah, ran
 - **Ekologi Siang vs Nokturnal, Berburu & Peternakan:**
   - Hewan diurnal (Sapi, Domba, Ayam, Kuda, Kelinci) merumput, minum di tepi air, berteduh saat hujan, dan tidur malam (`20:30–06:00`); makhluk nokturnal (**Burung Hantu**, **Serigala Rimba** yang takut api/obor, **Roh Hutan Wisp** penuntun tambang, dan **Slime Malam**) aktif di malam hari bersama kunang-kunang dan soundscape jangkrik/burung/hujan.
   - Berburu hewan untuk daging, kulit, wol, & bulu (lengkap resep masakan Steak, Ayam Panggang, Sup Domba, Keju, & Tas Kulit), atau giring hewan dengan pakan favorit ke dalam kandang pagar untuk **dijinakkan, dikawinkan (melahirkan anak hewan), diperah susunya, diambil telurnya, & dicukur wolnya**.
-- **Pencahayaan Malam *Soft Radial Gradient*:** Siang hari bersih alami, lalu saat senja hingga malam cahaya jendela rumah, lampu jalan, obor, dan api unggun menyala lembut dengan gradasi halus serta asap cerobong.
+- **Atmosfer HD-2D Sinematik (Post-FX 1-pass, $O(1)$):** *Tilt-shift* lembut, *glow* halus, kabut cakrawala, serta *color grading* lanskap alami yang menyesuaikan Fajar, Siang, Senja (*Golden Hour*), Malam bulan, dan Hujan. **Bayangan awan terkunci pada koordinat dunia** (bergerak pelan tertiup angin, tidak mengikuti kamera) dengan celah sorot matahari dan berkas cahaya yang jatuh ke tanah & bangunan. Jendela rumah hanya menyala di sore–malam; label bangunan hanya tampil saat didekati. Bayangan miring mengikuti jam matahari dan *rim light* otomatis untuk semua sprite (termasuk skin & aset mod).
+- **Sistem Tunggangan & Kendaraan Terpadu (`[V]` & `[R]`):** Konfigurasi berbasis JSON untuk **Kuda (termasuk Surya)** yang tangguh di padang & jalan desa (butuh pakan Apel/Gandum), **Motor Klasik** yang lincah di aspal kota, dan **Mobil Touring** berkecepatan tertinggi di jalan raya dengan *clearance check* & lampu sorot depan malam hari (butuh **Jerigen Bensin**), dilengkapi *dynamic chunk prefetch* (`7×7` chunk) saat berkendara kencang. Kuda memakai satu sprite 4 arah dengan animasi derap yang sama untuk kuda liar/NPC dan kuda tunggangan; mobil punya sprite depan, samping, dan belakang.
 - **Tambang Tebing Gunung & Gua Bawah Tanah Tak Terbatas (`[U]`):** Pahat tebing gunung di permukaan dengan Beliung, atau tekan **`[U]`** untuk turun ke **Gua Tambang Bawah Tanah** tak terbatas (Lantai `1` hingga tak terhingga) untuk menggali **Batu Bara**, **Biji Besi**, **Biji Emas** (Lt.5+), **Berlian Murni** (Lt.10+), **Kristal Aether** (Lt.20+), serta menempa **Beliung Besi** & **Pedang Besi**.
 
 ### 6. Kustomisasi Skin, Pengaturan GUI & Ekosistem Mod JSON
@@ -75,6 +76,7 @@ Mulailah perjalananmu sebagai seorang perantau, bangun kehidupan dari bawah, ran
 | **Klik Kiri / Spasi** | Tebang pohon, tambang batu/besi/tebing gunung, cangkul, tanam, siram, mancing, berburu/serang |
 | **Klik Kanan / F / P** | Masuk pintu rumah, buka Klinik, buka Menu Interaksi NPC/Pasangan, beri pakan/panen ternak |
 | **U** | Masuk / keluar **Gua Tambang Bawah Tanah** (saat dekat gunung/batu atau memegang Beliung) |
+| **V / R** | Naik atau parkir **Kuda / Motor Klasik / Mobil Touring** (`[V]`) • Isi Bensin / Pakan (`[R]`) |
 | **1 – 9 / Scroll Mouse** | Pilih slot Hotbar |
 | **E / Tombol `•••`** | Buka menu Tas, Crafting, Sosial, Misi, & Pasar/Bisnis |
 | **B** | Buka Layar Cetak Biru Arsitek |

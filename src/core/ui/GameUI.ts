@@ -52,6 +52,10 @@ import diamondIcon from '../../assets/stardew/items/diamond.png';
 import aetherCrystalIcon from '../../assets/stardew/items/aether_crystal.png';
 import ironPickaxeIcon from '../../assets/stardew/items/iron_pickaxe.png';
 import ironSwordIcon from '../../assets/stardew/items/iron_sword.png';
+import fuelCanIcon from '../../assets/stardew/items/fuel_can.png';
+import horseSaddleIcon from '../../assets/stardew/items/horse_saddle.png';
+import motorbikeKeyIcon from '../../assets/stardew/items/motorbike_key.png';
+import carKeyIcon from '../../assets/stardew/items/car_key.png';
 
 const ITEM_ICONS: Record<string, string> = {
     wood_axe: woodAxeIcon,
@@ -104,6 +108,10 @@ const ITEM_ICONS: Record<string, string> = {
     aether_crystal: aetherCrystalIcon,
     iron_pickaxe: ironPickaxeIcon,
     iron_sword: ironSwordIcon,
+    fuel_can: fuelCanIcon,
+    horse_saddle: horseSaddleIcon,
+    motorbike_key: motorbikeKeyIcon,
+    car_key: carKeyIcon,
 };
 
 export const STORAGE_UI_SCALE = 'pinenova_ui_scale';
@@ -967,6 +975,10 @@ export class GameUI {
             <button id="pn-btn-set-home" class="pn-btn" style="padding:2px 6px;font-size:11px;" title="Tetapkan lokasi ini sebagai Home Base">🏡</button>
             <button id="pn-btn-go-home" class="pn-btn pn-btn-green" style="padding:2px 6px;font-size:11px;" title="Fast Travel pulang ke Home Base">🧭 Pulang</button>
         </div>
+    </div>
+    <div id="pn-vehicle-row" style="display:none;margin-top:5px;padding:4px 7px;background:rgba(15,23,42,0.55);border:1px solid #38bdf8;border-radius:5px;font-size:11px;color:#e0f2fe;align-items:center;justify-content:space-between;gap:6px;">
+        <span id="pn-vehicle-label">🐎 Kuda</span>
+        <span id="pn-vehicle-energy" style="font-weight:700;color:#fde047;">100%</span>
     </div>
 </div>
 
@@ -2685,6 +2697,26 @@ export class GameUI {
         const festTag = this.isFestivalDay() ? ' 🏮 FESTIVAL!' : '';
         this.timeEl.textContent = `${seasonTag} • Hari ${day} • ${timeStr} [${period}]${festTag}`;
         this.coordsEl.textContent = `(${x}, ${y})`;
+    }
+
+    updateVehicleStatus(vehicle: import('../utils/TauriBridge').VehicleState | null | undefined) {
+        const row = this.root.querySelector('#pn-vehicle-row') as HTMLElement | null;
+        if (!row) return;
+        if (!vehicle) {
+            row.style.display = 'none';
+            return;
+        }
+        row.style.display = 'flex';
+        const icon = vehicle.kind === 'car' ? '🚗' : vehicle.kind === 'motorbike' ? '🛵' : '🐎';
+        const pct = Math.max(0, Math.min(100, Math.round((vehicle.energy / Math.max(1, vehicle.max_energy)) * 100)));
+        const fuelName = vehicle.kind === 'horse' ? 'Stamina' : 'Bensin';
+        const lbl = this.root.querySelector('#pn-vehicle-label');
+        const nrg = this.root.querySelector('#pn-vehicle-energy') as HTMLElement | null;
+        if (lbl) lbl.textContent = `${icon} ${vehicle.name} ([V] Parkir • [R] Isi)`;
+        if (nrg) {
+            nrg.textContent = `${fuelName} ${pct}%`;
+            nrg.style.color = pct <= 20 ? '#f87171' : '#fde047';
+        }
     }
 
     updateInventory(inv: Array<InventorySlot | null>, selectedSlot: number) {

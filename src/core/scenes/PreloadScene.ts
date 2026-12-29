@@ -90,6 +90,8 @@ import mobSlime from '../../assets/stardew/mob_slime.png';
 import mobWolf from '../../assets/stardew/mob_wolf.png';
 import mobWisp from '../../assets/stardew/mob_wisp.png';
 import animalOwl from '../../assets/stardew/animal_owl.png';
+import vehicleMotorbike from '../../assets/stardew/vehicle_motorbike.png';
+import vehicleCar from '../../assets/stardew/vehicle_car.png';
 
 // Tool & food sprites for in-world swing/eat animations
 import woodAxeImg from '../../assets/stardew/items/wood_axe.png';
@@ -123,7 +125,7 @@ import animalChicken from '../../assets/stardew/animal_chicken.png';
 import animalCow from '../../assets/stardew/animal_cow.png';
 import animalSheep from '../../assets/stardew/animal_sheep.png';
 import animalRabbit from '../../assets/stardew/animal_rabbit.png';
-import animalHorse from '../../assets/stardew/animal_horse.png';
+import mountHorse from '../../assets/stardew/mount_horse.png';
 
 export class PreloadScene extends Phaser.Scene {
     constructor() {
@@ -255,11 +257,14 @@ export class PreloadScene extends Phaser.Scene {
         this.load.spritesheet('animal_cow', animalCow, { frameWidth: 32, frameHeight: 32 });
         this.load.spritesheet('animal_sheep', animalSheep, { frameWidth: 32, frameHeight: 32 });
         this.load.spritesheet('animal_rabbit', animalRabbit, { frameWidth: 32, frameHeight: 32 });
-        this.load.spritesheet('animal_horse', animalHorse, { frameWidth: 32, frameHeight: 32 });
+        this.load.spritesheet('animal_horse', mountHorse, { frameWidth: 64, frameHeight: 48 });
         this.load.spritesheet('mob_slime', mobSlime, { frameWidth: 32, frameHeight: 32 });
         this.load.spritesheet('mob_wolf', mobWolf, { frameWidth: 32, frameHeight: 32 });
         this.load.spritesheet('mob_wisp', mobWisp, { frameWidth: 32, frameHeight: 32 });
         this.load.spritesheet('animal_owl', animalOwl, { frameWidth: 32, frameHeight: 32 });
+        this.load.spritesheet('vehicle_motorbike', vehicleMotorbike, { frameWidth: 32, frameHeight: 32 });
+        this.load.spritesheet('vehicle_car', vehicleCar, { frameWidth: 64, frameHeight: 64 });
+        this.load.spritesheet('mount_horse', mountHorse, { frameWidth: 64, frameHeight: 48 });
     }
 
     async create() {

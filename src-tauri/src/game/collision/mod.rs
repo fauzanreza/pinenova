@@ -19,6 +19,7 @@ pub fn is_entity_walkthrough(definition_id: &str) -> bool {
         || definition_id.contains("crop")
         || definition_id.contains("fern")
         || definition_id.contains("mushroom")
+        || definition_id.contains("prop.vehicle_")
 }
 
 /// Checks whether any solid entity blocks the target cell `(x, y)`.

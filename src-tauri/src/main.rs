@@ -345,6 +345,7 @@ fn main() {
             commands::world_api::get_entities,
             commands::world_api::get_game_time,
             commands::interaction::interact,
+            commands::interaction::engage_npc,
             commands::save::get_worlds,
             commands::save::create_world,
             commands::save::delete_world,
@@ -400,6 +401,8 @@ fn main() {
             commands::building::set_home_base,
             commands::mine::get_mine_floor,
             commands::mine::mine_break_tile,
+            commands::vehicle::toggle_mount_vehicle,
+            commands::vehicle::refuel_mounted_vehicle,
             commands::building::fast_travel_home,
         ])
         .run(tauri::generate_context!())

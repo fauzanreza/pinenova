@@ -135,6 +135,20 @@ export class SoundFX {
         this.tone(860, 620, 0.28, 'sine', 0.026, 0.32);
     }
 
+    /** Crisp procedural hoof clip-clop (horse) or warm engine thrum (motorbike/car)! */
+    static playVehicleStep(kind: string) {
+        if (kind === 'horse') {
+            this.tone(210, 140, 0.035, 'triangle', 0.028, 0.0);
+            this.tone(260, 170, 0.035, 'triangle', 0.024, 0.055);
+        } else if (kind === 'motorbike') {
+            const p = 95 + Math.random() * 18;
+            this.tone(p, p * 1.12, 0.055, 'sawtooth', 0.016, 0.0);
+        } else {
+            const p = 68 + Math.random() * 12;
+            this.tone(p, p * 1.08, 0.06, 'triangle', 0.018, 0.0);
+        }
+    }
+
     /** Deep atmospheric distant thunder rumble synced with storm lightning! */
     static playThunder() {
         const ctx = this.getCtx();

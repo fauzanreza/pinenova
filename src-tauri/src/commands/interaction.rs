@@ -48,7 +48,9 @@ pub fn interact(state: State<'_, GameState>) -> InteractionResult {
             let npc = &mut npcs[idx];
             npc.face_towards(player.x, player.y);
             npc.state = "idle".to_string();
-            npc.pause_timer = 3.5;
+            npc.pause_timer = npc.pause_timer.max(6.5);
+            npc.attentive_timer = npc.attentive_timer.max(8.0);
+            npc.attentive_cooldown = 0.0;
 
             // Gift-giving to villagers!
             if !npc.is_animal {
@@ -208,4 +210,27 @@ pub fn interact(state: State<'_, GameState>) -> InteractionResult {
 
     let mut entities = state.entities.lock().unwrap();
     interaction::try_interact(&player, &mut entities)
+}
+
+/// Tauri command: engage_npc
+/// Tells a nearby NPC to politely pause, face the player, and pay attention while the player
+/// browses conversation topics (never walking away mid-menu!).
+#[tauri::command]
+pub fn engage_npc(state: State<'_, GameState>, entity_id: String, duration_secs: f32) -> bool {
+    let player = state.player.lock().unwrap().clone();
+    let mut npcs = state.npcs.lock().unwrap();
+    if let Some(npc) = npcs.iter_mut().find(|n| n.entity_id == entity_id) {
+        let clamped = duration_secs.clamp(0.0, 20.0);
+        if clamped > 0.0 {
+            npc.face_towards(player.x, player.y);
+            npc.state = "idle".to_string();
+            npc.attentive_timer = clamped;
+            npc.attentive_cooldown = 0.0;
+            npc.pause_timer = npc.pause_timer.max(clamped.min(4.0));
+        } else {
+            npc.attentive_timer = 0.0;
+        }
+        return true;
+    }
+    false
 }

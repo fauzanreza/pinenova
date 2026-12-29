@@ -17,6 +17,7 @@ export class Npc {
     private tileSize: number;
     private spriteKey: string;
     private isAnimal: boolean;
+    private isHorse: boolean;
     private isChild: boolean;
 
     private targetGridX: number;
@@ -37,6 +38,7 @@ export class Npc {
             this.spriteKey.startsWith('mob_') ||
             state.definition_id.includes('animal') ||
             state.definition_id.includes('mob');
+        this.isHorse = this.spriteKey === 'animal_horse';
         this.isChild = !this.isAnimal && state.age_stage === 'child';
         this.targetGridX = state.x;
         this.targetGridY = state.y;
@@ -55,7 +57,7 @@ export class Npc {
         }
 
         if (this.isAnimal) {
-            if (this.currentDirection === 'west') {
+            if (this.currentDirection === 'west' && !this.isHorse) {
                 this.sprite.setFlipX(true);
             }
         } else {
@@ -75,6 +77,22 @@ export class Npc {
     }
 
     private ensureAnimations() {
+        if (this.isHorse) {
+            // 16-frame horse gait sheet: south 0-3, west 4-7, east 8-11, north 12-15 (same layout as the rideable mount!)
+            const hdirs = ['south', 'west', 'east', 'north'];
+            hdirs.forEach((dir, i) => {
+                const key = `${this.spriteKey}_walk_${dir}`;
+                if (!this.scene.anims.exists(key)) {
+                    this.scene.anims.create({
+                        key,
+                        frames: this.scene.anims.generateFrameNumbers(this.spriteKey, { start: i * 4, end: i * 4 + 3 }),
+                        frameRate: 9,
+                        repeat: -1,
+                    });
+                }
+            });
+            return;
+        }
         if (this.isAnimal) {
             const key = `${this.spriteKey}_walk`;
             if (!this.scene.anims.exists(key)) {
@@ -340,7 +358,8 @@ export class Npc {
                 this.sprite.setScale(targetScale);
                 this.syncAttachments();
             }
-            if (state.direction === 'west') this.sprite.setFlipX(true);
+            if (this.isHorse) this.sprite.setFlipX(false);
+            else if (state.direction === 'west') this.sprite.setFlipX(true);
             else if (state.direction === 'east') this.sprite.setFlipX(false);
 
             // Living Wildlife Micro-Expressions: sleep Zzz, alert '?', gentle graze bob, glowing wisp pulse!
@@ -415,7 +434,7 @@ export class Npc {
             this.moveTween.stop();
         }
 
-        const animKey = this.isAnimal
+        const animKey = this.isAnimal && !this.isHorse
             ? `${this.spriteKey}_walk`
             : `${this.spriteKey}_walk_${state.direction}`;
         this.sprite.play(animKey, true);
@@ -505,7 +524,7 @@ export class Npc {
     }
 
     private getIdleFrame(direction: string): number {
-        if (this.isAnimal) return 0;
+        if (this.isAnimal && !this.isHorse) return 0;
         switch (direction) {
             case 'south': return 0;
             case 'west': return 4;

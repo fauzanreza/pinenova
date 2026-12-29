@@ -1,0 +1,56 @@
+[
+  {
+    "kind": "horse",
+    "name": "Kuda Tunggangan",
+    "base_move_delay_ms": 88,
+    "max_energy": 100.0,
+    "energy_cost_per_step": 0.25,
+    "energy_label": "Stamina Pakan",
+    "fuel_items": ["apple", "wheat", "berry"],
+    "wide_clearance": false,
+    "terrain_modifiers": {
+      "grass": 1.05,
+      "dirt": 1.05,
+      "road": 1.12,
+      "sand": 0.92,
+      "asphalt": 0.95,
+      "sidewalk": 0.95
+    }
+  },
+  {
+    "kind": "motorbike",
+    "name": "Motor Klasik",
+    "base_move_delay_ms": 62,
+    "max_energy": 100.0,
+    "energy_cost_per_step": 0.22,
+    "energy_label": "Bensin",
+    "fuel_items": ["fuel_can"],
+    "wide_clearance": false,
+    "terrain_modifiers": {
+      "asphalt": 1.18,
+      "road": 1.08,
+      "sidewalk": 1.02,
+      "dirt": 0.78,
+      "grass": 0.70,
+      "sand": 0.58
+    }
+  },
+  {
+    "kind": "car",
+    "name": "Mobil Touring",
+    "base_move_delay_ms": 48,
+    "max_energy": 120.0,
+    "energy_cost_per_step": 0.28,
+    "energy_label": "Bensin",
+    "fuel_items": ["fuel_can"],
+    "wide_clearance": true,
+    "terrain_modifiers": {
+      "asphalt": 1.24,
+      "road": 1.10,
+      "sidewalk": 0.92,
+      "dirt": 0.65,
+      "grass": 0.54,
+      "sand": 0.46
+    }
+  }
+]
