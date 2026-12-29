@@ -1,5 +1,6 @@
 import * as Phaser from 'phaser';
 import { DepthManager } from '../rendering/DepthManager';
+import { attachHD2DEntity, HD2DEntityHandle } from '../rendering/HD2DSpritePipeline';
 import { NpcState } from '../utils/TauriBridge';
 
 /**
@@ -28,6 +29,7 @@ export class Npc {
     private lastSpeechSeq: number = 0;
     private lastEmote: string = '';
     private readonly STEP_DURATION_MS = 380;
+    private hd2dHandle: HD2DEntityHandle | null = null;
 
     constructor(scene: Phaser.Scene, state: NpcState, tileSize: number) {
         this.scene = scene;
@@ -73,7 +75,34 @@ export class Npc {
             this.nameLabel.setDepth(DepthManager.getEntityDepth(state.y, 2));
         }
 
+        // Pooled HD-2D contact AO + dynamic directional cast shadow for every villager & animal!
+        const cWidth = this.isHorse ? 34 : this.spriteKey.includes('cow') || this.spriteKey.includes('deer') ? 26 : this.isAnimal ? 14 : 16;
+        const cHeight = this.isHorse ? 9 : this.spriteKey.includes('cow') || this.spriteKey.includes('deer') ? 7 : 5;
+        this.hd2dHandle = attachHD2DEntity(scene, this.sprite, {
+            castShadow: true,
+            contactShadow: true,
+            contactWidth: cWidth,
+            contactHeight: cHeight,
+            shadowOffsetY: this.isAnimal ? -1 : -2,
+        });
+
         this.ensureAnimations();
+    }
+
+    getSprite(): Phaser.GameObjects.Sprite {
+        return this.sprite;
+    }
+
+    /** Updates this NPC/animal's pooled deep-indigo cast shadow & contact AO (O(1)). */
+    updateHD2D(hour: number, weather: string) {
+        if (!this.hd2dHandle) return;
+        const isNight = hour >= 19.2 || hour < 5.3;
+        const isGolden = hour >= 16.0;
+        const sunDelta = Phaser.Math.Clamp((hour - 12.2) / 6.2, -1, 1);
+        const tint = isGolden ? 0x322048 : 0x1e2b42;
+        const alpha = isNight || weather === 'storm' ? 0 : weather === 'rain' ? 0.17 : isGolden ? 0.35 : 0.30;
+        const contactAlpha = isNight ? 0.23 : weather === 'rain' ? 0.27 : 0.39;
+        this.hd2dHandle.update(sunDelta, alpha, tint, contactAlpha);
     }
 
     private ensureAnimations() {
@@ -538,6 +567,8 @@ export class Npc {
         if (this.moveTween) this.moveTween.stop();
         if (this.idleTimer) this.idleTimer.remove(false);
         this.clearSpeechBubble();
+        this.hd2dHandle?.destroy();
+        this.hd2dHandle = null;
         this.sprite.destroy();
         if (this.nameLabel) this.nameLabel.destroy();
     }

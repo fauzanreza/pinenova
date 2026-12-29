@@ -475,6 +475,13 @@ impl NpcData {
         else if key.contains("chicken") { "chicken" }
         else if key.contains("rabbit") { "rabbit" }
         else if key.contains("horse") { "horse" }
+        else if key.contains("cat") { "cat" }
+        else if key.contains("dog") { "dog" }
+        else if key.contains("bird") { "bird" }
+        else if key.contains("duck") { "duck" }
+        else if key.contains("deer") { "deer" }
+        else if key.contains("fox") { "fox" }
+        else if key.contains("goat") { "goat" }
         else if key.contains("wolf") { "wolf" }
         else if key.contains("wisp") { "wisp" }
         else if key.contains("owl") { "owl" }
@@ -486,22 +493,29 @@ impl NpcData {
         match Self::species_from_key(key) {
             "cow" => 45.0,
             "horse" => 50.0,
+            "deer" => 38.0,
             "wolf" => 42.0,
-            "wisp" => 25.0,
-            "owl" => 22.0,
+            "dog" => 35.0,
+            "goat" => 32.0,
             "sheep" => 30.0,
             "slime" => 30.0,
-            "chicken" | "rabbit" => 20.0,
+            "fox" => 26.0,
+            "wisp" => 25.0,
+            "cat" => 24.0,
+            "owl" | "duck" => 22.0,
+            "chicken" | "rabbit" | "bird" => 20.0,
             _ => 25.0,
         }
     }
 
     pub fn species_favorite_feed(key: &str) -> (&'static str, &'static str) {
         match Self::species_from_key(key) {
-            "cow" | "sheep" => ("wheat", "Gandum Panen"),
-            "chicken" => ("wheat_seed", "Benih Gandum"),
-            "horse" => ("apple", "Apel Hutan"),
-            "rabbit" => ("berry", "Beri Segar"),
+            "cow" | "sheep" | "goat" => ("wheat", "Gandum Panen"),
+            "chicken" | "duck" | "bird" => ("wheat_seed", "Benih Gandum"),
+            "horse" | "deer" => ("apple", "Apel Hutan"),
+            "rabbit" | "fox" => ("berry", "Beri Segar"),
+            "cat" => ("milk", "Susu Sapi Segar"),
+            "dog" => ("bread", "Roti Hangat"),
             _ => ("wheat", "Gandum Panen"),
         }
     }
@@ -523,7 +537,14 @@ impl NpcData {
         let (name, sprite, sound) = match species {
             "cow" => ("Anak Sapi", "animal_cow", "Mooo kecil! 🐮💕"),
             "sheep" => ("Anak Domba", "animal_sheep", "Mbeee kecil! 🐑💕"),
+            "goat" => ("Anak Kambing", "animal_goat", "Mbekk kecil! 🐐💕"),
             "chicken" => ("Anak Ayam", "animal_chicken", "Ciap ciap! 🐤💕"),
+            "duck" => ("Anak Bebek", "animal_duck", "Kwek kecil! 🦆💕"),
+            "bird" => ("Anak Burung", "animal_bird", "Cuit cuit! 🐦💕"),
+            "cat" => ("Anak Kucing", "animal_cat", "Meow kecil~ 🐱💕"),
+            "dog" => ("Anak Anjing", "animal_dog", "Guk kecil~ 🐶💕"),
+            "deer" => ("Anak Rusa", "animal_deer", "*tatapan polos lembut* 🦌💕"),
+            "fox" => ("Anak Rubah", "animal_fox", "Yip yip~ 🦊💕"),
             "horse" => ("Anak Kuda", "animal_horse", "Hiii kecil! 🐴💕"),
             _ => ("Anak Kelinci", "animal_rabbit", "Cit cit! 🐰💕"),
         };
@@ -1096,7 +1117,7 @@ impl NpcData {
             if self.breed_cooldown > 0.0 {
                 self.breed_cooldown = (self.breed_cooldown - dt).max(0.0);
             }
-            if !self.is_baby_animal && !self.produce_ready && matches!(self.animal_species(), "cow" | "sheep" | "chicken") {
+            if !self.is_baby_animal && !self.produce_ready && matches!(self.animal_species(), "cow" | "sheep" | "chicken" | "goat" | "duck") {
                 self.produce_timer -= dt;
                 if self.produce_timer <= 0.0 {
                     self.produce_ready = true;
@@ -1401,7 +1422,7 @@ pub fn simulate_village_day(npcs: &mut Vec<NpcData>, seed: u32, terrain_type: &s
                 npc.animal_hp = max_hp;
                 news.push(format!("🐾 {} telah tumbuh dewasa di peternakanmu!", npc.name));
             }
-            if !npc.is_baby_animal && matches!(npc.animal_species(), "cow" | "sheep" | "chicken") {
+            if !npc.is_baby_animal && matches!(npc.animal_species(), "cow" | "sheep" | "chicken" | "goat" | "duck") {
                 npc.produce_ready = true;
             }
             continue;
@@ -1806,9 +1827,11 @@ pub fn ensure_village_npcs_for_region(
         npcs.push(villager);
     }
 
-    // 2 farm animals per discovered village
+    // Farm & village companion animals per discovered village (cats & dogs ONLY live in villages/cities!)
     let (ax1, ay1) = find_walkable_near(seed, terrain_type, vx - 3, vy + 3);
     let (ax2, ay2) = find_walkable_near(seed, terrain_type, vx + 3, vy + 3);
+    let (ax3, ay3) = find_walkable_near(seed, terrain_type, vx - 1, vy + 2);
+    let (ax4, ay4) = find_walkable_near(seed, terrain_type, vx + 2, vy + 1);
     let a1_id = format!("animal_{}_1", vtag);
     if !npcs.iter().any(|n| n.entity_id == a1_id) {
         npcs.push(NpcData::new_animal(&a1_id, "Ayam", "animal_chicken", ax1, ay1, vec!["Petok petok~ ♥".into()]));
@@ -1816,6 +1839,18 @@ pub fn ensure_village_npcs_for_region(
     let a2_id = format!("animal_{}_2", vtag);
     if !npcs.iter().any(|n| n.entity_id == a2_id) {
         npcs.push(NpcData::new_animal(&a2_id, "Domba", "animal_sheep", ax2, ay2, vec!["Mbeee~ ♥".into()]));
+    }
+    let a3_id = format!("animal_{}_cat", vtag);
+    if !npcs.iter().any(|n| n.entity_id == a3_id) {
+        let mut cat = NpcData::new_animal(&a3_id, "Kucing Desa", "animal_cat", ax3, ay3, vec!["Meow~ *menggesek kaki ramah* 🐱♥".into(), "*mendengkur hangat di dekat rumah* 🐱".into()]);
+        cat.is_tamed = true;
+        npcs.push(cat);
+    }
+    let a4_id = format!("animal_{}_dog", vtag);
+    if !npcs.iter().any(|n| n.entity_id == a4_id) {
+        let mut dog = NpcData::new_animal(&a4_id, "Anjing Desa", "animal_dog", ax4, ay4, vec!["Guk guk! *mengibaskan ekor senang* 🐶♥".into()]);
+        dog.is_tamed = true;
+        npcs.push(dog);
     }
 }
 
@@ -1841,6 +1876,11 @@ pub fn spawn_default_npcs_for_mode(seed: u32, terrain_type: &str, structure_type
             NpcData::new_animal("animal_rabbit_2", "Kelinci Liar", "animal_rabbit", -3, -4, vec!["*telinga bergerak lucu* ♥".into()]),
             NpcData::new_animal("animal_sheep_1", "Domba Gunung", "animal_sheep", 6, -3, vec!["Mbeee~ ♥".into()]),
             NpcData::new_animal("animal_chicken_1", "Ayam Hutan", "animal_chicken", -6, -2, vec!["Petok petok~ ♥".into()]),
+            NpcData::new_animal("animal_deer_1", "Rusa Hutan", "animal_deer", 8, 4, vec!["*rusa berdiri anggun di padang* 🦌✨".into()]),
+            NpcData::new_animal("animal_fox_1", "Rubah Rimba", "animal_fox", -7, 5, vec!["Yip~ *ekor berbulu mengibas* 🦊".into()]),
+            NpcData::new_animal("animal_bird_1", "Burung Biru", "animal_bird", 3, -6, vec!["Cuit cuit~ 🐦✨".into()]),
+            NpcData::new_animal("animal_duck_1", "Bebek Liar", "animal_duck", -4, -6, vec!["Kwek kwek~ 🦆".into()]),
+            NpcData::new_animal("animal_goat_1", "Kambing Gunung", "animal_goat", 7, -5, vec!["Mbekk~ 🐐".into()]),
         ];
         for (idx, (ox, oy)) in [(-11, -9), (12, 10), (-10, 11)].iter().enumerate() {
             let (sx, sy) = find_walkable_near(seed, terrain_type, *ox, *oy);
@@ -2078,10 +2118,22 @@ pub fn spawn_default_npcs_for_mode(seed: u32, terrain_type: &str, structure_type
             },
         ];
 
-        // Friendly park animals + outskirts slimes
+        // Friendly city park animals & pets (cats & dogs ONLY roam in villages/cities!)
         list.push(NpcData::new_animal("animal_rabbit_1", "Kelinci Taman", "animal_rabbit", -5, -5, vec!["*lompat lucu di taman kota* ♥".into()]));
         list.push(NpcData::new_animal("animal_rabbit_2", "Kelinci Taman", "animal_rabbit", 5, 5, vec!["*mengendus bunga taman* ♥".into()]));
         list.push(NpcData::new_animal("animal_horse_city", "Kuda Kota", "animal_horse", -11, -5, vec!["*meringkik gagah di tepi boulevard* 🐴♥".into()]));
+        let mut c_cat1 = NpcData::new_animal("animal_cat_city_1", "Kucing Kota", "animal_cat", -3, 3, vec!["Meow~ *berjemur di trotoar hangat* 🐱♥".into()]);
+        c_cat1.is_tamed = true;
+        list.push(c_cat1);
+        let mut c_cat2 = NpcData::new_animal("animal_cat_city_2", "Kucing Kafe", "animal_cat", 6, -4, vec!["Purrr~ *suka susu hangat dari kafe* 🐱".into()]);
+        c_cat2.is_tamed = true;
+        list.push(c_cat2);
+        let mut c_dog = NpcData::new_animal("animal_dog_city", "Anjing Taman", "animal_dog", 2, 4, vec!["Guk guk! *menjaga taman kota* 🐶♥".into()]);
+        c_dog.is_tamed = true;
+        list.push(c_dog);
+        list.push(NpcData::new_animal("animal_bird_city_1", "Burung Taman", "animal_bird", -4, -3, vec!["Cuit cuit~ 🐦✨".into()]));
+        list.push(NpcData::new_animal("animal_bird_city_2", "Burung Taman", "animal_bird", 4, 2, vec!["*berkicau riang di pohon taman* 🐦".into()]));
+        list.push(NpcData::new_animal("animal_duck_city", "Bebek Kolam", "animal_duck", -6, 5, vec!["Kwek kwek~ 🦆".into()]));
         for (idx, (ox, oy)) in [(-24, -18), (24, 18), (-24, 20)].iter().enumerate() {
             let (sx, sy) = find_walkable_near(seed, terrain_type, *ox, *oy);
             let mut slime = NpcData::new_animal(
@@ -2450,13 +2502,24 @@ pub fn spawn_default_npcs_for_mode(seed: u32, terrain_type: &str, structure_type
         ],
     ));
 
-    // Farm & meadow animals
+    // Farm, meadow & village companion animals (cats & dogs ONLY live in villages/cities!)
     list.push(NpcData::new_animal("animal_chicken_1", "Ayam", "animal_chicken", c1x, c1y, vec!["Petok petok~ ♥".into()]));
     list.push(NpcData::new_animal("animal_chicken_2", "Ayam", "animal_chicken", c2x, c2y, vec!["Kukuru~ ♥".into()]));
     list.push(NpcData::new_animal("animal_cow_1", "Sapi", "animal_cow", cow_x, cow_y, vec!["Moooo~ ♥".into()]));
     list.push(NpcData::new_animal("animal_sheep_1", "Domba", "animal_sheep", sh_x, sh_y, vec!["Mbeee~ ♥".into()]));
+    list.push(NpcData::new_animal("animal_goat_1", "Kambing", "animal_goat", sh_x + 2, sh_y, vec!["Mbekk~ 🐐♥".into()]));
+    list.push(NpcData::new_animal("animal_duck_1", "Bebek", "animal_duck", c1x - 2, c1y + 1, vec!["Kwek kwek~ 🦆♥".into()]));
+    list.push(NpcData::new_animal("animal_bird_1", "Burung Biru", "animal_bird", cx - 2, cy - 3, vec!["Cuit cuit~ 🐦✨".into()]));
     list.push(NpcData::new_animal("animal_rabbit_1", "Kelinci", "animal_rabbit", rb1_x, rb1_y, vec!["*lompat senang* ♥".into()]));
     list.push(NpcData::new_animal("animal_rabbit_2", "Kelinci", "animal_rabbit", rb2_x, rb2_y, vec!["*telinga bergerak lucu* ♥".into()]));
+    let (cat_x, cat_y) = find_walkable_near(seed, terrain_type, cx - 1, cy + 2);
+    let mut v_cat = NpcData::new_animal("animal_cat_village", "Kucing Desa", "animal_cat", cat_x, cat_y, vec!["Meow~ *menggesek kaki hangat* 🐱♥".into(), "*tidur siang di halaman desa* 🐱".into()]);
+    v_cat.is_tamed = true;
+    list.push(v_cat);
+    let (dog_x, dog_y) = find_walkable_near(seed, terrain_type, cx + 2, cy + 2);
+    let mut v_dog = NpcData::new_animal("animal_dog_village", "Anjing Desa", "animal_dog", dog_x, dog_y, vec!["Guk guk! *setia menjaga desa* 🐶♥".into()]);
+    v_dog.is_tamed = true;
+    list.push(v_dog);
 
     // Bouncy Slime Mobs roaming the forest outskirts (defeat with Sword for Slime Gel & Gold!)
     for (idx, (ox, oy)) in [(-9, -7), (10, 8), (-8, 9)].iter().enumerate() {
@@ -2588,14 +2651,24 @@ pub fn tick_wildlife_ecosystem(
             }
         } else {
             let roll: f32 = rng.gen();
-            let (name, sprite, sound) = if roll < 0.28 {
+            let (name, sprite, sound) = if roll < 0.16 {
                 ("Sapi Liar", "animal_cow", "Moooo~ 🐮 (Beri Gandum untuk menjinakkan & membiakkan!)")
-            } else if roll < 0.54 {
+            } else if roll < 0.30 {
                 ("Domba Liar", "animal_sheep", "Mbeee~ 🐑 (Beri Gandum atau cukur wolnya!)")
-            } else if roll < 0.78 {
+            } else if roll < 0.42 {
+                ("Kambing Gunung", "animal_goat", "Mbekk~ 🐐 (Beri Gandum untuk susu segar!)")
+            } else if roll < 0.56 {
                 ("Ayam Hutan", "animal_chicken", "Petok petok~ 🐔 (Beri Benih Gandum untuk beternak!)")
-            } else if roll < 0.92 {
+            } else if roll < 0.67 {
+                ("Bebek Liar", "animal_duck", "Kwek kwek~ 🦆 (Suka Benih Gandum!)")
+            } else if roll < 0.78 {
+                ("Burung Biru", "animal_bird", "Cuit cuit~ 🐦✨")
+            } else if roll < 0.87 {
                 ("Kelinci Liar", "animal_rabbit", "*lompat lincah* 🐰 (Suka Beri Segar!)")
+            } else if roll < 0.92 {
+                ("Rubah Rimba", "animal_fox", "Yip~ 🦊 (Lincah & suka Beri Segar!)")
+            } else if roll < 0.97 {
+                ("Rusa Hutan", "animal_deer", "*rusa anggun mengendus angin* 🦌✨ (Suka Apel Hutan!)")
             } else {
                 ("Kuda Liar", "animal_horse", "Hiiii~ 🐴 (Suka Apel Hutan!)")
             };

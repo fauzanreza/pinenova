@@ -1,6 +1,6 @@
 [package]
 name = "pinenova"
-version = "1.0.0"
+version = "1.0.1"
 description = "Pinenova - Life Simulation / Management RPG"
 authors = ["Pinenova Team"]
 edition = "2021"

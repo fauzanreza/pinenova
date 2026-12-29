@@ -152,7 +152,7 @@ export interface HD2DEntityOptions {
 export interface HD2DEntityHandle {
     castShadow?: Phaser.GameObjects.Image;
     contactShadow?: Phaser.GameObjects.Ellipse;
-    update: (sunDelta: number, shadowAlpha: number) => void;
+    update: (sunDelta: number, shadowAlpha: number, tintColor?: number, contactAlpha?: number) => void;
     destroy: () => void;
 }
 
@@ -205,9 +205,9 @@ export function attachHD2DEntity(
         }
         castImg
             .setOrigin(0.5, 1.0)
-            .setTintFill(0x4a6580)
-            .setAlpha(0.30)
-            .setScale(sprite.scaleX, -Math.abs(sprite.scaleY) * 0.42)
+            .setTintFill(0x1e2b42)
+            .setAlpha(0.44)
+            .setScale(sprite.scaleX, -Math.abs(sprite.scaleY) * 0.46)
             .setDepth(-465);
     }
 
@@ -218,39 +218,69 @@ export function attachHD2DEntity(
             contactEll = pooled
                 .setPosition(sprite.x, sprite.y + shadowOffsetY)
                 .setSize(contactWidth, contactHeight)
+                .setFillStyle(0x162032, 0.54)
                 .setActive(true)
                 .setVisible(true);
         } else {
-            contactEll = scene.add.ellipse(sprite.x, sprite.y + shadowOffsetY, contactWidth, contactHeight, 0x4a6580, 0.34);
+            contactEll = scene.add.ellipse(sprite.x, sprite.y + shadowOffsetY, contactWidth, contactHeight, 0x162032, 0.54);
         }
         contactEll.setDepth(-462);
     }
 
-    const update = (sunDelta: number, shadowAlpha: number) => {
+    let lastContactAlpha = -1;
+    let lastTintColor = -1;
+    let lastPosX = Number.NaN;
+    let lastPosY = Number.NaN;
+    let lastSunDelta = Number.NaN;
+    let lastShadowAlpha = -1;
+
+    const update = (sunDelta: number, shadowAlpha: number, tintColor: number = 0x1e2b42, contactAlpha: number = 0.54) => {
         if (!sprite.active || !sprite.visible) {
             castImg?.setVisible(false);
             contactEll?.setVisible(false);
             return;
         }
+        const sx = sprite.x;
+        const sy = sprite.y + shadowOffsetY;
+        const moved = sx !== lastPosX || sy !== lastPosY;
+        const sunChanged = Math.abs(sunDelta - lastSunDelta) > 0.004 || Math.abs(shadowAlpha - lastShadowAlpha) > 0.005;
+
         if (contactEll) {
-            contactEll.setVisible(true).setPosition(sprite.x, sprite.y + shadowOffsetY);
+            if (!contactEll.visible) contactEll.setVisible(true);
+            if (moved) contactEll.setPosition(sx, sy);
+            if (Math.abs(contactAlpha - lastContactAlpha) > 0.005) {
+                contactEll.setFillStyle(0x162032, contactAlpha);
+                lastContactAlpha = contactAlpha;
+            }
         }
         if (castImg) {
             const vis = shadowAlpha > 0.02;
-            castImg.setVisible(vis);
+            if (castImg.visible !== vis) castImg.setVisible(vis);
             if (vis) {
-                if (castImg.texture.key !== sprite.texture.key || castImg.frame.name !== sprite.frame.name) {
+                const texChanged =
+                    castImg.texture.key !== sprite.texture.key || castImg.frame.name !== sprite.frame.name;
+                if (texChanged) {
                     castImg.setTexture(sprite.texture.key, sprite.frame?.name);
                 }
-                const skewAngle = Phaser.Math.Clamp(sunDelta * 26, -28, 28);
-                castImg
-                    .setPosition(sprite.x + sunDelta * 6, sprite.y + shadowOffsetY)
-                    .setAngle(skewAngle)
-                    .setFlipX(sprite.flipX)
-                    .setScale(sprite.scaleX * (1 + Math.abs(sunDelta) * 0.14), -Math.abs(sprite.scaleY) * 0.42)
-                    .setAlpha(shadowAlpha);
+                if (tintColor !== lastTintColor) {
+                    castImg.setTintFill(tintColor);
+                    lastTintColor = tintColor;
+                }
+                if (moved || sunChanged || texChanged) {
+                    const skewAngle = Phaser.Math.Clamp(sunDelta * 30, -32, 32);
+                    castImg
+                        .setPosition(sx + sunDelta * 8, sy)
+                        .setAngle(skewAngle)
+                        .setFlipX(sprite.flipX)
+                        .setScale(sprite.scaleX * (1 + Math.abs(sunDelta) * 0.18), -Math.abs(sprite.scaleY) * 0.46)
+                        .setAlpha(shadowAlpha);
+                }
             }
         }
+        lastPosX = sx;
+        lastPosY = sy;
+        lastSunDelta = sunDelta;
+        lastShadowAlpha = shadowAlpha;
     };
 
     const destroy = () => {

@@ -441,16 +441,18 @@ export class LivingAtmosphere {
             this.hd2dFx.camViewW = Math.max(1, wv.width);
             this.hd2dFx.camViewH = Math.max(1, wv.height);
 
-            // Natural real-world sky cloud-cover cycle (undulates smoothly across the day & weather!)
-            const skyWave = 0.5 + 0.5 * Math.sin(hour * 0.85 + day * 1.9);
+            // Natural weather-driven sky cloud-cover cycle (clear days stay mostly bright & open!)
+            const skyWave = 0.5 + 0.5 * Math.sin(hour * 0.65 + day * 1.9);
             const targetCloudCover =
                 weather === 'storm'
-                    ? 0.92
+                    ? 0.95
                     : weather === 'rain'
-                      ? 0.82
+                      ? 0.84
                       : weather === 'cloudy'
-                        ? 0.56 + skyWave * 0.14
-                        : 0.30 + skyWave * 0.18;
+                        ? 0.52 + skyWave * 0.14
+                        : weather === 'breeze'
+                          ? 0.12 + skyWave * 0.14
+                          : 0.08 + skyWave * 0.16;
             this.hd2dFx.cloudCover += (targetCloudCover - this.hd2dFx.cloudCover) * Math.min(1, dt * 1.2);
         }
         if (this.scene.game.renderer.type === Phaser.WEBGL) {
@@ -459,9 +461,25 @@ export class LivingAtmosphere {
             spPipe?.syncEnvironment(hour, weather);
         }
 
-        // Morning Mist + World-Anchored Volumetric God Rays (NEVER glued to camera!) + Floating Pollen Motes!
-        const wantMist = isMorningMist ? 0.08 * Math.sin(((hour - 5.2) / 3.0) * Math.PI) : 0;
-        this.mistOverlay.setFillStyle(hour < 6.5 ? 0xfce7f3 : 0xe0f2fe);
+        // Dynamic Time-of-Day & Weather Ambient Mist:
+        // - Early morning sunrise (05:00-08:15): soft peach-blue morning dew mist that lifts with the sun
+        // - Late afternoon sunset (16:15-19:15): warm golden-apricot evening haze
+        // - Rain / Storm: cool valley mist overlay
+        const isSunsetHaze = hour >= 16.25 && hour <= 19.2;
+        const isRainHaze = weather === 'rain' || weather === 'storm';
+        let wantMist = 0;
+        let mistColor = 0xe0f2fe;
+        if (isRainHaze) {
+            wantMist = weather === 'storm' ? 0.12 : 0.08;
+            mistColor = 0xb8d4e8;
+        } else if (isMorningMist) {
+            wantMist = 0.10 * Math.sin(((hour - 5.2) / 3.0) * Math.PI);
+            mistColor = hour < 6.5 ? 0xfce7f3 : 0xe0f2fe;
+        } else if (isSunsetHaze) {
+            wantMist = 0.07 * Math.sin(((hour - 16.25) / 2.95) * Math.PI);
+            mistColor = 0xffedd5;
+        }
+        this.mistOverlay.setFillStyle(mistColor);
         this.mistOverlay.setAlpha(wantMist);
         // Disable yellow sunwash overlay when HD2D shader is active so midday stays pure crisp 6500K daylight (not afternoon yellow!)
         this.sunwashOverlay.setAlpha(this.hd2dFx ? 0 : isSunnyDay ? 0.015 : 0);
@@ -526,40 +544,40 @@ export class LivingAtmosphere {
         if (!isNight && weather !== 'storm') {
             // Sun moves East -> West (hour 6..18.5): shadows lean West in morning, compact at noon, stretch East with deep indigo/purple tint at dusk!
             const sunDelta = Phaser.Math.Clamp((hour - 12.2) / 6.2, -1, 1);
-            const skewX = sunDelta * 18;
-            const stretchX = 1.05 + Math.abs(sunDelta) * 0.65;
+            const skewX = sunDelta * 22;
+            const stretchX = 1.12 + Math.abs(sunDelta) * 0.72;
             const isGolden = hour >= 16.0;
-            const shadowCol = isGolden ? 0x6b5684 : 0x4a6580; // Vibrant HD-2D #4A6580 (warm violet-slate at sunset)
-            const castAlpha = weather === 'rain' ? 0.16 : 0.30;
-            const aoAlpha = weather === 'rain' ? 0.20 : 0.32;
+            const shadowCol = isGolden ? 0x322048 : 0x1e2b42; // Rich painterly deep indigo-slate (deep plum at golden hour)
+            const castAlpha = weather === 'rain' ? 0.17 : isGolden ? 0.36 : 0.32;
+            const aoAlpha = weather === 'rain' ? 0.26 : 0.41;
 
             for (const sc of this.cachedShadowCasters) {
-                // Soft Contact Shadow directly beneath base
-                this.shadowGfx.fillStyle(0x4a6580, aoAlpha);
+                // Deep grounded Contact AO directly beneath base so nothing ever floats
+                this.shadowGfx.fillStyle(0x141d2e, aoAlpha);
                 if (sc.rx >= 30) {
-                    this.shadowGfx.fillRoundedRect(sc.x - sc.rx * 0.95, sc.y - 6, sc.rx * 1.9, 13, 4);
+                    this.shadowGfx.fillRoundedRect(sc.x - sc.rx * 0.96, sc.y - 6, sc.rx * 1.92, 14, 4);
                 } else {
-                    this.shadowGfx.fillEllipse(sc.x, sc.y + 1, sc.rx * 1.65, sc.ry * 1.55);
+                    this.shadowGfx.fillEllipse(sc.x, sc.y + 1, sc.rx * 1.72, sc.ry * 1.62);
                 }
 
-                // Crisp Diagonal Cast Shadow (#4A6580, alpha 0.30) skewed by sun hour
+                // Crisp Cinematic Diagonal Cast Shadow skewed by sun hour
                 this.shadowGfx.fillStyle(shadowCol, castAlpha);
-                const off = sc.tall ? skewX : skewX * 0.55;
+                const off = sc.tall ? skewX : skewX * 0.58;
                 if (sc.rx >= 30) {
-                    const bx = sc.x - sc.rx * 0.92;
-                    const bw = sc.rx * 1.84;
+                    const bx = sc.x - sc.rx * 0.94;
+                    const bw = sc.rx * 1.88;
                     const sy = sc.y + 2;
-                    const dy = 14 + Math.abs(sunDelta) * 8;
+                    const dy = 17 + Math.abs(sunDelta) * 10;
                     this.shadowGfx.beginPath();
                     this.shadowGfx.moveTo(bx, sy);
                     this.shadowGfx.lineTo(bx + bw, sy);
-                    this.shadowGfx.lineTo(bx + bw + off * 1.3, sy + dy);
-                    this.shadowGfx.lineTo(bx + off * 1.3, sy + dy);
+                    this.shadowGfx.lineTo(bx + bw + off * 1.38, sy + dy);
+                    this.shadowGfx.lineTo(bx + off * 1.38, sy + dy);
                     this.shadowGfx.closePath();
                     this.shadowGfx.fillPath();
                 } else {
-                    const w = sc.rx * 2 * (sc.tall ? stretchX : 1.2);
-                    this.shadowGfx.fillEllipse(sc.x + off, sc.y + 3, w, sc.ry * 2.1);
+                    const w = sc.rx * 2 * (sc.tall ? stretchX : 1.24);
+                    this.shadowGfx.fillEllipse(sc.x + off, sc.y + 3, w, sc.ry * 2.25);
                 }
 
                 // Wavy inverted reflection if a shoreline tree stands right above water!

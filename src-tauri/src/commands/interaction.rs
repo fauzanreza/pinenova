@@ -169,7 +169,9 @@ pub fn interact(state: State<'_, GameState>) -> InteractionResult {
                     let mut inv = state.inventory.lock().unwrap();
                     let harvest = match species {
                         "cow" => Some(("milk", "🥛 Susu Sapi Segar")),
+                        "goat" => Some(("milk", "🥛 Susu Kambing Segar")),
                         "chicken" => Some(("egg", "🥚 Telur Segar")),
+                        "duck" => Some(("egg", "🥚 Telur Bebek Segar")),
                         "sheep" => Some(("wool", "🧶 Wol Domba")),
                         _ => None,
                     };

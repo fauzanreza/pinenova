@@ -125,6 +125,13 @@ import animalChicken from '../../assets/stardew/animal_chicken.png';
 import animalCow from '../../assets/stardew/animal_cow.png';
 import animalSheep from '../../assets/stardew/animal_sheep.png';
 import animalRabbit from '../../assets/stardew/animal_rabbit.png';
+import animalCat from '../../assets/stardew/animal_cat.png';
+import animalDog from '../../assets/stardew/animal_dog.png';
+import animalBird from '../../assets/stardew/animal_bird.png';
+import animalDuck from '../../assets/stardew/animal_duck.png';
+import animalDeer from '../../assets/stardew/animal_deer.png';
+import animalFox from '../../assets/stardew/animal_fox.png';
+import animalGoat from '../../assets/stardew/animal_goat.png';
 import mountHorse from '../../assets/stardew/mount_horse.png';
 
 export class PreloadScene extends Phaser.Scene {
@@ -254,7 +261,7 @@ export class PreloadScene extends Phaser.Scene {
 
         // Farm & meadow animals (32x32 per frame, 4 frames)
         this.load.spritesheet('animal_chicken', animalChicken, { frameWidth: 32, frameHeight: 32 });
-        this.load.spritesheet('animal_cow', animalCow, { frameWidth: 32, frameHeight: 32 });
+        this.load.spritesheet('animal_cow', animalCow, { frameWidth: 48, frameHeight: 40 });
         this.load.spritesheet('animal_sheep', animalSheep, { frameWidth: 32, frameHeight: 32 });
         this.load.spritesheet('animal_rabbit', animalRabbit, { frameWidth: 32, frameHeight: 32 });
         this.load.spritesheet('animal_horse', mountHorse, { frameWidth: 64, frameHeight: 48 });
@@ -262,6 +269,13 @@ export class PreloadScene extends Phaser.Scene {
         this.load.spritesheet('mob_wolf', mobWolf, { frameWidth: 32, frameHeight: 32 });
         this.load.spritesheet('mob_wisp', mobWisp, { frameWidth: 32, frameHeight: 32 });
         this.load.spritesheet('animal_owl', animalOwl, { frameWidth: 32, frameHeight: 32 });
+        this.load.spritesheet('animal_cat', animalCat, { frameWidth: 32, frameHeight: 32 });
+        this.load.spritesheet('animal_dog', animalDog, { frameWidth: 32, frameHeight: 32 });
+        this.load.spritesheet('animal_bird', animalBird, { frameWidth: 32, frameHeight: 32 });
+        this.load.spritesheet('animal_duck', animalDuck, { frameWidth: 32, frameHeight: 32 });
+        this.load.spritesheet('animal_deer', animalDeer, { frameWidth: 48, frameHeight: 44 });
+        this.load.spritesheet('animal_fox', animalFox, { frameWidth: 32, frameHeight: 32 });
+        this.load.spritesheet('animal_goat', animalGoat, { frameWidth: 32, frameHeight: 32 });
         this.load.spritesheet('vehicle_motorbike', vehicleMotorbike, { frameWidth: 32, frameHeight: 32 });
         this.load.spritesheet('vehicle_car', vehicleCar, { frameWidth: 64, frameHeight: 64 });
         this.load.spritesheet('mount_horse', mountHorse, { frameWidth: 64, frameHeight: 48 });

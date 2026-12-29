@@ -1310,6 +1310,15 @@ export class WorldScene extends Phaser.Scene {
             this.player.updateMovement(delta, curHour);
             const pSp = this.player.getSprite();
             this.player.updateHD2D(curHour, this.currentWeather);
+            // Update pooled HD-2D cast & contact shadows for visible NPCs & animals (O(1) viewport culled)
+            const px = pSp.x;
+            const py = pSp.y;
+            for (const nObj of this.npcs.values()) {
+                const ns = nObj.getSprite();
+                if (Math.abs(ns.x - px) <= 440 && Math.abs(ns.y - py) <= 320) {
+                    nObj.updateHD2D(curHour, this.currentWeather);
+                }
+            }
             this.atmosphere.update(
                 delta,
                 curHour,

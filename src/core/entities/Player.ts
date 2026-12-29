@@ -66,13 +66,16 @@ export class Player {
         this.ensureAnimations();
     }
 
-    /** Updates player's dynamic skewed silhouette cast shadow (#4A6580) & contact shadow. */
+    /** Updates player's cinematic deep-indigo silhouette cast shadow & tight contact AO. */
     updateHD2D(hour: number, weather: string) {
         if (!this.hd2dHandle) return;
         const isNight = hour >= 19.2 || hour < 5.3;
+        const isGolden = hour >= 16.0;
         const sunDelta = Phaser.Math.Clamp((hour - 12.2) / 6.2, -1, 1);
-        const alpha = isNight || weather === 'storm' ? 0 : weather === 'rain' ? 0.16 : 0.30;
-        this.hd2dHandle.update(sunDelta, alpha);
+        const tint = isGolden ? 0x322048 : 0x1e2b42;
+        const alpha = isNight || weather === 'storm' ? 0 : weather === 'rain' ? 0.24 : isGolden ? 0.48 : 0.44;
+        const contactAlpha = isNight ? 0.34 : weather === 'rain' ? 0.40 : 0.56;
+        this.hd2dHandle.update(sunDelta, alpha, tint, contactAlpha);
     }
 
     private ensureAnimations() {
@@ -277,17 +280,29 @@ export class Player {
         this.syncMountTransform(hour);
     }
 
+    private getRiderLift(): number {
+        if (!this.mountedKind) return 0;
+        if (this.mountedKind === 'car') return -5;
+        if (this.mountedKind === 'horse') {
+            return this.currentDirection === 'south' ? -14 : -11;
+        }
+        return -8;
+    }
+
     private syncMountTransform(hour: number = 12) {
         if (!this.mountSprite || !this.mountedKind) return;
-        const riderLift = this.mountedKind === 'car' ? -5 : -8;
+        const riderLift = this.getRiderLift();
         this.sprite.y = this.basePxY + riderLift;
         this.sprite.x = this.basePxX;
         this.mountSprite.setPosition(this.basePxX, this.basePxY + 2);
 
         const currentGridY = (this.basePxY - this.tileSize) / this.tileSize;
         const baseDepth = DepthManager.getEntityDepth(currentGridY);
-        // Car chassis wraps around driver from front/back; horse & motorbike sit just beneath rider
-        this.mountSprite.setDepth(this.mountedKind === 'car' && this.currentDirection === 'north' ? baseDepth + 1 : baseDepth - 1);
+        // When riding south on a horse, the horse's head/neck are in the foreground (in front of rider's legs!)
+        const mountInFront =
+            (this.mountedKind === 'horse' && this.currentDirection === 'south') ||
+            (this.mountedKind === 'car' && this.currentDirection === 'north');
+        this.mountSprite.setDepth(mountInFront ? baseDepth + 1 : baseDepth - 1);
         this.sprite.setDepth(baseDepth);
 
         this.mountSprite.setFlipX(false);
@@ -425,7 +440,7 @@ export class Player {
 
     /** Called every frame at 60 FPS from WorldScene.update() for silky-smooth continuous walking! */
     updateMovement(delta: number, hour: number = 12) {
-        const riderLift = this.mountedKind ? (this.mountedKind === 'car' ? -5 : -8) : 0;
+        const riderLift = this.getRiderLift();
 
         if (this.isGliding) {
             const dx = this.destPxX - this.basePxX;
