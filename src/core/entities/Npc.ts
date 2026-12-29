@@ -342,6 +342,35 @@ export class Npc {
             }
             if (state.direction === 'west') this.sprite.setFlipX(true);
             else if (state.direction === 'east') this.sprite.setFlipX(false);
+
+            // Living Wildlife Micro-Expressions: sleep Zzz, alert '?', gentle graze bob, glowing wisp pulse!
+            if (state.eco_state === 'sleep' && Math.random() < 0.025) {
+                const z = this.scene.add.text(this.sprite.x + 5, this.sprite.y - 24, 'z', {
+                    fontSize: '8px',
+                    color: '#bfdbfe',
+                    fontFamily: '"Pixelify Sans", monospace',
+                }).setDepth(9500);
+                this.scene.tweens.add({ targets: z, x: z.x + 8, y: z.y - 16, alpha: 0, duration: 1200, onComplete: () => z.destroy() });
+            } else if (state.eco_state === 'alert' && Math.random() < 0.04) {
+                const q = this.scene.add.text(this.sprite.x, this.sprite.y - 26, '?', {
+                    fontSize: '9px',
+                    color: '#fde047',
+                    fontStyle: 'bold',
+                }).setOrigin(0.5).setDepth(9500);
+                this.scene.tweens.add({ targets: q, y: q.y - 10, alpha: 0, duration: 700, onComplete: () => q.destroy() });
+            } else if (state.eco_state === 'guide' && Math.random() < 0.08) {
+                const spk = this.scene.add.circle(this.sprite.x + Phaser.Math.Between(-5, 5), this.sprite.y - 12, 1.4, 0x7dd3fc, 0.9).setDepth(9050);
+                this.scene.tweens.add({ targets: spk, y: spk.y - 14, alpha: 0, duration: 800, onComplete: () => spk.destroy() });
+            }
+        } else {
+            // Living Villager Slice-of-Life: rain shelter indicator & forge sparks for blacksmiths!
+            if (state.eco_state === 'shelter' && Math.random() < 0.03) {
+                const umb = this.scene.add.text(this.sprite.x, this.sprite.y - 48, '☂️', { fontSize: '10px' }).setOrigin(0.5).setDepth(9500);
+                this.scene.tweens.add({ targets: umb, y: umb.y - 8, alpha: 0, duration: 900, onComplete: () => umb.destroy() });
+            } else if ((state.job || '').toLowerCase().includes('pandai besi') && state.state === 'idle' && Math.random() < 0.025) {
+                const spark = this.scene.add.circle(this.sprite.x + Phaser.Math.Between(-6, 6), this.sprite.y - 14, 1.3, 0xfb923c, 0.95).setDepth(9050);
+                this.scene.tweens.add({ targets: spark, x: spark.x + Phaser.Math.Between(-10, 10), y: spark.y - 12, alpha: 0, duration: 500, onComplete: () => spark.destroy() });
+            }
         }
 
         if (!gridChanged) {

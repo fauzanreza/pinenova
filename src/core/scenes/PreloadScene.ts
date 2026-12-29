@@ -87,6 +87,9 @@ import interiorBookshelf from '../../assets/stardew/interior_bookshelf.png';
 import interiorFireplace from '../../assets/stardew/interior_fireplace.png';
 import butterflyImg from '../../assets/stardew/butterfly.png';
 import mobSlime from '../../assets/stardew/mob_slime.png';
+import mobWolf from '../../assets/stardew/mob_wolf.png';
+import mobWisp from '../../assets/stardew/mob_wisp.png';
+import animalOwl from '../../assets/stardew/animal_owl.png';
 
 // Tool & food sprites for in-world swing/eat animations
 import woodAxeImg from '../../assets/stardew/items/wood_axe.png';
@@ -254,6 +257,9 @@ export class PreloadScene extends Phaser.Scene {
         this.load.spritesheet('animal_rabbit', animalRabbit, { frameWidth: 32, frameHeight: 32 });
         this.load.spritesheet('animal_horse', animalHorse, { frameWidth: 32, frameHeight: 32 });
         this.load.spritesheet('mob_slime', mobSlime, { frameWidth: 32, frameHeight: 32 });
+        this.load.spritesheet('mob_wolf', mobWolf, { frameWidth: 32, frameHeight: 32 });
+        this.load.spritesheet('mob_wisp', mobWisp, { frameWidth: 32, frameHeight: 32 });
+        this.load.spritesheet('animal_owl', animalOwl, { frameWidth: 32, frameHeight: 32 });
     }
 
     async create() {

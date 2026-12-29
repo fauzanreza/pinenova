@@ -2661,8 +2661,10 @@ export class GameUI {
 
     updateTimeAndCoords(timeStr: string, day: number, period: string, x: number, y: number) {
         this.currentDay = day;
+        const seasonIdx = Math.floor((Math.max(1, day) - 1) / 7) % 4;
+        const seasonTag = ['🌸 Semi', '☀️ Panas', '🍂 Gugur', '❄️ Dingin'][seasonIdx];
         const festTag = this.isFestivalDay() ? ' 🏮 FESTIVAL!' : '';
-        this.timeEl.textContent = `Hari ${day} • ${timeStr} [${period}]${festTag}`;
+        this.timeEl.textContent = `${seasonTag} • Hari ${day} • ${timeStr} [${period}]${festTag}`;
         this.coordsEl.textContent = `(${x}, ${y})`;
     }
 

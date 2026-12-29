@@ -118,4 +118,77 @@ export class SoundFX {
                 break;
         }
     }
+
+    private static lastAmbientPulse = 0;
+
+    /** Soft melodic wild bird chirp (daytime / startled birds!). */
+    static playBirdChirp() {
+        const base = 1650 + Math.random() * 550;
+        this.tone(base, base * 1.28, 0.06, 'sine', 0.025, 0);
+        this.tone(base * 1.15, base * 1.45, 0.07, 'sine', 0.022, 0.07);
+    }
+
+    /** Gentle rural morning rooster crow at 06:00 dawn! */
+    static playRoosterCrow() {
+        this.tone(580, 740, 0.14, 'triangle', 0.028, 0.0);
+        this.tone(740, 860, 0.16, 'triangle', 0.030, 0.15);
+        this.tone(860, 620, 0.28, 'sine', 0.026, 0.32);
+    }
+
+    /** Deep atmospheric distant thunder rumble synced with storm lightning! */
+    static playThunder() {
+        const ctx = this.getCtx();
+        if (!ctx) return;
+        const now = ctx.currentTime;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(75, now);
+        osc.frequency.exponentialRampToValueAtTime(32, now + 0.9);
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.linearRampToValueAtTime(0.06, now + 0.12);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 1.05);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + 1.1);
+    }
+
+    /** Procedural zero-bloat Living Soundscape (birds by day, crickets & owls by night, gentle rain/water pulse). */
+    static updateAmbientState(hour: number, weather: string, nearWater: boolean, indoors: boolean) {
+        const nowMs = performance.now();
+        if (nowMs - this.lastAmbientPulse < 2600) return;
+        this.lastAmbientPulse = nowMs;
+
+        const isNight = hour >= 19.5 || hour < 5.0;
+        const isRain = weather === 'rain' || weather === 'storm';
+        const volMult = indoors ? 0.35 : 1.0;
+
+        if (isRain) {
+            // Soft rain patter shimmer (automatically muffled indoors!)
+            const freq = indoors ? 260 : 520 + Math.random() * 180;
+            this.tone(freq, freq * 0.85, 0.14, 'triangle', 0.014 * volMult, 0);
+        } else if (isNight) {
+            // Gentle night cricket trill or distant owl hoot
+            if (Math.random() < 0.65) {
+                const f = 3100 + Math.random() * 220;
+                this.tone(f, f + 90, 0.04, 'sine', 0.011 * volMult, 0);
+                this.tone(f, f + 90, 0.04, 'sine', 0.011 * volMult, 0.07);
+                this.tone(f, f + 90, 0.04, 'sine', 0.010 * volMult, 0.14);
+            } else if (Math.random() < 0.28) {
+                // Distant owl hoot
+                this.tone(420, 360, 0.22, 'sine', 0.016 * volMult, 0);
+                this.tone(390, 330, 0.28, 'sine', 0.014 * volMult, 0.28);
+            }
+        } else if (!indoors && Math.random() < 0.42) {
+            // Peaceful daytime bird song
+            this.playBirdChirp();
+        }
+
+        if (nearWater && !indoors && Math.random() < 0.5) {
+            // Subtle spatial water stream bubble
+            const wf = 620 + Math.random() * 240;
+            this.tone(wf, wf * 1.18, 0.09, 'sine', 0.010, 0);
+        }
+    }
 }

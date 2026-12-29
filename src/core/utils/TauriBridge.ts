@@ -154,6 +154,7 @@ export interface NpcState {
     produce_ready?: boolean;
     is_tamed?: boolean;
     is_baby_animal?: boolean;
+    eco_state?: string;
 }
 
 export interface SocialActionResult {

@@ -1,3 +1,5 @@
+pub mod ecology;
+
 use std::collections::HashSet;
 use rand::Rng;
 use serde::{Deserialize, Serialize};
@@ -272,6 +274,9 @@ pub struct NpcData {
     pub is_tamed: bool,
     #[serde(default)]
     pub is_baby_animal: bool,
+    /// Live biological/ecological state: "" | "graze" | "drink" | "sleep" | "shelter" | "alert" | "fear_fire" | "hunt" | "guide"
+    #[serde(default)]
+    pub eco_state: String,
     #[serde(skip)]
     pub produce_timer: f32,
     #[serde(skip)]
@@ -414,6 +419,7 @@ impl NpcData {
             produce_ready: false,
             is_tamed: false,
             is_baby_animal: false,
+            eco_state: String::new(),
             produce_timer: 65.0,
             greet_cooldown: 2.0,
             emote_timer: 0.0,
@@ -463,6 +469,9 @@ impl NpcData {
         else if key.contains("chicken") { "chicken" }
         else if key.contains("rabbit") { "rabbit" }
         else if key.contains("horse") { "horse" }
+        else if key.contains("wolf") { "wolf" }
+        else if key.contains("wisp") { "wisp" }
+        else if key.contains("owl") { "owl" }
         else if key.contains("slime") { "slime" }
         else { "chicken" }
     }
@@ -471,6 +480,9 @@ impl NpcData {
         match Self::species_from_key(key) {
             "cow" => 45.0,
             "horse" => 50.0,
+            "wolf" => 42.0,
+            "wisp" => 25.0,
+            "owl" => 22.0,
             "sheep" => 30.0,
             "slime" => 30.0,
             "chicken" | "rabbit" => 20.0,
@@ -946,6 +958,7 @@ impl NpcData {
         player_pos: (i32, i32),
         held_item_id: Option<&str>,
         other_positions: &[(i32, i32)],
+        blocked_tiles: &HashSet<(i32, i32)>,
     ) {
         if (self.x - player_pos.0).abs() > 96 || (self.y - player_pos.1).abs() > 96 {
             if !self.following_player {
@@ -1001,7 +1014,7 @@ impl NpcData {
             for (sx, sy, dir) in candidates {
                 let nx = self.x + sx;
                 let ny = self.y + sy;
-                if (nx, ny) == player_pos || other_positions.contains(&(nx, ny)) {
+                if (nx, ny) == player_pos || other_positions.contains(&(nx, ny)) || blocked_tiles.contains(&(nx, ny)) {
                     continue;
                 }
                 if infinite::is_within_world_bounds(nx, ny, world_w, world_h)
@@ -1272,7 +1285,7 @@ impl NpcData {
             if !infinite::sample_base_tile_for_mode(seed, terrain_type, structure_type, nx, ny).is_walkable() {
                 continue;
             }
-            if (nx, ny) == player_pos || other_positions.contains(&(nx, ny)) {
+            if (nx, ny) == player_pos || other_positions.contains(&(nx, ny)) || blocked_tiles.contains(&(nx, ny)) {
                 continue;
             }
             self.x = nx;
@@ -2453,18 +2466,56 @@ pub fn tick_wildlife_ecosystem(
         *spawn_seq = spawn_seq.wrapping_add(1);
         let id_num = *spawn_seq;
 
-        let mob = if is_night && rng.gen_bool(0.32) {
-            let mut slime = NpcData::new_animal(
-                &format!("wild_slime_{}", id_num),
-                "Slime Malam",
-                "mob_slime",
-                sx,
-                sy,
-                vec!["*boing boing* (Gunakan Pedang untuk melawannya!)".into()],
-            );
-            slime.definition_id = "character.mob.slime".to_string();
-            slime.relationship_status = "Monster".to_string();
-            slime
+        let mob = if is_night && rng.gen_bool(0.50) {
+            let n_roll: f32 = rng.gen();
+            if n_roll < 0.34 {
+                let mut slime = NpcData::new_animal(
+                    &format!("wild_slime_{}", id_num),
+                    "Slime Malam",
+                    "mob_slime",
+                    sx,
+                    sy,
+                    vec!["*boing boing* (Tertarik pada cahaya obor & hujan!)".into()],
+                );
+                slime.definition_id = "character.mob.slime".to_string();
+                slime.relationship_status = "Monster".to_string();
+                slime
+            } else if n_roll < 0.60 {
+                let mut wolf = NpcData::new_animal(
+                    &format!("wild_wolf_{}", id_num),
+                    "Serigala Rimba",
+                    "mob_wolf",
+                    sx,
+                    sy,
+                    vec!["*geraman pelan* 🐺 (Takut pada Api Unggun & Obor!)".into()],
+                );
+                wolf.definition_id = "character.mob.wolf".to_string();
+                wolf.relationship_status = "Monster".to_string();
+                wolf
+            } else if n_roll < 0.82 {
+                let mut owl = NpcData::new_animal(
+                    &format!("wild_owl_{}", id_num),
+                    "Burung Hantu",
+                    "animal_owl",
+                    sx,
+                    sy,
+                    vec!["Huuu~ huuu~ 🦉 (Aktif di malam hari, tidur saat siang!)".into()],
+                );
+                owl.relationship_status = "Hewan Malam".to_string();
+                owl
+            } else {
+                let mut wisp = NpcData::new_animal(
+                    &format!("wild_wisp_{}", id_num),
+                    "Roh Hutan (Wisp)",
+                    "mob_wisp",
+                    sx,
+                    sy,
+                    vec!["✨ *melayang lembut menuntun ke tambang besi / peti*".into()],
+                );
+                wisp.definition_id = "character.mob.wisp".to_string();
+                wisp.relationship_status = "Roh Alam".to_string();
+                wisp
+            }
         } else {
             let roll: f32 = rng.gen();
             let (name, sprite, sound) = if roll < 0.28 {

@@ -4,6 +4,7 @@ import { Npc } from '../entities/Npc';
 import { TileRenderer } from '../rendering/TileRenderer';
 import { EntityChunkManager } from '../rendering/EntityChunkManager';
 import { BuildingRenderer } from '../rendering/BuildingRenderer';
+import { LivingAtmosphere } from '../rendering/LivingAtmosphere';
 import { GameUI } from '../ui/GameUI';
 import { getSelectedSkinGender } from '../ui/SkinMenuUI';
 import { BlueprintDesignerUI } from '../ui/BlueprintDesignerUI';
@@ -20,11 +21,13 @@ export class WorldScene extends Phaser.Scene {
     private npcs: Map<string, Npc> = new Map();
     private entityChunks!: EntityChunkManager;
     private buildingRenderer!: BuildingRenderer;
+    private atmosphere: LivingAtmosphere | null = null;
     private blueprintUI: BlueprintDesignerUI | null = null;
     private hitstopUntil: number = 0;
     private butterflies: Phaser.GameObjects.Image[] = [];
     private dayNightOverlay: Phaser.GameObjects.Rectangle | null = null;
     private currentWeather: string = 'sunny';
+    private currentDay: number = 1;
     private weatherParticleTimer: number = 0;
     private tileRenderer!: TileRenderer;
     private ui!: GameUI;
@@ -123,8 +126,9 @@ export class WorldScene extends Phaser.Scene {
         // Create player at exact loaded/saved coordinates
         this.player = new Player(this, startX, startY, this.tileSize);
 
-        // Ambient fluttering butterflies across the meadow
+        // Ambient fluttering butterflies + Living World Dynamic Lighting, Fireflies, Clouds & Micro-Fauna!
         this.spawnAmbientButterflies(startX * this.tileSize, startY * this.tileSize);
+        this.atmosphere = new LivingAtmosphere(this, this.tileSize, startX * this.tileSize, startY * this.tileSize);
 
         // Smooth pixel-crisp camera follow
         this.cameras.main.startFollow(this.player.getSprite(), true, 0.14, 0.14);
@@ -174,6 +178,8 @@ export class WorldScene extends Phaser.Scene {
             window.removeEventListener('keydown', onWinKeyDown);
             window.removeEventListener('keyup', onWinKeyUp);
             window.removeEventListener('blur', onWinBlur);
+            this.atmosphere?.destroy();
+            this.atmosphere = null;
         });
 
         // Minecraft-style mouse controls (ignore clicks that hit DOM HUD buttons/hotbar)
@@ -310,6 +316,7 @@ export class WorldScene extends Phaser.Scene {
             );
 
             this.currentWeather = payload.weather || 'sunny';
+            this.currentDay = payload.day || 1;
             this.ui.updateGoldAndWeather(payload.player.gold ?? 120, this.currentWeather);
             this.ui.setCurrentHour(payload.hour);
             if (payload.game_mode) {
@@ -595,21 +602,8 @@ export class WorldScene extends Phaser.Scene {
     /** Dynamic Stardew-style warm golden sunset, blue twilight night, and rosy dawn tint. */
     private updateDayNightLighting(hour: number) {
         if (!this.dayNightOverlay) return;
-        if (hour >= 17.0 && hour < 19.5) {
-            // Warm golden sunset
-            const t = (hour - 17.0) / 2.5;
-            this.dayNightOverlay.setFillStyle(0xd96b27, t * 0.22);
-        } else if (hour >= 19.5 || hour < 5.0) {
-            // Cozy deep starry night
-            const alpha = hour >= 19.5 ? Math.min(0.42, 0.22 + ((hour - 19.5) / 2.0) * 0.20) : 0.42;
-            this.dayNightOverlay.setFillStyle(0x101c42, alpha);
-        } else if (hour >= 5.0 && hour < 7.0) {
-            // Soft rosy morning dawn
-            const t = 1.0 - (hour - 5.0) / 2.0;
-            this.dayNightOverlay.setFillStyle(0xf0935b, t * 0.18);
-        } else {
-            this.dayNightOverlay.setFillStyle(0x142048, 0);
-        }
+        const { color, alpha } = LivingAtmosphere.getSkyTint(hour, this.currentWeather, this.currentDay);
+        this.dayNightOverlay.setFillStyle(color, alpha);
     }
 
     private getFacingTile(): { tx: number; ty: number } {
@@ -1174,6 +1168,22 @@ export class WorldScene extends Phaser.Scene {
         const camY = this.cameras.main.midPoint.y;
         this.streamInfiniteChunks(camX, camY);
 
+        if (this.atmosphere && this.player) {
+            const pSp = this.player.getSprite();
+            this.atmosphere.update(
+                delta,
+                this.ui.getCurrentHour(),
+                this.currentDay,
+                this.currentWeather,
+                pSp.x,
+                pSp.y,
+                this.latestPlayerPos.x,
+                this.latestPlayerPos.y,
+                this.entityChunks.getNearbyEntities(this.latestPlayerPos.x, this.latestPlayerPos.y),
+                (gx, gy) => this.tileRenderer.getTileAt(gx, gy)
+            );
+        }
+
         // True Side-by-Side Hand-Holding: companion walks snugly beside the player so their hands physically touch (NO rope!)
         if (this.handHoldGfx && this.player) {
             this.handHoldGfx.clear();
@@ -1275,6 +1285,22 @@ export class WorldScene extends Phaser.Scene {
                     this.ui.closeMiniNpcMenu();
                 }
                 this.moveCooldown = this.MOVE_DELAY;
+                // Soft fading footprints on sand, tilled soil, winter snow, or wet grass during rain!
+                const curTile = this.tileRenderer.getTileAt(this.latestPlayerPos.x, this.latestPlayerPos.y);
+                const isWet = this.currentWeather === 'rain' || this.currentWeather === 'storm';
+                const isWinter = LivingAtmosphere.getSeason(this.currentDay) === 'winter';
+                if (curTile === 3 || curTile === 4 || isWet || isWinter) {
+                    const pSp = this.player.getSprite();
+                    const col = isWet ? 0xbae6fd : isWinter ? 0xcbd5e1 : 0x5c4028;
+                    const fp = this.add.circle(pSp.x, pSp.y - 2, isWet ? 2.2 : 1.7, col, isWet ? 0.5 : 0.35).setDepth(50);
+                    this.tweens.add({
+                        targets: fp,
+                        scale: isWet ? 2.4 : 1.0,
+                        alpha: 0,
+                        duration: isWet ? 550 : 2800,
+                        onComplete: () => fp.destroy(),
+                    });
+                }
                 TauriBridge.movePlayer(direction)
                     .then((updated) => {
                         this.player.updateFromState(updated.x, updated.y, updated.direction);

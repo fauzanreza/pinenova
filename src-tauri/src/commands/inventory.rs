@@ -153,6 +153,13 @@ pub fn craft_item(recipe_id: String, state: State<'_, GameState>) -> ActionResul
 
 /// Helper: advances all planted crop stages (`stage_0 -> stage_1 -> stage_2`).
 pub fn advance_crops(entities: &mut Vec<EntityInstance>, steps: i32) {
+    // Pollination Ecology: flowers within 4 tiles accelerate nearby crop growth by +1 stage!
+    let flowers: Vec<(i32, i32)> = entities
+        .iter()
+        .filter(|e| e.definition_id.contains("flower"))
+        .map(|e| (e.x, e.y))
+        .collect();
+
     for e in entities.iter_mut() {
         if !e.definition_id.contains("crop") {
             continue;
@@ -164,7 +171,9 @@ pub fn advance_crops(entities: &mut Vec<EntityInstance>, steps: i32) {
         } else {
             0
         };
-        stage = (stage + steps).min(2);
+        let pollinated = flowers.iter().any(|&(fx, fy)| (fx - e.x).abs() <= 4 && (fy - e.y).abs() <= 4);
+        let bonus = if pollinated { 1 } else { 0 };
+        stage = (stage + steps + bonus).min(2);
         e.state = format!("stage_{}", stage);
     }
 }

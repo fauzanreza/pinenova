@@ -45,6 +45,9 @@ fn main() {
                 let mut wildlife_timer: f32 = 6.0;
                 let mut wildlife_seq: u32 = 100;
                 let mut ambient_chat_timer: f32 = 5.0;
+                let mut ecology_timer: f32 = 1.5;
+                let mut cached_blocked: std::collections::HashSet<(i32, i32)> = std::collections::HashSet::new();
+                let mut last_block_key: (i32, i32, u64) = (i32::MIN, i32::MIN, u64::MAX);
                 loop {
                     std::thread::sleep(tick_duration);
 
@@ -96,12 +99,41 @@ fn main() {
                             let mut news = Vec::new();
                             if current_day > last_simulated_day {
                                 last_simulated_day = current_day;
+                                let prev_w = state.weather.lock().unwrap().clone();
+                                let prev_wet = prev_w == "rain" || prev_w == "storm";
                                 let new_w = commands::inventory::roll_daily_weather();
                                 let wet = new_w == "rain" || new_w == "storm";
                                 *state.weather.lock().unwrap() = new_w;
                                 {
                                     let mut ents = state.entities.lock().unwrap();
                                     commands::inventory::advance_crops(&mut ents, if wet { 2 } else { 1 });
+                                    // Natural Regrowth after Rain: mushrooms & wildflowers sprout organically near the forest!
+                                    if prev_wet {
+                                        use rand::Rng;
+                                        let mut rng = rand::thread_rng();
+                                        let mut sprouted = 0;
+                                        for k in 0..8 {
+                                            if sprouted >= 3 { break; }
+                                            let sx = player.x + rng.gen_range(-14..=14);
+                                            let sy = player.y + rng.gen_range(-14..=14);
+                                            if game::world::infinite::is_within_world_bounds(sx, sy, world_w, world_h)
+                                                && game::world::infinite::sample_base_tile_for_mode(seed, &terrain, &structure, sx, sy)
+                                                    == models::tilemap::TileType::Grass
+                                                && !ents.iter().any(|e| e.x == sx && e.y == sy)
+                                            {
+                                                let def = if k % 2 == 0 { "resource.mushroom" } else { "resource.flower" };
+                                                ents.push(models::entity::EntityInstance {
+                                                    entity_id: format!("regrow_{}_{}_{}", current_day, sx, sy),
+                                                    definition_id: def.to_string(),
+                                                    x: sx,
+                                                    y: sy,
+                                                    state: String::new(),
+                                                    persistent: true,
+                                                });
+                                                sprouted += 1;
+                                            }
+                                        }
+                                    }
                                     *state.world_version.lock().unwrap() += 1;
                                 }
                                 state.chunk_cache.lock().unwrap().clear();
@@ -164,6 +196,22 @@ fn main() {
                                 let inv = state.inventory.lock().unwrap();
                                 inv.get(slot).and_then(|s| s.as_ref().map(|i| i.item_id.clone()))
                             };
+                            // O(1) amortized solid-obstacle cache (fences, houses, trees, rocks & custom buildings!)
+                            // Only rebuilds when player enters a new 16x16 chunk or world_version changes!
+                            let cur_cx = player.x.div_euclid(game::world::infinite::INF_CHUNK_SIZE);
+                            let cur_cy = player.y.div_euclid(game::world::infinite::INF_CHUNK_SIZE);
+                            let cur_ver = *state.world_version.lock().unwrap();
+                            if (cur_cx, cur_cy, cur_ver) != last_block_key {
+                                last_block_key = (cur_cx, cur_cy, cur_ver);
+                                let mut chunk_ents = Vec::new();
+                                for dy in -1..=1 {
+                                    for dx in -1..=1 {
+                                        chunk_ents.extend(state.get_or_generate_chunk(cur_cx + dx, cur_cy + dy).entities);
+                                    }
+                                }
+                                let buildings = state.buildings.lock().unwrap();
+                                cached_blocked = game::collision::collect_blocking_tiles(&chunk_ents, &buildings);
+                            }
                             let positions: Vec<(i32, i32)> = npcs.iter().map(|n| (n.x, n.y)).collect();
                             for i in 0..npcs.len() {
                                 let others: Vec<(i32, i32)> = positions
@@ -183,6 +231,7 @@ fn main() {
                                     (player.x, player.y),
                                     held_item_id.as_deref(),
                                     &others,
+                                    &cached_blocked,
                                 );
                             }
                             wildlife_timer += 0.033;
@@ -199,6 +248,22 @@ fn main() {
                                     world_h,
                                     current_hour,
                                     &mut wildlife_seq,
+                                );
+                            }
+                            ecology_timer += 0.033;
+                            if ecology_timer >= 2.5 {
+                                ecology_timer = 0.0;
+                                let weather_now = state.weather.lock().unwrap().clone();
+                                let ents = state.entities.lock().unwrap();
+                                game::npc::ecology::update_ecology_behaviors(
+                                    &mut npcs,
+                                    &ents,
+                                    (player.x, player.y),
+                                    &weather_now,
+                                    current_hour,
+                                    seed,
+                                    &terrain,
+                                    &structure,
                                 );
                             }
                             ambient_chat_timer += 0.033;
