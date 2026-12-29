@@ -20,14 +20,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - platform: 'macos-latest' # Apple Silicon (M1/M2/M3/M4)
-            args: '--target aarch64-apple-darwin'
-            rust_target: 'aarch64-apple-darwin'
-            os_label: 'macos-arm64'
-          - platform: 'macos-latest' # Apple Intel (cross-compiled cleanly on macos-latest)
-            args: '--target x86_64-apple-darwin'
-            rust_target: 'x86_64-apple-darwin'
-            os_label: 'macos-x64'
+          - platform: 'macos-latest' # Universal macOS (Apple Silicon M1-M4 + Intel x64 in 1 runner!)
+            args: '--target universal-apple-darwin'
+            rust_target: 'aarch64-apple-darwin,x86_64-apple-darwin'
+            os_label: 'macos-universal'
           - platform: 'ubuntu-22.04' # Linux (.deb, .rpm, .AppImage, .tar.gz)
             args: '--bundles deb,rpm,appimage'
             rust_target: ''
@@ -57,7 +53,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: 'npm'
 
       - name: Install Rust stable toolchain
