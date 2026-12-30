@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag_name:
-        description: 'Release tag name (e.g. v1.0.1)'
+        description: 'Release tag name (e.g. v1.0.2)'
         required: true
-        default: 'v1.0.1'
+        default: 'v1.0.2'
 
 permissions:
   contents: write
@@ -20,7 +20,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - platform: 'macos-15-intel' # Universal macOS (avoids arm64 runner capacity queue while still building M1-M4 + Intel!)
+          - platform: 'macos-latest' # Universal macOS (Apple Silicon M1–M4 + Intel in one .dmg)
             args: '--target universal-apple-darwin'
             rust_target: 'aarch64-apple-darwin,x86_64-apple-darwin'
             os_label: 'macos-universal'
@@ -102,9 +102,17 @@ jobs:
 
       - name: Attach Linux .tar.gz to GitHub Release
         if: matrix.platform == 'ubuntu-22.04'
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ github.event_name == 'workflow_dispatch' && inputs.tag_name || github.ref_name }}
-          files: Pinenova_*_linux_x86_64.tar.gz
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ github.event_name == 'workflow_dispatch' && inputs.tag_name || github.ref_name }}"
+          TARBALL="Pinenova_${TAG}_linux_x86_64.tar.gz"
+          for attempt in 1 2 3; do
+            if gh release upload "$TAG" "$TARBALL" --clobber; then
+              echo "Uploaded $TARBALL to $TAG"
+              exit 0
+            fi
+            echo "Upload attempt $attempt failed, retrying in 5s..."
+            sleep 5
+          done
+          exit 1
