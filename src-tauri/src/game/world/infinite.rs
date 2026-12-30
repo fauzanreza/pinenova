@@ -606,7 +606,7 @@ pub fn generate_infinite_chunk_for_mode(
                     }
                 }
 
-                // Village communal wheat garden crops (cleanly south-east of plaza, never touching roads!)
+                // Village communal vegetable, fruit & grain garden (cleanly south-east of plaza, never touching roads!)
                 for gdy in 2..=4 {
                     for gdx in 4..=6 {
                         let gx = vx + gdx;
@@ -614,12 +614,25 @@ pub fn generate_infinite_chunk_for_mode(
                         if in_chunk(gx, gy) {
                             let id = format!("vcrop_{}_{}_{}", vtag, gdx, gdy);
                             if !removed_ids.contains(&id) {
+                                let crop_def = match (gdy, gdx) {
+                                    (2, 4) | (2, 5) => "vegetation.crop.carrot",
+                                    (2, 6) => "vegetation.crop.tomato",
+                                    (3, 4) => "vegetation.crop.strawberry",
+                                    (3, 5) | (3, 6) => "vegetation.crop.corn",
+                                    (4, 6) => "vegetation.crop.pumpkin",
+                                    _ => "vegetation.crop.wheat",
+                                };
+                                let init_state = match (gdx + gdy + vx.abs()) % 3 {
+                                    0 => "stage_2",
+                                    1 => "stage_1_wet",
+                                    _ => "stage_1_dry",
+                                };
                                 entities.push(EntityInstance {
                                     entity_id: id,
-                                    definition_id: "vegetation.crop.wheat".into(),
+                                    definition_id: crop_def.into(),
                                     x: gx,
                                     y: gy,
-                                    state: "stage_1".into(),
+                                    state: init_state.into(),
                                     persistent: true,
                                 });
                             }

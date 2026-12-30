@@ -1,6 +1,7 @@
 import * as Phaser from 'phaser';
 import { TauriBridge } from '../utils/TauriBridge';
 import { getUiScale, setUiScale } from '../ui/GameUI';
+import { SoundFX } from '../utils/SoundFX';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 
 /**
@@ -15,6 +16,7 @@ export class PauseMenuScene extends Phaser.Scene {
     }
 
     create() {
+        SoundFX.attachPhaserMenuSounds(this);
         const cx = this.cameras.main.width / 2;
         const cy = this.cameras.main.height / 2;
 

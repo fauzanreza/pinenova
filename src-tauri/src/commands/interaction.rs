@@ -19,11 +19,29 @@ fn is_giftable(category: &str, item_id: &str) -> bool {
 /// - If holding a giftable item near a villager -> gives the gift (+100 pts if favorite, +40 pts normal)!
 /// - Otherwise -> chats with villager (+25 pts) or pets animal!
 #[tauri::command]
-pub fn interact(state: State<'_, GameState>) -> InteractionResult {
-    let player = state.player.lock().unwrap().clone();
+pub fn interact(aim_x: Option<i32>, aim_y: Option<i32>, state: State<'_, GameState>) -> InteractionResult {
+    let player = {
+        let mut p = state.player.lock().unwrap();
+        if let (Some(ax), Some(ay)) = (aim_x, aim_y) {
+            let adx = ax - p.x;
+            let ady = ay - p.y;
+            if adx != 0 || ady != 0 {
+                p.direction = if adx.abs() >= ady.abs() {
+                    if adx > 0 { crate::models::player::Direction::East } else { crate::models::player::Direction::West }
+                } else if ady > 0 {
+                    crate::models::player::Direction::South
+                } else {
+                    crate::models::player::Direction::North
+                };
+            }
+        }
+        p.clone()
+    };
     let (dx, dy) = player.direction.to_delta();
-    let target_x = player.x + dx;
-    let target_y = player.y + dy;
+    let (target_x, target_y) = match (aim_x, aim_y) {
+        (Some(ax), Some(ay)) if (ax - player.x).abs() <= 3 && (ay - player.y).abs() <= 3 => (ax, ay),
+        _ => (player.x + dx, player.y + dy),
+    };
 
     let slot_idx = *state.selected_slot.lock().unwrap();
     let held_item = {
@@ -31,12 +49,24 @@ pub fn interact(state: State<'_, GameState>) -> InteractionResult {
         inv.get(slot_idx).and_then(|s| s.clone())
     };
 
-    // Check if an NPC or animal is on the facing tile, adjacent, or within Chebyshev distance <= 2
+    // Check if an NPC or animal is on the clicked/facing tile, adjacent, or within Chebyshev distance <= 2 (<= 3 when clicked!)
     {
         let mut npcs = state.npcs.lock().unwrap();
         let npc_idx = npcs
             .iter()
             .position(|n| n.x == target_x && n.y == target_y)
+            .or_else(|| {
+                if aim_x.is_some() {
+                    npcs.iter().position(|n| {
+                        (n.x - target_x).abs() <= 1
+                            && (n.y - target_y).abs() <= 1
+                            && (n.x - player.x).abs() <= 3
+                            && (n.y - player.y).abs() <= 3
+                    })
+                } else {
+                    None
+                }
+            })
             .or_else(|| {
                 npcs.iter().position(|n| (n.x - player.x).abs() + (n.y - player.y).abs() == 1)
             })
@@ -104,12 +134,23 @@ pub fn interact(state: State<'_, GameState>) -> InteractionResult {
                 // Smart Animal Livestock & Breeding Interaction!
                 let species = npcs[idx].animal_species();
                 let (fav_feed, fav_feed_name) = crate::game::npc::NpcData::species_favorite_feed(&npcs[idx].sprite_key);
+                let is_farm_animal = matches!(species, "cow" | "goat" | "sheep" | "chicken" | "duck" | "horse" | "rabbit");
 
-                // 1. Feeding favorite food -> Tame + Heal + Enter Breeding Love Mode (O(1) Pair Check!)
+                // 1. Feeding favorite food (or farm-grown Carrot/Corn!) -> Tame + Heal + Breeding Love Mode + Organic Compost Fertilizer!
                 if let Some(ref item) = held_item {
-                    if item.item_id == fav_feed {
+                    let accepts_feed = item.item_id == fav_feed
+                        || (item.item_id == "carrot" && matches!(species, "horse" | "deer" | "rabbit" | "fox" | "cow" | "goat" | "sheep"))
+                        || (item.item_id == "corn" && matches!(species, "cow" | "goat" | "sheep" | "chicken" | "duck"));
+                    if accepts_feed {
+                        let feed_used_name = item.name.clone();
                         let mut inv = state.inventory.lock().unwrap();
                         if inventory::consume_from_slot(&mut inv, slot_idx) {
+                            let got_compost = if is_farm_animal {
+                                inventory::add_item(&mut inv, "fertilizer", 1)
+                            } else {
+                                false
+                            };
+                            let compost_tag = if got_compost { " (+1 🌱 Pupuk Kompos!)" } else { "" };
                             npcs[idx].ensure_animal_hp();
                             npcs[idx].animal_hp = npcs[idx].animal_max_hp;
                             npcs[idx].is_tamed = true;
@@ -122,7 +163,7 @@ pub fn interact(state: State<'_, GameState>) -> InteractionResult {
 
                             if is_baby {
                                 npcs[idx].age_days += 1;
-                                let msg = format!("🌾 {} makan {} lahap! Tumbuh lebih cepat ♥", aname, fav_feed_name);
+                                let msg = format!("🌾 {} makan {} lahap! Tumbuh lebih cepat ♥{}", aname, feed_used_name, compost_tag);
                                 npcs[idx].trigger_reaction("heart", msg.clone(), 4.0);
                                 return InteractionResult { success: true, entity_id: eid, action: "gift".into(), message: msg };
                             }
@@ -149,14 +190,14 @@ pub fn interact(state: State<'_, GameState>) -> InteractionResult {
                                 let baby = crate::game::npc::NpcData::spawn_baby_animal(species, bx, by, npcs.len() + 1);
                                 let baby_name = baby.name.clone();
                                 npcs.push(baby);
-                                let msg = format!("💕 Selamat! Seekor {} baru lahir di peternakanmu! (Dewasa dalam 2 hari)", baby_name);
+                                let msg = format!("💕 Selamat! Seekor {} baru lahir di peternakanmu! (Dewasa dalam 2 hari){}", baby_name, compost_tag);
                                 npcs[idx].trigger_reaction("heart", "💕 Lahir anak baru!", 4.5);
                                 return InteractionResult { success: true, entity_id: eid, action: "gift".into(), message: msg };
                             }
 
                             let msg = format!(
-                                "💕 {} makan {} & jatuh cinta! Beri makan 1 {} lagi di dekatnya untuk berkembang biak!",
-                                aname, fav_feed_name, aname
+                                "💕 {} makan {} & jatuh cinta!{} Beri makan 1 {} lagi di dekatnya untuk berkembang biak!",
+                                aname, feed_used_name, compost_tag, aname
                             );
                             npcs[idx].trigger_reaction("heart", "💕 Ingin punya anak!", 4.2);
                             return InteractionResult { success: true, entity_id: eid, action: "gift".into(), message: msg };
@@ -164,7 +205,7 @@ pub fn interact(state: State<'_, GameState>) -> InteractionResult {
                     }
                 }
 
-                // 2. Non-violent Livestock Harvest (Milk Cow / Gather Egg / Shear Sheep Wool!)
+                // 2. Non-violent Livestock Harvest (Milk Cow/Goat / Gather Egg / Shear Sheep Wool + Bonus Organic Compost!)
                 if npcs[idx].produce_ready && !npcs[idx].is_baby_animal {
                     let mut inv = state.inventory.lock().unwrap();
                     let harvest = match species {
@@ -177,11 +218,13 @@ pub fn interact(state: State<'_, GameState>) -> InteractionResult {
                     };
                     if let Some((prod_id, prod_label)) = harvest {
                         inventory::add_item(&mut inv, prod_id, 1);
+                        let got_compost = inventory::add_item(&mut inv, "fertilizer", 1);
+                        let compost_note = if got_compost { " +1 🌱 Pupuk Kompos" } else { "" };
                         npcs[idx].produce_ready = false;
                         npcs[idx].produce_timer = 90.0;
                         npcs[idx].is_tamed = true;
                         let eid = npcs[idx].entity_id.clone();
-                        let msg = format!("✨ Berhasil memanen +1 {} dari {}!", prod_label, npcs[idx].name);
+                        let msg = format!("✨ Panen +1 {}{} dari {}! (Jual di Koperasi Desa atau olah jadi Keju/Omelet)", prod_label, compost_note, npcs[idx].name);
                         npcs[idx].trigger_reaction("sparkle", prod_label, 3.5);
                         return InteractionResult { success: true, entity_id: eid, action: "gift".into(), message: msg };
                     }
@@ -191,7 +234,14 @@ pub fn interact(state: State<'_, GameState>) -> InteractionResult {
                 let npc = &mut npcs[idx];
                 npc.mood_emote = "heart".to_string();
                 npc.emote_timer = 3.0;
-                let msg = format!("♥ {} senang dielus! (Pakan favorit: {} untuk menjinakkan & breeding)", npc.name, fav_feed_name);
+                let extra_feed_tip = if matches!(species, "horse" | "rabbit") {
+                    format!("{} / Wortel Manis", fav_feed_name)
+                } else if matches!(species, "cow" | "goat" | "sheep") {
+                    format!("{} / Jagung / Wortel", fav_feed_name)
+                } else {
+                    fav_feed_name.to_string()
+                };
+                let msg = format!("♥ {} senang dielus! (Pakan: {} untuk jinakkan, breeding & +Pupuk Kompos)", npc.name, extra_feed_tip);
                 return InteractionResult {
                     success: true,
                     entity_id: npc.entity_id.clone(),

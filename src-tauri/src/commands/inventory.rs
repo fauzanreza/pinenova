@@ -151,31 +151,91 @@ pub fn craft_item(recipe_id: String, state: State<'_, GameState>) -> ActionResul
     )
 }
 
-/// Helper: advances all planted crop stages (`stage_0 -> stage_1 -> stage_2`).
-pub fn advance_crops(entities: &mut Vec<EntityInstance>, steps: i32) {
-    // Pollination Ecology: flowers within 4 tiles accelerate nearby crop growth by +1 stage!
+/// Helper: advances watered/rain-fed/pollinated crop stages (`stage_0 -> stage_1 -> stage_2`).
+/// Unwatered (`_dry`) crops wait patiently until watered, rained on, or fertilized!
+pub fn advance_crops(entities: &mut Vec<EntityInstance>, is_new_day_wet: bool) -> bool {
     let flowers: Vec<(i32, i32)> = entities
         .iter()
         .filter(|e| e.definition_id.contains("flower"))
         .map(|e| (e.x, e.y))
         .collect();
 
+    let mut any_changed = false;
     for e in entities.iter_mut() {
         if !e.definition_id.contains("crop") {
             continue;
         }
-        let mut stage = if e.state.contains("2") {
+        let cur_stage = if e.state.contains('2') {
             2
-        } else if e.state.contains("1") {
+        } else if e.state.contains('1') {
             1
         } else {
             0
         };
+        if cur_stage >= 2 {
+            if e.state != "stage_2" {
+                e.state = "stage_2".to_string();
+                any_changed = true;
+            }
+            continue;
+        }
+
+        let was_watered = e.state.contains("wet") || !e.state.contains("dry");
         let pollinated = flowers.iter().any(|&(fx, fy)| (fx - e.x).abs() <= 4 && (fy - e.y).abs() <= 4);
-        let bonus = if pollinated { 1 } else { 0 };
-        stage = (stage + steps + bonus).min(2);
-        e.state = format!("stage_{}", stage);
+
+        let mut next_stage = cur_stage;
+        if was_watered || is_new_day_wet {
+            next_stage += 1;
+            if pollinated && was_watered {
+                next_stage += 1;
+            }
+        } else if pollinated {
+            next_stage += 1;
+        }
+        next_stage = next_stage.min(2);
+
+        let next_state = if next_stage >= 2 {
+            "stage_2".to_string()
+        } else if is_new_day_wet {
+            format!("stage_{}_wet", next_stage)
+        } else {
+            format!("stage_{}_dry", next_stage)
+        };
+
+        if e.state != next_state {
+            e.state = next_state;
+            any_changed = true;
+        }
     }
+    any_changed
+}
+
+/// Real-time daylight growth tick for actively watered (`_wet`) crops (~every 45s of gameplay).
+pub fn tick_watered_crops(entities: &mut Vec<EntityInstance>, is_raining: bool) -> bool {
+    let mut changed = false;
+    for e in entities.iter_mut() {
+        if !e.definition_id.contains("crop") || e.state.contains('2') {
+            continue;
+        }
+        if is_raining && e.state.contains("dry") {
+            let st = if e.state.contains('1') { 1 } else { 0 };
+            e.state = format!("stage_{}_wet", st);
+            changed = true;
+            continue;
+        }
+        if e.state.contains("wet") {
+            let next_stage = if e.state.contains('1') { 2 } else { 1 };
+            e.state = if next_stage >= 2 {
+                "stage_2".to_string()
+            } else if is_raining {
+                "stage_1_wet".to_string()
+            } else {
+                "stage_1_dry".to_string()
+            };
+            changed = true;
+        }
+    }
+    changed
 }
 
 /// Picks a fresh Stardew-style daily weather string.
@@ -199,10 +259,58 @@ pub fn get_shop_offers() -> Vec<ShopOffer> {
     inventory::get_shop_offers()
 }
 
+/// Checks that the player is physically near Koperasi Desa / Minimarket / Kafe or a Shopkeeper NPC!
+fn is_near_koperasi_or_merchant(state: &GameState) -> bool {
+    let player = state.player.lock().unwrap().clone();
+    if state.game_mode.lock().unwrap().eq_ignore_ascii_case("creative") {
+        return true;
+    }
+    // 1. Check nearby active shopkeeper / koperasi / pandai besi NPC within 5 tiles
+    {
+        let npcs = state.npcs.lock().unwrap();
+        let near_merchant = npcs.iter().any(|n| {
+            !n.is_animal
+                && (n.x - player.x).abs() <= 5
+                && (n.y - player.y).abs() <= 5
+                && {
+                    let jl = n.job.to_lowercase();
+                    jl.contains("koperasi")
+                        || jl.contains("pedagang")
+                        || jl.contains("barista")
+                        || jl.contains("toko")
+                        || jl.contains("pandai besi")
+                        || jl.contains("kontraktor")
+                }
+        });
+        if near_merchant {
+            return true;
+        }
+    }
+    // 2. Check nearby Koperasi Desa / City Mart / City Cafe building within 6 tiles across 3x3 chunks
+    let cx = player.x.div_euclid(16);
+    let cy = player.y.div_euclid(16);
+    for dy in -1..=1 {
+        for dx in -1..=1 {
+            let chunk = state.get_or_generate_chunk(cx + dx, cy + dy);
+            if chunk.entities.iter().any(|e| {
+                (e.definition_id.contains("shop.") || e.definition_id.contains("city_mart") || e.definition_id.contains("city_cafe"))
+                    && (e.x - player.x).abs() <= 6
+                    && (e.y - player.y).abs() <= 6
+            }) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 /// Village Shop (Koperasi Desa / Pasar): buy 1 item with Gold — applies Festival 25% discount!
 /// Open 08:00 - 18:00 (or 24 hours on Festival Day every 7th day!).
 #[tauri::command]
 pub fn buy_shop_item(item_id: String, state: State<'_, GameState>) -> ActionResult {
+    if !is_near_koperasi_or_merchant(&state) {
+        return make_result(false, "🏪 Datanglah ke Koperasi Desa atau bicara dengan Petugas Koperasi untuk berbelanja!", false, "none", 0, 0, "", "");
+    }
     let (hour, day) = {
         let c = state.clock.lock().unwrap();
         (c.hour, c.day)
@@ -250,9 +358,12 @@ pub fn buy_shop_item(item_id: String, state: State<'_, GameState>) -> ActionResu
     )
 }
 
-/// Village Market (Pasar): sell `qty` of an item for Gold with live Daily Market Trend multipliers!
+/// Village Market (Koperasi Desa): sell `qty` of an item for Gold with live Daily Market Trend multipliers!
 #[tauri::command]
 pub fn sell_inventory_item(item_id: String, qty: i32, state: State<'_, GameState>) -> ActionResult {
+    if !is_near_koperasi_or_merchant(&state) {
+        return make_result(false, "🏪 Hasil panen & ternak hanya bisa dijual langsung di Koperasi Desa!", false, "none", 0, 0, "", "");
+    }
     let (hour, day) = {
         let c = state.clock.lock().unwrap();
         (c.hour, c.day)
@@ -310,6 +421,16 @@ pub fn get_business_portfolio(state: State<'_, GameState>) -> crate::game::econo
         .filter(|b| b.is_habitable && b.phase >= 2)
         .count();
     let (biz_inc, rent_inc) = crate::game::economy::compute_daily_passive_income(&player.owned_businesses, habitable_houses);
+    let mut sell_prices = std::collections::HashMap::new();
+    let mut base_sell_prices = std::collections::HashMap::new();
+    for item in inventory::get_all_items() {
+        let base = inventory::get_sell_price(&item.item_id);
+        if base > 0 {
+            base_sell_prices.insert(item.item_id.clone(), base);
+            let eff = crate::game::economy::effective_sell_price(&item.item_id, base, day);
+            sell_prices.insert(item.item_id, eff);
+        }
+    }
     crate::game::economy::BusinessPortfolio {
         market,
         businesses: crate::game::economy::get_all_businesses(),
@@ -318,6 +439,8 @@ pub fn get_business_portfolio(state: State<'_, GameState>) -> crate::game::econo
         daily_rental_income: rent_inc,
         total_daily_income: biz_inc + rent_inc,
         player_gold: player.gold,
+        sell_prices,
+        base_sell_prices,
     }
 }
 
@@ -380,10 +503,10 @@ pub fn sleep_until_morning(state: State<'_, GameState>) -> ActionResult {
 
     *state.weather.lock().unwrap() = new_weather.clone();
 
-    // Grow all crops (rain automatically waters crops for +2 stages!)
+    // Grow watered crops overnight (rain automatically waters crops for the new morning!)
     {
         let mut entities = state.entities.lock().unwrap();
-        advance_crops(&mut entities, if is_wet { 2 } else { 1 });
+        advance_crops(&mut entities, is_wet);
         *state.world_version.lock().unwrap() += 1;
     }
     state.chunk_cache.lock().unwrap().clear();
@@ -435,8 +558,13 @@ pub fn sleep_until_morning(state: State<'_, GameState>) -> ActionResult {
 }
 
 /// Uses the currently selected hotbar item (eat, fish, fight slime, open chest, chop, mine, water, till, plant, place).
+/// Supports Stardew-Valley-style mouse tile aiming (`aim_x`, `aim_y`) with automatic character facing & 2-tile reach!
 #[tauri::command]
-pub fn use_equipped_item(state: State<'_, GameState>) -> ActionResult {
+pub fn use_equipped_item(
+    aim_x: Option<i32>,
+    aim_y: Option<i32>,
+    state: State<'_, GameState>,
+) -> ActionResult {
     let slot_idx = *state.selected_slot.lock().unwrap();
     let equipped = {
         let inv = state.inventory.lock().unwrap();
@@ -444,13 +572,12 @@ pub fn use_equipped_item(state: State<'_, GameState>) -> ActionResult {
     };
     let item_id = equipped.as_ref().map(|s| s.item_id.as_str()).unwrap_or("");
 
-    let (px, py, target_x, target_y) = {
-        let player = state.player.lock().unwrap();
-        let (dx, dy) = player.direction.to_delta();
-        (player.x, player.y, player.x + dx, player.y + dy)
+    let px_py = {
+        let p = state.player.lock().unwrap();
+        (p.x, p.y)
     };
 
-    // Eating food
+    // Eating food always works immediately regardless of where the mouse pointer is!
     if let Some(ref item) = equipped {
         if item.category == "food" {
             if let Some(def) = inventory::get_item_def(&item.item_id) {
@@ -473,8 +600,8 @@ pub fn use_equipped_item(state: State<'_, GameState>) -> ActionResult {
                         ),
                         false,
                         "eat",
-                        px,
-                        py,
+                        px_py.0,
+                        px_py.1,
                         item_id,
                         if !cured_msg.is_empty() { "💊 Sembuh!".into() } else { format!("+{} Lapar  +{} ♥", def.hunger_restore as i32, def.health_restore as i32) },
                     );
@@ -482,6 +609,44 @@ pub fn use_equipped_item(state: State<'_, GameState>) -> ActionResult {
             }
         }
     }
+
+    let is_creative = state.game_mode.lock().unwrap().eq_ignore_ascii_case("creative");
+    let max_reach = if is_creative { 6 } else { 2 };
+
+    let (px, py, target_x, target_y, is_mouse_aim) = {
+        let mut player = state.player.lock().unwrap();
+        let px = player.x;
+        let py = player.y;
+        if let (Some(ax), Some(ay)) = (aim_x, aim_y) {
+            let adx = ax - px;
+            let ady = ay - py;
+            if adx != 0 || ady != 0 {
+                player.direction = if adx.abs() >= ady.abs() {
+                    if adx > 0 { crate::models::player::Direction::East } else { crate::models::player::Direction::West }
+                } else if ady > 0 {
+                    crate::models::player::Direction::South
+                } else {
+                    crate::models::player::Direction::North
+                };
+            }
+            if adx.abs() > max_reach || ady.abs() > max_reach {
+                return make_result(
+                    false,
+                    "Dekati petak yang dituju terlebih dahulu (maksimal 2 petak dari karakter)!",
+                    false,
+                    "none",
+                    ax,
+                    ay,
+                    item_id,
+                    "Terlalu Jauh",
+                );
+            }
+            (px, py, ax, ay, true)
+        } else {
+            let (dx, dy) = player.direction.to_delta();
+            (px, py, px + dx, py + dy, false)
+        }
+    };
 
     // 0. Combat & Hunting vs Slimes & Wildlife Animals (Sword / Axe / Bare Hand)!
     let is_weapon = matches!(
@@ -708,14 +873,18 @@ pub fn use_equipped_item(state: State<'_, GameState>) -> ActionResult {
                     || (e.definition_id.contains("giant") && e.x + 1 == target_x && e.y == target_y)
             })
             .or_else(|| {
-                nearby.iter().find(|e| {
-                    e.x == px
-                        && e.y == py
-                        && (e.definition_id.contains("flower")
-                            || e.definition_id.contains("mushroom")
-                            || e.definition_id.contains("fern")
-                            || e.definition_id.contains("crop"))
-                })
+                if is_mouse_aim {
+                    None
+                } else {
+                    nearby.iter().find(|e| {
+                        e.x == px
+                            && e.y == py
+                            && (e.definition_id.contains("flower")
+                                || e.definition_id.contains("mushroom")
+                                || e.definition_id.contains("fern")
+                                || e.definition_id.contains("crop"))
+                    })
+                }
             })
             .cloned();
 
@@ -858,71 +1027,156 @@ pub fn use_equipped_item(state: State<'_, GameState>) -> ActionResult {
                 return res;
             }
 
-            // Watering Can -> boost crop growth stage (O(1) delta!)
-            if def_id.contains("crop") && item_id == "watering_can" {
+            // A. Harvest Ripe Crop (`stage_2`) ALWAYS takes top priority (even if holding Watering Can, Fertilizer, or Seed — Stardew style!),
+            //    while unripe crops can be watered, fertilized, or safely protected from accidental uprooting!
+            if def_id.contains("crop") {
                 let st = target_ent.state.clone();
-                if st.contains("2") {
-                    return make_result(true, "Tanaman sudah matang sempurna! Klik Kiri dengan alat lain untuk panen.", false, "water", ex, ey, item_id, "✨ Siap Panen!");
-                }
-                let mut updated = target_ent.clone();
-                updated.state = if st.contains("1") { "stage_2".into() } else { "stage_1".into() };
-                {
-                    let mut extras = state.entities.lock().unwrap();
-                    if let Some(pos) = extras.iter().position(|e| e.entity_id == updated.entity_id) {
-                        extras[pos] = updated.clone();
+                let is_ripe = st.contains('2');
+                let is_clear_tool = item_id == "wood_hoe" || item_id.contains("pickaxe");
+
+                let (crop_id, seed_id, crop_label, emoji, regrows) = if def_id.contains("coffee") {
+                    ("coffee_bean", "coffee_seed", "Biji Kopi Premium", "☕", true)
+                } else if def_id.contains("corn") {
+                    ("corn", "corn_seed", "Jagung Emas", "🌽", true)
+                } else if def_id.contains("strawberry") {
+                    ("strawberry", "strawberry_seed", "Stroberi Manis", "🍓", true)
+                } else if def_id.contains("tomato") {
+                    ("tomato", "tomato_seed", "Tomat Segar", "🍅", true)
+                } else if def_id.contains("pumpkin") {
+                    ("pumpkin", "pumpkin_seed", "Labu Panen", "🎃", false)
+                } else if def_id.contains("carrot") {
+                    ("carrot", "carrot_seed", "Wortel Manis", "🥕", false)
+                } else {
+                    ("wheat", "wheat_seed", "Gandum Panen", "🌾", false)
+                };
+
+                if is_ripe {
+                    let mut rng = rand::thread_rng();
+                    let harvest_qty = if crop_id == "pumpkin" { 1 + usize::from(rng.gen_bool(0.45)) as i32 } else { 2 + usize::from(rng.gen_bool(0.35)) as i32 };
+                    let is_raining = {
+                        let w = state.weather.lock().unwrap();
+                        *w == "rain" || *w == "storm"
+                    };
+
+                    let mut inv = state.inventory.lock().unwrap();
+                    inventory::add_item(&mut inv, crop_id, harvest_qty);
+
+                    if regrows {
+                        let mut updated = target_ent.clone();
+                        updated.state = if is_raining { "stage_1_wet".into() } else { "stage_1_dry".into() };
+                        {
+                            let mut extras = state.entities.lock().unwrap();
+                            if let Some(pos) = extras.iter().position(|e| e.entity_id == updated.entity_id) {
+                                extras[pos] = updated.clone();
+                            } else {
+                                extras.push(updated.clone());
+                            }
+                        }
+                        state.invalidate_chunk_at(ex, ey);
+                        let mut res = make_result(
+                            true,
+                            format!("{} Panen +{} {}! Tanaman tetap hidup & akan berbuah lagi setelah disiram! (Jual di Koperasi Desa)", emoji, harvest_qty, crop_label),
+                            true,
+                            "harvest",
+                            ex,
+                            ey,
+                            item_id,
+                            format!("+{} {} {}", harvest_qty, crop_label, emoji),
+                        );
+                        res.updated_entity = Some(updated);
+                        return res;
                     } else {
-                        extras.push(updated.clone());
+                        remove_ent(&ent_id, ex, ey);
+                        let seed_drop = if crop_id == "wheat" { 2 } else { 1 };
+                        inventory::add_item(&mut inv, seed_id, seed_drop);
+                        let mut res = make_result(
+                            true,
+                            format!("{} Panen +{} {} & +{} Benih! Jual hasil panenmu di Koperasi Desa!", emoji, harvest_qty, crop_label, seed_drop),
+                            true,
+                            "harvest",
+                            ex,
+                            ey,
+                            item_id,
+                            format!("+{} {} {}", harvest_qty, crop_label, emoji),
+                        );
+                        res.removed_entity_id = Some(ent_id);
+                        return res;
                     }
                 }
-                state.invalidate_chunk_at(ex, ey);
-                let mut res = make_result(true, "💧 Tanaman disiram! Tumbuh lebih cepat!", true, "water", ex, ey, item_id, "💧 Tumbuh!");
-                res.updated_entity = Some(updated);
-                return res;
-            }
 
-            // Harvest planted wheat, strawberry, golden corn, or pine coffee crop (O(1) delta!)
-            if def_id.contains("crop") {
-                let is_ripe = target_ent.state.contains("2");
-                let is_straw = def_id.contains("strawberry");
-                let is_corn = def_id.contains("corn");
-                let is_coffee = def_id.contains("coffee");
+                // Unripe crop + Watering Can -> moisten soil (`_dry -> _wet`)
+                if item_id == "watering_can" {
+                    if st.contains("wet") {
+                        return make_result(true, "💧 Tanah tanaman ini sudah basah & subur! Pakai Pupuk Kompos jika ingin langsung tumbuh.", false, "water", ex, ey, item_id, "💧 Sudah Basah");
+                    }
+                    let mut updated = target_ent.clone();
+                    let stage_num = if st.contains('1') { 1 } else { 0 };
+                    updated.state = format!("stage_{}_wet", stage_num);
+                    {
+                        let mut extras = state.entities.lock().unwrap();
+                        if let Some(pos) = extras.iter().position(|e| e.entity_id == updated.entity_id) {
+                            extras[pos] = updated.clone();
+                        } else {
+                            extras.push(updated.clone());
+                        }
+                    }
+                    state.invalidate_chunk_at(ex, ey);
+                    let mut res = make_result(true, "💧 Tanah disiram hingga basah & subur! Tanaman akan tumbuh setiap pagi / siang.", true, "water", ex, ey, item_id, "💧 Tanah Subur!");
+                    res.updated_entity = Some(updated);
+                    return res;
+                }
+
+                // Unripe crop + Organic Compost Fertilizer -> instant +1 stage!
+                if item_id == "fertilizer" {
+                    let mut inv = state.inventory.lock().unwrap();
+                    if inventory::consume_from_slot(&mut inv, slot_idx) {
+                        let mut updated = target_ent.clone();
+                        updated.state = if st.contains('1') { "stage_2".into() } else { "stage_1_wet".into() };
+                        let now_ripe = updated.state == "stage_2";
+                        {
+                            let mut extras = state.entities.lock().unwrap();
+                            if let Some(pos) = extras.iter().position(|e| e.entity_id == updated.entity_id) {
+                                extras[pos] = updated.clone();
+                            } else {
+                                extras.push(updated.clone());
+                            }
+                        }
+                        state.invalidate_chunk_at(ex, ey);
+                        let msg = if now_ripe {
+                            "🌱✨ Pupuk Kompos bekerja! Tanaman langsung MATANG & siap dipanen!"
+                        } else {
+                            "🌱✨ Pupuk Kompos diserap tanah! Tanaman melompat ke Tahap Tunas Besar!"
+                        };
+                        let mut res = make_result(true, msg, true, "plant", ex, ey, item_id, if now_ripe { "✨ Matang!" } else { "🌱 +1 Tahap!" });
+                        res.updated_entity = Some(updated);
+                        return res;
+                    }
+                }
+
+                if !is_clear_tool {
+                    let st_num = if st.contains('1') { 2 } else { 1 };
+                    let wet_note = if st.contains("wet") {
+                        "Tanah sudah basah — tunggu tumbuh atau beri Pupuk Kompos!"
+                    } else {
+                        "Siram dengan Penyiram Air [Slot 6] atau beri Pupuk Kompos!"
+                    };
+                    return make_result(
+                        false,
+                        format!("🌱 {} masih tumbuh (Tahap {}/3). {} (Gunakan Cangkul/Beliung jika ingin mencabut)", crop_label, st_num, wet_note),
+                        false,
+                        "none",
+                        ex,
+                        ey,
+                        item_id,
+                        "🌱 Belum Matang",
+                    );
+                }
+
+                // Deliberate clear with Hoe/Pickaxe -> refund 1 seed
                 remove_ent(&ent_id, ex, ey);
                 let mut inv = state.inventory.lock().unwrap();
-                let mut res = if is_coffee {
-                    if is_ripe {
-                        inventory::add_item(&mut inv, "coffee_bean", 2);
-                        inventory::add_item(&mut inv, "coffee_seed", 1);
-                        make_result(true, "☕ Panen Kopi Pinus matang! +2 Biji Kopi Premium +1 Benih", true, "harvest", ex, ey, item_id, "+2 Kopi ☕")
-                    } else {
-                        inventory::add_item(&mut inv, "coffee_seed", 1);
-                        make_result(true, "Benih Kopi dicabut (+1 Benih).", true, "harvest", ex, ey, item_id, "+1 Benih")
-                    }
-                } else if is_corn {
-                    if is_ripe {
-                        inventory::add_item(&mut inv, "corn", 2);
-                        inventory::add_item(&mut inv, "corn_seed", 1);
-                        make_result(true, "🌽 Panen Jagung Emas matang! +2 Jagung Emas +1 Benih", true, "harvest", ex, ey, item_id, "+2 Jagung 🌽")
-                    } else {
-                        inventory::add_item(&mut inv, "corn_seed", 1);
-                        make_result(true, "Benih Jagung dicabut (+1 Benih).", true, "harvest", ex, ey, item_id, "+1 Benih")
-                    }
-                } else if is_straw {
-                    if is_ripe {
-                        inventory::add_item(&mut inv, "strawberry", 2);
-                        inventory::add_item(&mut inv, "strawberry_seed", 1);
-                        make_result(true, "🍓 Panen Stroberi matang! +2 Stroberi +1 Benih", true, "harvest", ex, ey, item_id, "+2 Stroberi 🍓")
-                    } else {
-                        inventory::add_item(&mut inv, "strawberry_seed", 1);
-                        make_result(true, "Benih Stroberi dicabut (+1 Benih).", true, "harvest", ex, ey, item_id, "+1 Benih")
-                    }
-                } else if is_ripe {
-                    inventory::add_item(&mut inv, "wheat", 2);
-                    inventory::add_item(&mut inv, "wheat_seed", 2);
-                    make_result(true, "🌾 Panen Gandum matang! +2 Gandum +2 Benih", true, "harvest", ex, ey, item_id, "+2 Gandum 🌾")
-                } else {
-                    inventory::add_item(&mut inv, "wheat_seed", 1);
-                    make_result(true, "Panen awal (+1 Benih Gandum). Siram dengan Penyiram biar matang!", true, "harvest", ex, ey, item_id, "+1 Benih")
-                };
+                inventory::add_item(&mut inv, seed_id, 1);
+                let mut res = make_result(true, "Tunas dicabut dengan alat (+1 benih dikembalikan).", true, "harvest", ex, ey, item_id, "+1 Benih");
                 res.removed_entity_id = Some(ent_id);
                 return res;
             }
@@ -966,40 +1220,99 @@ pub fn use_equipped_item(state: State<'_, GameState>) -> ActionResult {
             res.changed_tile = Some((target_x, target_y, TileType::Dirt as i32));
             return res;
         }
-    }
-
-    // 2. Hoe -> till Grass into Dirt farmland (O(1) tile delta!)
-    if item_id == "wood_hoe" {
-        if state.get_tile_at(target_x, target_y) == TileType::Grass {
-            state.tile_overrides.lock().unwrap().insert((target_x, target_y), TileType::Dirt as i32);
+        // Stardew QOL: Pickaxe on empty tilled Dirt restores it cleanly to Grass!
+        if state.get_tile_at(target_x, target_y) == TileType::Dirt {
+            state.tile_overrides.lock().unwrap().insert((target_x, target_y), TileType::Grass as i32);
             state.invalidate_chunk_at(target_x, target_y);
-            let mut player = state.player.lock().unwrap();
-            player.hunger = (player.hunger - 1.5).max(0.0);
-            let mut res = make_result(true, "Tanah berhasil dicangkul!", true, "till", target_x, target_y, item_id, "Tanah Siap Tanam!");
-            res.changed_tile = Some((target_x, target_y, TileType::Dirt as i32));
+            let mut res = make_result(
+                true,
+                "Petak tanah kebun dirapikan kembali menjadi rumput.",
+                true,
+                "till",
+                target_x,
+                target_y,
+                item_id,
+                "Dirapikan",
+            );
+            res.changed_tile = Some((target_x, target_y, TileType::Grass as i32));
             return res;
         }
-        return make_result(false, "Arahkan Cangkul ke petak rumput.", false, "swing", target_x, target_y, item_id, "");
     }
 
-    // 3. Wheat, Strawberry, Corn, or Coffee Seed -> plant on Dirt tile (O(1) entity add delta!)
-    if item_id == "wheat_seed" || item_id == "strawberry_seed" || item_id == "corn_seed" || item_id == "coffee_seed" {
-        if state.get_tile_at(target_x, target_y) == TileType::Dirt {
+    // 2. Hoe -> till Grass into Dirt farmland (O(1) tile delta! Supports clicked tile OR tile under feet on keyboard)
+    if item_id == "wood_hoe" {
+        let till_target = if state.get_tile_at(target_x, target_y) == TileType::Grass {
+            Some((target_x, target_y))
+        } else if !is_mouse_aim && state.get_tile_at(px, py) == TileType::Grass {
+            Some((px, py))
+        } else {
+            None
+        };
+        if let Some((tx, ty)) = till_target {
+            let blocked_by_ent = {
+                let ch = state.get_or_generate_chunk(tx.div_euclid(16), ty.div_euclid(16));
+                ch.entities.iter().any(|e| e.x == tx && e.y == ty)
+            };
+            if blocked_by_ent {
+                return make_result(false, "Bersihkan objek di petak ini terlebih dahulu sebelum mencangkul!", false, "none", tx, ty, item_id, "Terhalang");
+            }
+            state.tile_overrides.lock().unwrap().insert((tx, ty), TileType::Dirt as i32);
+            state.invalidate_chunk_at(tx, ty);
+            let mut player = state.player.lock().unwrap();
+            player.hunger = (player.hunger - 1.5).max(0.0);
+            let mut res = make_result(true, "Tanah berhasil dicangkul! Sekarang arahkan Benih ke petak ini.", true, "till", tx, ty, item_id, "Tanah Siap Tanam!");
+            res.changed_tile = Some((tx, ty, TileType::Dirt as i32));
+            return res;
+        }
+        return make_result(false, "Arahkan pointer ke petak rumput hijau (penanda hijau) untuk mencangkul.", false, "swing", target_x, target_y, item_id, "");
+    }
+
+    // 3. All 7 Crop Seeds -> plant on Dirt tile (O(1) entity add delta! Supports clicked Dirt tile OR Dirt tile under feet!)
+    if matches!(
+        item_id,
+        "wheat_seed" | "carrot_seed" | "tomato_seed" | "strawberry_seed" | "corn_seed" | "pumpkin_seed" | "coffee_seed"
+    ) {
+        let plant_target = if state.get_tile_at(target_x, target_y) == TileType::Dirt {
+            Some((target_x, target_y))
+        } else if !is_mouse_aim && state.get_tile_at(px, py) == TileType::Dirt {
+            Some((px, py))
+        } else {
+            None
+        };
+        if let Some((tx, ty)) = plant_target {
+            // Prevent overwriting an existing crop or entity on the same dirt tile!
+            let occupied = {
+                let cx = tx.div_euclid(16);
+                let cy = ty.div_euclid(16);
+                let ch = state.get_or_generate_chunk(cx, cy);
+                ch.entities.iter().any(|e| e.x == tx && e.y == ty)
+            };
+            if occupied {
+                return make_result(false, "Petak tanah ini sudah ada tanamannya!", false, "none", tx, ty, item_id, "Sudah Ditanami");
+            }
+
             let mut inv = state.inventory.lock().unwrap();
             if inventory::consume_from_slot(&mut inv, slot_idx) {
                 let (def_id, label) = match item_id {
+                    "carrot_seed" => ("vegetation.crop.carrot", "Benih Wortel Manis"),
+                    "tomato_seed" => ("vegetation.crop.tomato", "Benih Tomat Segar"),
                     "strawberry_seed" => ("vegetation.crop.strawberry", "Benih Stroberi"),
                     "corn_seed" => ("vegetation.crop.corn", "Benih Jagung Emas"),
+                    "pumpkin_seed" => ("vegetation.crop.pumpkin", "Benih Labu Panen"),
                     "coffee_seed" => ("vegetation.crop.coffee", "Benih Kopi Pinus"),
                     _ => ("vegetation.crop.wheat", "Benih Gandum"),
                 };
-                let ent_id = format!("crop_{}_{}", target_x, target_y);
+                let is_raining = {
+                    let w = state.weather.lock().unwrap();
+                    *w == "rain" || *w == "storm"
+                };
+                let ent_id = format!("crop_{}_{}", tx, ty);
                 let new_ent = EntityInstance {
                     entity_id: ent_id.clone(),
                     definition_id: def_id.into(),
-                    x: target_x,
-                    y: target_y,
-                    state: "stage_0".into(),
+                    x: tx,
+                    y: ty,
+                    state: if is_raining { "stage_0_wet".into() } else { "stage_0_dry".into() },
                     persistent: true,
                 };
                 state.removed_entity_ids.lock().unwrap().remove(&ent_id);
@@ -1008,14 +1321,19 @@ pub fn use_equipped_item(state: State<'_, GameState>) -> ActionResult {
                     entities.retain(|e| e.entity_id != ent_id);
                     entities.push(new_ent.clone());
                 }
-                state.invalidate_chunk_at(target_x, target_y);
+                state.invalidate_chunk_at(tx, ty);
+                let hint = if is_raining {
+                    format!("{} ditanam & otomatis tersiram air hujan! 🌧️", label)
+                } else {
+                    format!("{} ditanam! Siram dengan Penyiram Air [Slot 6] agar tanah subur.", label)
+                };
                 let mut res = make_result(
                     true,
-                    format!("{} ditanam! Siram dengan Penyiram (slot 6).", label),
+                    hint,
                     true,
                     "plant",
-                    target_x,
-                    target_y,
+                    tx,
+                    ty,
                     item_id,
                     "🌱 Ditanam!",
                 );
@@ -1023,12 +1341,19 @@ pub fn use_equipped_item(state: State<'_, GameState>) -> ActionResult {
                 return res;
             }
         }
-        return make_result(false, "Cangkul rumput dulu sebelum menanam benih!", false, "swing", target_x, target_y, item_id, "");
+        return make_result(false, "Cangkul petak rumput dulu pakai Cangkul [Slot 3] sampai cokelat (penanda hijau), baru tanam benih!", false, "swing", target_x, target_y, item_id, "Cangkul Dulu!");
     }
 
     // 4. Placeable items (Fence / Torch / Campfire) (O(1) entity add delta!)
     if item_id == "fence" || item_id == "torch" || item_id == "campfire" {
-        if state.get_tile_at(target_x, target_y).is_walkable() {
+        if (item_id == "fence" || item_id == "campfire") && target_x == px && target_y == py {
+            return make_result(false, "Arahkan ke petak di sebelahmu agar tidak terkurung objek sendiri!", false, "none", target_x, target_y, item_id, "Geser 1 Petak");
+        }
+        let occupied = {
+            let ch = state.get_or_generate_chunk(target_x.div_euclid(16), target_y.div_euclid(16));
+            ch.entities.iter().any(|e| e.x == target_x && e.y == target_y)
+        };
+        if !occupied && state.get_tile_at(target_x, target_y).is_walkable() {
             let mut inv = state.inventory.lock().unwrap();
             if inventory::consume_from_slot(&mut inv, slot_idx) {
                 let def_id = match item_id {
@@ -1075,4 +1400,50 @@ pub fn use_equipped_item(state: State<'_, GameState>) -> ActionResult {
 
     // Still play tool swing animation even when swinging in open air (authentic Stardew/Minecraft feel!)
     make_result(false, "", false, "swing", target_x, target_y, item_id, "")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_mature_farming_watering_and_growth_cycle() {
+        let mut ents = vec![
+            EntityInstance {
+                entity_id: "crop_carrot_0_0".into(),
+                definition_id: "resource.crop.carrot".into(),
+                x: 2,
+                y: 2,
+                state: "stage_0_dry".into(),
+                persistent: true,
+            },
+            EntityInstance {
+                entity_id: "crop_tomato_1_0".into(),
+                definition_id: "resource.crop.tomato".into(),
+                x: 3,
+                y: 2,
+                state: "stage_0_wet".into(),
+                persistent: true,
+            },
+        ];
+
+        // Dry crop without rain or flowers does NOT grow overnight; watered crop grows to stage_1_dry!
+        assert!(advance_crops(&mut ents, false));
+        assert_eq!(ents[0].state, "stage_0_dry");
+        assert_eq!(ents[1].state, "stage_1_dry");
+
+        // Rainy day automatically waters & advances both crops!
+        assert!(advance_crops(&mut ents, true));
+        assert_eq!(ents[0].state, "stage_1_wet");
+        assert_eq!(ents[1].state, "stage_2");
+
+        // Real-time daylight tick advances stage_1_wet carrot to ripe stage_2!
+        assert!(tick_watered_crops(&mut ents, false));
+        assert_eq!(ents[0].state, "stage_2");
+
+        // Verify Koperasi sell prices for all 7 crops & artisan farm-to-table dishes
+        for id in ["wheat", "carrot", "tomato", "strawberry", "corn", "pumpkin", "coffee_bean", "pumpkin_soup", "farm_pizza"] {
+            assert!(inventory::get_sell_price(id) > 0, "Missing sell price for {}", id);
+        }
+    }
 }

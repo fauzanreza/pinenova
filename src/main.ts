@@ -13,6 +13,11 @@ import { RomanceScene } from './core/scenes/RomanceScene';
 import { PauseMenuScene } from './core/scenes/PauseMenuScene';
 import { HD2DPostFXPipeline } from './core/rendering/HD2DPostFXPipeline';
 import { HD2DSpritePipeline } from './core/rendering/HD2DSpritePipeline';
+import { CursorManager } from './core/ui/CursorManager';
+import { SoundFX } from './core/utils/SoundFX';
+
+CursorManager.init();
+SoundFX.installGlobalUISounds();
 
 /**
  * Pinenova — Entry point.

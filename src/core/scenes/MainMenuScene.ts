@@ -3,6 +3,7 @@ import { getCurrentWindow } from '@tauri-apps/api/window';
 import { ModMenuUI } from '../ui/ModMenuUI';
 import { SkinMenuUI } from '../ui/SkinMenuUI';
 import { getUiScale, setUiScale } from '../ui/GameUI';
+import { SoundFX } from '../utils/SoundFX';
 import bgImg from '../../assets/backgrounds/background.jpeg';
 import tittleImg from '../../assets/decorations/tittle_main.png';
 import menuMusicFile from '../../assets/audio/music/Where_the_Wildflowers_Bend.mp3';
@@ -50,9 +51,10 @@ export class MainMenuScene extends Phaser.Scene {
     }
 
     async create() {
+        SoundFX.attachPhaserMenuSounds(this);
         const existingSound = this.sound.get('menu_bgm');
         if (!existingSound) {
-            this.menuMusic = this.sound.add('menu_bgm', { loop: true, volume: 0.5 });
+            this.menuMusic = this.sound.add('menu_bgm', { loop: true, volume: 0.36 });
         } else {
             this.menuMusic = existingSound;
         }

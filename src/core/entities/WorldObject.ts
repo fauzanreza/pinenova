@@ -17,7 +17,13 @@ function resolveEntityTexture(definitionId: string, state: string): string {
     if (definitionId.includes('mushroom')) return 'mushroom_patch';
     if (definitionId.includes('crop')) {
         const stage = state.includes('2') ? '2' : state.includes('1') ? '1' : '0';
-        return definitionId.includes('strawberry') ? `crop_strawberry_${stage}` : `crop_wheat_${stage}`;
+        if (definitionId.includes('strawberry')) return `crop_strawberry_${stage}`;
+        if (definitionId.includes('corn')) return `crop_corn_${stage}`;
+        if (definitionId.includes('coffee')) return `crop_coffee_${stage}`;
+        if (definitionId.includes('carrot')) return `crop_carrot_${stage}`;
+        if (definitionId.includes('tomato')) return `crop_tomato_${stage}`;
+        if (definitionId.includes('pumpkin')) return `crop_pumpkin_${stage}`;
+        return `crop_wheat_${stage}`;
     }
     if (definitionId.includes('city_townhouse')) return 'city_townhouse';
     if (definitionId.includes('city_hall')) return 'city_hall';
@@ -57,6 +63,7 @@ function isWalkthroughTexture(key: string): boolean {
  */
 export class WorldObject {
     private sprite: Phaser.GameObjects.Image;
+    private soilSprite?: Phaser.GameObjects.Image;
     private nameplate?: Phaser.GameObjects.Text;
     private entityId: string;
     private gridX: number;
@@ -69,7 +76,9 @@ export class WorldObject {
         this.gridX = data.x;
         this.gridY = data.y;
 
-        const textureKey = resolveEntityTexture(data.definition_id, data.state || '');
+        const stateStr = data.state || '';
+        const textureKey = resolveEntityTexture(data.definition_id, stateStr);
+        const isCrop = data.definition_id.includes('crop');
         const isGiant = data.definition_id.includes('giant');
         const isBuilding =
             data.definition_id.includes('structure.house.') ||
@@ -79,10 +88,20 @@ export class WorldObject {
         const px = isGiant ? (data.x + 1) * tileSize : data.x * tileSize + tileSize / 2;
         const py = data.y * tileSize + tileSize;
 
+        if (isCrop) {
+            const isWetSoil = stateStr.includes('wet') || stateStr.includes('2');
+            this.soilSprite = scene.add.image(px, py, isWetSoil ? 'soil_wet' : 'soil_dry');
+            this.soilSprite.setOrigin(0.5, 1.0);
+            this.soilSprite.setDepth(-505);
+        }
+
         this.sprite = scene.add.image(px, py, textureKey);
         this.sprite.setOrigin(0.5, 1.0);
 
-        if (isWalkthroughTexture(textureKey)) {
+        if (isCrop) {
+            const isTallCrop = !textureKey.endsWith('_0');
+            this.sprite.setDepth(isTallCrop ? DepthManager.getEntityDepth(data.y) - 2 : -500);
+        } else if (isWalkthroughTexture(textureKey)) {
             this.sprite.setDepth(-500);
         } else {
             this.sprite.setDepth(DepthManager.getEntityDepth(data.y));
@@ -137,10 +156,19 @@ export class WorldObject {
         return this.sprite;
     }
 
-    /** O(1) in-place texture swap (e.g. crop growing from stage_0 to stage_1/stage_2). */
+    /** O(1) in-place texture swap (e.g. crop growing from stage_0 to stage_1/stage_2 or watered soil). */
     updateVisual(data: EntityData) {
-        const textureKey = resolveEntityTexture(data.definition_id, data.state || '');
+        const stateStr = data.state || '';
+        const textureKey = resolveEntityTexture(data.definition_id, stateStr);
         this.sprite.setTexture(textureKey);
+        if (data.definition_id.includes('crop')) {
+            const isTallCrop = !textureKey.endsWith('_0');
+            this.sprite.setDepth(isTallCrop ? DepthManager.getEntityDepth(data.y) - 2 : -500);
+            if (this.soilSprite) {
+                const isWetSoil = stateStr.includes('wet') || stateStr.includes('2');
+                this.soilSprite.setTexture(isWetSoil ? 'soil_wet' : 'soil_dry');
+            }
+        }
     }
 
     getEntityId(): string {
@@ -153,6 +181,7 @@ export class WorldObject {
 
     destroy() {
         this.sprite.destroy();
+        this.soilSprite?.destroy();
         this.nameplate?.destroy();
     }
 }

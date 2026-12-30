@@ -378,8 +378,53 @@ pub fn get_item_def(item_id: &str) -> Option<ItemDef> {
         },
         "leather_bag" => ItemDef {
             item_id: "leather_bag".into(), name: "Tas Kulit Kerajinan".into(), category: "resource".into(),
-            description: "Produk kerajinan mewah dari Kulit & Wol! Jual mahal 160 G di Pasar!".into(),
+            description: "Produk kerajinan mewah dari Kulit & Wol! Jual mahal 160 G di Koperasi Desa!".into(),
             max_stack: 99, hunger_restore: 0.0, health_restore: 0.0,
+        },
+        "carrot_seed" => ItemDef {
+            item_id: "carrot_seed".into(), name: "Benih Wortel Manis".into(), category: "seed".into(),
+            description: "Tanam di tanah cangkulan & siram rutin — panen Wortel Manis (jual 42 G di Koperasi)!".into(),
+            max_stack: 99, hunger_restore: 0.0, health_restore: 0.0,
+        },
+        "carrot" => ItemDef {
+            item_id: "carrot".into(), name: "Wortel Manis".into(), category: "food".into(),
+            description: "Sayuran renyah hasil kebun (+28 Lapar, +12 Nyawa, pakan favorit Kuda & Kelinci, jual 42 G)!".into(),
+            max_stack: 99, hunger_restore: 28.0, health_restore: 12.0,
+        },
+        "tomato_seed" => ItemDef {
+            item_id: "tomato_seed".into(), name: "Benih Tomat Segar".into(), category: "seed".into(),
+            description: "Tanaman rambat BERBUAH ULANG! Setelah panen tetap hidup & berbuah lagi (jual 52 G)!".into(),
+            max_stack: 99, hunger_restore: 0.0, health_restore: 0.0,
+        },
+        "tomato" => ItemDef {
+            item_id: "tomato".into(), name: "Tomat Segar".into(), category: "food".into(),
+            description: "Tomat merah ranum (+26 Lapar, +14 Nyawa, bahan Pizza Tani Keju, jual 52 G di Koperasi)!".into(),
+            max_stack: 99, hunger_restore: 26.0, health_restore: 14.0,
+        },
+        "pumpkin_seed" => ItemDef {
+            item_id: "pumpkin_seed".into(), name: "Benih Labu Panen".into(), category: "seed".into(),
+            description: "Komoditas unggulan! Panen Labu Panen jumbo (jual mahal 115 G di Koperasi)!".into(),
+            max_stack: 99, hunger_restore: 0.0, health_restore: 0.0,
+        },
+        "pumpkin" => ItemDef {
+            item_id: "pumpkin".into(), name: "Labu Panen".into(), category: "food".into(),
+            description: "Labu jumbo manis (+40 Lapar, +20 Nyawa, bahan Sup Labu Krim, jual 115 G di Koperasi)!".into(),
+            max_stack: 99, hunger_restore: 40.0, health_restore: 20.0,
+        },
+        "fertilizer" => ItemDef {
+            item_id: "fertilizer".into(), name: "Pupuk Kompos Organik".into(), category: "placeable".into(),
+            description: "Pupuk subur dari peternakan! Klik Kiri pada tanaman kebun untuk langsung mempercepat +1 tahap tumbuh!".into(),
+            max_stack: 99, hunger_restore: 0.0, health_restore: 0.0,
+        },
+        "pumpkin_soup" => ItemDef {
+            item_id: "pumpkin_soup".into(), name: "Sup Labu Krim".into(), category: "food".into(),
+            description: "Olahan Labu Panen & Susu Segar (+68 Lapar, +45 Nyawa, jual 155 G di Koperasi Desa)!".into(),
+            max_stack: 99, hunger_restore: 68.0, health_restore: 45.0,
+        },
+        "farm_pizza" => ItemDef {
+            item_id: "farm_pizza".into(), name: "Pizza Tani Keju".into(), category: "food".into(),
+            description: "Hidangan spesial Gandum, Tomat & Keju Susu (+78 Lapar, +52 Nyawa, jual 195 G di Koperasi Desa)!".into(),
+            max_stack: 99, hunger_restore: 78.0, health_restore: 52.0,
         },
         _ => return crate::game::mods::get_mod_item(item_id),
     };
@@ -560,6 +605,50 @@ pub fn get_all_recipes() -> Vec<CraftRecipe> {
             ],
         },
         CraftRecipe {
+            recipe_id: "craft_fertilizer".into(),
+            output_id: "fertilizer".into(),
+            output_name: "Pupuk Kompos Organik".into(),
+            output_qty: 3,
+            description: "Olah bahan alam menjadi 3 Pupuk Kompos untuk mempercepat panen kebun!".into(),
+            ingredients: vec![
+                Ingredient { item_id: "berry".into(), name: "Beri Segar".into(), quantity: 2 },
+                Ingredient { item_id: "wood".into(), name: "Kayu".into(), quantity: 1 },
+            ],
+        },
+        CraftRecipe {
+            recipe_id: "craft_strawberry_jam".into(),
+            output_id: "berry_jam".into(),
+            output_name: "Selai Beri".into(),
+            output_qty: 1,
+            description: "Olah 2 Stroberi panen kebun menjadi Selai manis (+45 Lapar, jual 40 G)!".into(),
+            ingredients: vec![
+                Ingredient { item_id: "strawberry".into(), name: "Stroberi".into(), quantity: 2 },
+            ],
+        },
+        CraftRecipe {
+            recipe_id: "craft_pumpkin_soup".into(),
+            output_id: "pumpkin_soup".into(),
+            output_name: "Sup Labu Krim".into(),
+            output_qty: 1,
+            description: "Padukan Labu Panen & Susu Ternak (+68 Lapar, jual 155 G di Koperasi)!".into(),
+            ingredients: vec![
+                Ingredient { item_id: "pumpkin".into(), name: "Labu Panen".into(), quantity: 1 },
+                Ingredient { item_id: "milk".into(), name: "Susu Sapi Segar".into(), quantity: 1 },
+            ],
+        },
+        CraftRecipe {
+            recipe_id: "craft_farm_pizza".into(),
+            output_id: "farm_pizza".into(),
+            output_name: "Pizza Tani Keju".into(),
+            output_qty: 1,
+            description: "Mahakarya Gandum + Tomat + Keju (+78 Lapar, jual 195 G di Koperasi)!".into(),
+            ingredients: vec![
+                Ingredient { item_id: "wheat".into(), name: "Gandum Panen".into(), quantity: 1 },
+                Ingredient { item_id: "tomato".into(), name: "Tomat Segar".into(), quantity: 1 },
+                Ingredient { item_id: "cheese".into(), name: "Keju Susu".into(), quantity: 1 },
+            ],
+        },
+        CraftRecipe {
             recipe_id: "craft_leather_bag".into(),
             output_id: "leather_bag".into(),
             output_name: "Tas Kulit Kerajinan".into(),
@@ -608,11 +697,15 @@ pub struct ShopOffer {
 
 pub fn get_shop_offers() -> Vec<ShopOffer> {
     vec![
-        // 🌾 Koperasi & Benih Beragam
-        ShopOffer { item_id: "wheat_seed".into(), name: "Benih Gandum".into(), description: "🌾 Koperasi: Tanam di tanah cangkulan (panen 25 G).".into(), buy_price: 15 },
-        ShopOffer { item_id: "strawberry_seed".into(), name: "Benih Stroberi".into(), description: "🌾 Koperasi: Panen Stroberi manis (jual 55 G)!".into(), buy_price: 35 },
-        ShopOffer { item_id: "corn_seed".into(), name: "Benih Jagung Emas".into(), description: "🌾 Koperasi: Panen Jagung Emas bernilai tinggi (jual 70 G)!".into(), buy_price: 40 },
-        ShopOffer { item_id: "coffee_seed".into(), name: "Benih Kopi Pinus".into(), description: "🌾 Koperasi: Komoditas premium ekspor (jual 125 G)!".into(), buy_price: 70 },
+        // 🌾 Koperasi Pertanian: Benih Sayur, Buah & Pupuk
+        ShopOffer { item_id: "wheat_seed".into(), name: "Benih Gandum".into(), description: "🌾 Benih Pangan: Panen Gandum untuk Roti & Pakan Sapi/Domba/Kambing (jual 25 G).".into(), buy_price: 15 },
+        ShopOffer { item_id: "carrot_seed".into(), name: "Benih Wortel Manis".into(), description: "🥕 Benih Sayur: Panen Wortel renyah favorit Kuda & Kelinci (jual 42 G)!".into(), buy_price: 24 },
+        ShopOffer { item_id: "tomato_seed".into(), name: "Benih Tomat Segar".into(), description: "🍅 Berbuah Ulang: Panen berkali-kali tanpa tanam ulang (jual 52 G)!".into(), buy_price: 38 },
+        ShopOffer { item_id: "strawberry_seed".into(), name: "Benih Stroberi".into(), description: "🍓 Berbuah Ulang: Semak buah manis panen berulang (jual 55 G)!".into(), buy_price: 42 },
+        ShopOffer { item_id: "corn_seed".into(), name: "Benih Jagung Emas".into(), description: "🌽 Berbuah Ulang: Batang jagung produktif bernilai tinggi (jual 70 G)!".into(), buy_price: 48 },
+        ShopOffer { item_id: "pumpkin_seed".into(), name: "Benih Labu Panen".into(), description: "🎃 Buah Jumbo: Panen Labu besar bernilai jual tinggi (jual 115 G)!".into(), buy_price: 60 },
+        ShopOffer { item_id: "coffee_seed".into(), name: "Benih Kopi Pinus".into(), description: "☕ Perkebunan Ekspor (Berbuah Ulang): Panen Biji Kopi Premium (jual 125 G)!".into(), buy_price: 80 },
+        ShopOffer { item_id: "fertilizer".into(), name: "Pupuk Kompos Organik".into(), description: "🌱 Pupuk Kebun: Percepat pertumbuhan tanaman +1 tahap secara instan!".into(), buy_price: 18 },
         ShopOffer { item_id: "herbal_medicine".into(), name: "Jamu / Obat Herbal".into(), description: "💊 Kesehatan: Sembuhkan sakit di mana saja +40 Nyawa!".into(), buy_price: 30 },
         ShopOffer { item_id: "bread".into(), name: "Roti Hangat".into(), description: "🍞 Makanan: Pulihkan +55 Lapar & +20 Nyawa.".into(), buy_price: 30 },
         ShopOffer { item_id: "berry_jam".into(), name: "Selai Beri".into(), description: "🍓 Makanan: +45 Lapar, +25 Nyawa (syarat lamaran!).".into(), buy_price: 45 },
@@ -648,9 +741,22 @@ pub fn get_sell_price(item_id: &str) -> i32 {
         "berry_jam" => 40,
         "bread" => 28,
         "wheat" => 25,
+        "carrot" => 42,
+        "tomato" => 52,
         "strawberry" => 55,
         "corn" => 70,
+        "pumpkin" => 115,
         "coffee_bean" => 125,
+        "fertilizer" => 10,
+        "pumpkin_soup" => 155,
+        "farm_pizza" => 195,
+        "wheat_seed" => 7,
+        "carrot_seed" => 12,
+        "tomato_seed" => 18,
+        "strawberry_seed" => 20,
+        "corn_seed" => 22,
+        "pumpkin_seed" => 28,
+        "coffee_seed" => 35,
         "herbal_medicine" => 20,
         "fish_carp" => 35,
         "fish_salmon" => 65,
@@ -684,7 +790,9 @@ pub fn create_starter_inventory() -> Vec<Option<InventorySlot>> {
     add_item(&mut inv, "fishing_rod", 1);
     add_item(&mut inv, "watering_can", 1);
     add_item(&mut inv, "wheat_seed", 6);
-    add_item(&mut inv, "strawberry_seed", 3);
+    add_item(&mut inv, "carrot_seed", 3);
+    add_item(&mut inv, "strawberry_seed", 2);
+    add_item(&mut inv, "fertilizer", 2);
     add_item(&mut inv, "berry", 4);
     inv
 }

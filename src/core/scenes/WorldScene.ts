@@ -8,6 +8,7 @@ import { LivingAtmosphere } from '../rendering/LivingAtmosphere';
 import { GameUI } from '../ui/GameUI';
 import { getSelectedSkinGender } from '../ui/SkinMenuUI';
 import { BlueprintDesignerUI } from '../ui/BlueprintDesignerUI';
+import { CursorManager, WorldCursorKind } from '../ui/CursorManager';
 import { SoundFX } from '../utils/SoundFX';
 import { TauriBridge, WorldData, EntityData, StreamedChunk, GameTickPayload, ActionResult, SocialActionResult } from '../utils/TauriBridge';
 
@@ -47,6 +48,11 @@ export class WorldScene extends Phaser.Scene {
     private lastStreamCY: number = Number.NaN;
     private pendingChunks: Set<string> = new Set();
     private handHoldGfx: Phaser.GameObjects.Graphics | null = null;
+    private tileReticleGfx: Phaser.GameObjects.Graphics | null = null;
+    private lastReticleKey: string = '';
+    private hoverIsValid: boolean = false;
+    private holdActionCooldown: number = 0;
+    private lastHoldSwipedTile: string = '';
 
     constructor() {
         super({ key: 'WorldScene' });
@@ -88,6 +94,9 @@ export class WorldScene extends Phaser.Scene {
             () => this.openBlueprintDesigner()
         );
         this.handHoldGfx = this.add.graphics().setDepth(8400);
+        this.tileReticleGfx = this.add.graphics().setDepth(8450);
+        this.lastReticleKey = '';
+        CursorManager.init();
         // Sync player gender from selected skin to backend (for realistic biological conception rules!)
         TauriBridge.setPlayerGender(getSelectedSkinGender()).catch(() => {});
 
@@ -183,7 +192,7 @@ export class WorldScene extends Phaser.Scene {
             this.atmosphere = null;
         });
 
-        // Minecraft-style mouse controls (ignore clicks that hit DOM HUD buttons/hotbar)
+        // Stardew-Valley-style precision mouse controls (ignore clicks on DOM HUD)
         this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
             const domTarget = pointer.event?.target as HTMLElement | null;
             if (domTarget && domTarget.closest && domTarget.closest('#pinenova-hud')) {
@@ -194,11 +203,32 @@ export class WorldScene extends Phaser.Scene {
                 return;
             }
             if (this.ui.isBlockingModalOpen() || this.blueprintUI) return;
+            const wp = this.cameras.main.getWorldPoint(pointer.x, pointer.y);
+            const aimX = Math.floor(wp.x / this.tileSize);
+            const aimY = Math.floor(wp.y / this.tileSize);
+            this.lastHoldSwipedTile = `${aimX},${aimY}`;
+            this.holdActionCooldown = 210;
+
             if (pointer.rightButtonDown()) {
-                this.handleRightClickAction();
+                this.handleRightClickAction(aimX, aimY);
             } else if (pointer.leftButtonDown()) {
-                this.handleLeftClickAction();
+                // Left-clicking directly on Koperasi Desa or Clinic opens it immediately!
+                const clickedBldg = this.findAdjacentHouseDoor(aimX, aimY);
+                if (
+                    clickedBldg &&
+                    (clickedBldg.definition_id.includes('structure.shop.') ||
+                        clickedBldg.definition_id.includes('city_mart') ||
+                        clickedBldg.definition_id.includes('city_cafe') ||
+                        clickedBldg.definition_id.includes('structure.clinic.'))
+                ) {
+                    this.handleRightClickAction(aimX, aimY);
+                    return;
+                }
+                this.handleLeftClickAction(aimX, aimY);
             }
+        });
+        this.input.on('pointerup', () => {
+            this.lastHoldSwipedTile = '';
         });
 
         // Mouse wheel scrolls hotbar 1–9
@@ -278,7 +308,7 @@ export class WorldScene extends Phaser.Scene {
                 }
             });
 
-            // E: Open/close unified Tas, Crafting, Sosial, Misi & Toko menu
+            // E: Open/close unified Tas, Crafting, Sosial & Misi menu
             this.input.keyboard.on('keydown-E', () => {
                 this.ui.toggleMenu();
             });
@@ -433,6 +463,9 @@ export class WorldScene extends Phaser.Scene {
             this.entityChunks?.clearAll();
             this.buildingRenderer?.clearAll();
             this.blueprintUI?.destroy();
+            this.tileReticleGfx?.destroy();
+            this.tileReticleGfx = null;
+            CursorManager.setWorldCursor('default');
             for (const bf of this.butterflies) {
                 bf.destroy();
             }
@@ -618,10 +651,27 @@ export class WorldScene extends Phaser.Scene {
         }
     }
 
-    /** Left Click / Space: chop, mine, harvest, till, plant, or swing tool. */
-    private handleLeftClickAction() {
-        TauriBridge.useEquippedItem()
-            .then((res) => this.playResultJuice(res))
+    /** Left Click / Space: chop, mine, harvest, till, plant, or swing tool (with Stardew mouse-tile targeting!). */
+    private handleLeftClickAction(aimX?: number, aimY?: number) {
+        TauriBridge.useEquippedItem(aimX, aimY)
+            .then((res) => {
+                if (aimX !== undefined && aimY !== undefined && (aimX !== this.latestPlayerPos.x || aimY !== this.latestPlayerPos.y)) {
+                    const adx = aimX - this.latestPlayerPos.x;
+                    const ady = aimY - this.latestPlayerPos.y;
+                    const newDir =
+                        Math.abs(adx) >= Math.abs(ady)
+                            ? adx > 0
+                                ? 'east'
+                                : 'west'
+                            : ady > 0
+                            ? 'south'
+                            : 'north';
+                    this.latestPlayerPos.dir = newDir;
+                    this.player.updateFromState(this.latestPlayerPos.x, this.latestPlayerPos.y, newDir, this.ui.getCurrentHour());
+                }
+                this.lastReticleKey = '';
+                this.playResultJuice(res);
+            })
             .catch(console.error);
     }
 
@@ -640,17 +690,34 @@ export class WorldScene extends Phaser.Scene {
         return { tx: x - 1, ty: y };
     }
 
-    /** Finds a Stardew cottage, Koperasi shop, City building, or Clinic whose front door is directly in front of the player! */
-    private findAdjacentHouseDoor(): EntityData | undefined {
+    /** Finds a Stardew cottage, Koperasi shop, City building, or Clinic either under `(aimX, aimY)` or facing the player! */
+    private findAdjacentHouseDoor(aimX?: number, aimY?: number): EntityData | undefined {
         const { x, y } = this.latestPlayerPos;
-        const { tx, ty } = this.getFacingTile();
         const nearby = this.entityChunks.getNearbyEntities(x, y);
+        const isDoorDef = (def: string) =>
+            def.includes('structure.house.') ||
+            def.includes('structure.shop.') ||
+            def.includes('city_mart') ||
+            def.includes('city_cafe') ||
+            def.includes('structure.clinic.');
+
+        if (aimX !== undefined && aimY !== undefined) {
+            const maxReach = this.ui.isCreativeMode() ? 6 : 3;
+            const clicked = nearby.find(
+                (e) =>
+                    isDoorDef(e.definition_id) &&
+                    Math.abs(e.x - x) <= maxReach &&
+                    Math.abs(e.y - y) <= maxReach &&
+                    Math.abs(aimX - e.x) <= 1 &&
+                    aimY >= e.y - 2 &&
+                    aimY <= e.y + 1
+            );
+            if (clicked) return clicked;
+        }
+
+        const { tx, ty } = this.getFacingTile();
         return nearby.find(
-            (e) =>
-                (e.definition_id.includes('structure.house.') ||
-                    e.definition_id.includes('structure.shop.') ||
-                    e.definition_id.includes('structure.clinic.')) &&
-                ((e.x === tx && e.y === ty) || (e.x === x && e.y === y - 1))
+            (e) => isDoorDef(e.definition_id) && ((e.x === tx && e.y === ty) || (e.x === x && e.y === y - 1))
         );
     }
 
@@ -678,10 +745,20 @@ export class WorldScene extends Phaser.Scene {
                 eqId === 'wood' ||
                 eqId === 'stone');
 
-        // 1. House door entry
+        // 1. Building door entry (House / Koperasi Desa / Clinic)
         const house = this.findAdjacentHouseDoor();
         if (house) {
-            hints.push({ key: 'Klik Kanan / F', label: `🏠 Masuk ke ${house.state || 'Rumah'}` });
+            if (
+                house.definition_id.includes('structure.shop.') ||
+                house.definition_id.includes('city_mart') ||
+                house.definition_id.includes('city_cafe')
+            ) {
+                hints.push({ key: 'Klik Kanan / F', label: '🏪 Buka Koperasi Desa (Beli Benih & Jual Panen/Ternak)' });
+            } else if (house.definition_id.includes('structure.clinic.')) {
+                hints.push({ key: 'Klik Kanan / F', label: `🏥 Layanan ${house.state || 'Klinik Desa'}` });
+            } else {
+                hints.push({ key: 'Klik Kanan / F', label: `🏠 Masuk ke ${house.state || 'Rumah'}` });
+            }
         }
 
         // 2. Nearby NPC / Animal / Slime (matches Rust's generous 2-tile interaction radius!)
@@ -693,17 +770,27 @@ export class WorldScene extends Phaser.Scene {
                 hints.push({ key: 'Klik Kiri / Spasi', label: '⚔️ Serang Slime (Pakai Pedang)' });
             } else if (nearNpc.is_animal) {
                 const sp = nearNpc.sprite_key || '';
-                const favFeed = sp.includes('cow') || sp.includes('sheep')
-                    ? 'wheat'
-                    : sp.includes('chicken')
-                    ? 'wheat_seed'
-                    : sp.includes('horse')
-                    ? 'apple'
-                    : 'berry';
-                if (eqId === favFeed && equipped) {
-                    hints.push({ key: 'Klik Kanan / F / P', label: `💕 Beri ${equipped.name} (Jinakkan & Breeding ${nearNpc.name})` });
+                const canFeedEquipped =
+                    !!equipped &&
+                    (((sp.includes('cow') || sp.includes('sheep') || sp.includes('goat')) && (eqId === 'wheat' || eqId === 'corn' || eqId === 'carrot')) ||
+                        ((sp.includes('chicken') || sp.includes('duck')) && (eqId === 'wheat_seed' || eqId === 'corn')) ||
+                        (sp.includes('bird') && eqId === 'wheat_seed') ||
+                        ((sp.includes('horse') || sp.includes('deer')) && (eqId === 'apple' || eqId === 'carrot')) ||
+                        ((sp.includes('rabbit') || sp.includes('fox')) && (eqId === 'berry' || eqId === 'carrot')) ||
+                        (sp.includes('cat') && eqId === 'milk') ||
+                        (sp.includes('dog') && eqId === 'bread'));
+                if (canFeedEquipped && equipped) {
+                    hints.push({ key: 'Klik Kanan / F / P', label: `💕 Beri ${equipped.name} (Breeding ${nearNpc.name} & +Pupuk Kompos)` });
                 } else if (nearNpc.produce_ready && !nearNpc.is_baby_animal) {
-                    const pLbl = sp.includes('cow') ? '🥛 Perah Susu Sapi' : sp.includes('chicken') ? '🥚 Ambil Telur Ayam' : '🧶 Cukur Wol Domba';
+                    const pLbl = sp.includes('cow')
+                        ? '🥛 Perah Susu Sapi (+Pupuk Kompos)'
+                        : sp.includes('goat')
+                        ? '🥛 Perah Susu Kambing (+Pupuk Kompos)'
+                        : sp.includes('chicken')
+                        ? '🥚 Ambil Telur Ayam (+Pupuk Kompos)'
+                        : sp.includes('duck')
+                        ? '🥚 Ambil Telur Bebek (+Pupuk Kompos)'
+                        : '🧶 Cukur Wol Domba (+Pupuk Kompos)';
                     hints.push({ key: 'Klik Kanan / F / P', label: pLbl });
                 } else {
                     hints.push({ key: 'Klik Kanan / F / P', label: `♥ Elus / Cek Pakan ${nearNpc.name}` });
@@ -765,12 +852,19 @@ export class WorldScene extends Phaser.Scene {
                     label: d.includes('iron') ? '⛏️ Tambang Biji Besi' : '⛏️ Tambang Batu',
                 });
             } else if (d.includes('crop')) {
-                if (eqId === 'watering_can') {
-                    hints.push({ key: 'Klik Kiri / Spasi', label: '💧 Siram Tanaman' });
-                } else if (targetEnt.state.includes('2')) {
+                if (targetEnt.state.includes('2')) {
                     hints.push({ key: 'Klik Kiri / Spasi', label: '🌾 Panen Tanaman Matang!' });
+                } else if (eqId === 'fertilizer') {
+                    hints.push({ key: 'Klik Kiri / Spasi', label: '🌱 Pupuk Kompos (+1 Tahap Instan!)' });
+                } else if (eqId === 'watering_can') {
+                    hints.push({
+                        key: 'Klik Kiri / Spasi',
+                        label: targetEnt.state.includes('wet') ? '💧 Tanah Sudah Basah' : '💧 Siram Tanah Kebun',
+                    });
+                } else if (targetEnt.state.includes('wet')) {
+                    hints.push({ key: '🌱 Tumbuh', label: 'Tanah subur (Beri Pupuk Kompos untuk percepat)' });
                 } else {
-                    hints.push({ key: 'Slot 6 (Penyiram)', label: '💧 Siram agar cepat matang' });
+                    hints.push({ key: 'Slot 6 (Penyiram)', label: '💧 Siram tanah kering agar tumbuh!' });
                 }
             } else if (d.includes('bush') || d.includes('flower') || d.includes('fern') || d.includes('mushroom')) {
                 hints.push({ key: 'Klik Kiri / Spasi', label: '🌿 Panen / Petik' });
@@ -797,8 +891,8 @@ export class WorldScene extends Phaser.Scene {
             });
         } else if (tile === 0 && eqId === 'wood_hoe' && !targetEnt) {
             hints.push({ key: 'Klik Kiri / Spasi', label: '🌾 Cangkul jadi Tanah Kebun' });
-        } else if (tile === 4 && (eqId === 'wheat_seed' || eqId === 'strawberry_seed') && !targetEnt) {
-            hints.push({ key: 'Klik Kiri / Spasi', label: `🌱 Tanam ${equipped?.name}` });
+        } else if (tile === 4 && equipped?.category === 'seed' && !targetEnt) {
+            hints.push({ key: 'Klik Kiri / Spasi', label: `🌱 Tanam ${equipped.name}` });
         } else if (eqId.includes('pickaxe')) {
             hints.push({
                 key: 'U',
@@ -1080,11 +1174,13 @@ export class WorldScene extends Phaser.Scene {
         );
     }
 
-    /** Right Click / F / P: enter custom/village house door / open Mini Hover Menu / pet animal / eat food. */
-    private handleRightClickAction() {
-        // 0. Check if facing a custom player-built Blueprint building door -> enter TARDIS 2x InteriorScene!
+    /** Right Click / F / P: enter custom/village house door / open Koperasi / Mini Hover Menu / pet animal / harvest / plant / eat food. */
+    private handleRightClickAction(aimX?: number, aimY?: number) {
+        // 0. Check if facing or clicking a custom player-built Blueprint building door -> enter TARDIS 2x InteriorScene!
         const { x: px0, y: py0 } = this.latestPlayerPos;
-        const { tx: tx0, ty: ty0 } = this.getFacingTile();
+        const facing = this.getFacingTile();
+        const tx0 = aimX ?? facing.tx;
+        const ty0 = aimY ?? facing.ty;
         const customBldg = this.buildingRenderer?.findAdjacentBuildingDoor(px0, py0, tx0, ty0);
         if (customBldg) {
             const indoorNpcs = this.latestNpcs.filter(
@@ -1103,8 +1199,8 @@ export class WorldScene extends Phaser.Scene {
             return;
         }
 
-        // 1. Check if facing a Stardew cottage/shop/city/clinic front door!
-        const house = this.findAdjacentHouseDoor();
+        // 1. Check if clicking or facing a Stardew cottage/shop/city/clinic front door!
+        const house = this.findAdjacentHouseDoor(aimX, aimY);
         if (house) {
             const hName = house.state || 'Rumah Warga';
             // Clinic door opens Medical Clinic Services directly (Berobat, Cek Kehamilan, Persalinan)!
@@ -1113,6 +1209,20 @@ export class WorldScene extends Phaser.Scene {
                 const sx = (house.x * this.tileSize - cam.worldView.x) * cam.zoom;
                 const sy = (house.y * this.tileSize - cam.worldView.y) * cam.zoom;
                 this.ui.openClinicMenu(hName, sx, sy);
+                return;
+            }
+            // Koperasi Desa / Minimarket / Kafe door opens Koperasi Counter directly (Beli Benih & Jual Panen/Ternak)!
+            if (
+                house.definition_id.includes('structure.shop.') ||
+                house.definition_id.includes('city_mart') ||
+                house.definition_id.includes('city_cafe')
+            ) {
+                if (!this.ui.isShopOpenNow() && !this.ui.isFestivalDay() && !this.ui.isCreativeMode()) {
+                    this.ui.showMessage('🏪 Koperasi Desa sedang TUTUP! Jam buka: 08:00 - 18:00 (Buka 24 jam saat Hari Festival!).', 3400);
+                    return;
+                }
+                SoundFX.playAction('shop');
+                this.ui.openShopMenu();
                 return;
             }
             const isPlayerHome = hName.includes('(Rumahmu)');
@@ -1139,11 +1249,44 @@ export class WorldScene extends Phaser.Scene {
             return;
         }
 
-        // 2. Check if standing near an outdoor Villager -> open sleek Mini Hover Interaction Menu!
+        // 1.5. If explicitly Right-Clicking a Ripe Crop (`stage_2`) within reach -> harvest it immediately (Stardew style!)
         const { x, y } = this.latestPlayerPos;
-        const nearVillager = this.latestNpcs.find(
-            (n) => !n.is_animal && !n.is_indoors && !n.definition_id.includes('slime') && Math.abs(n.x - x) <= 2 && Math.abs(n.y - y) <= 2
-        );
+        const maxReach = this.ui.isCreativeMode() ? 6 : 2;
+        if (aimX !== undefined && aimY !== undefined && Math.abs(aimX - x) <= maxReach && Math.abs(aimY - y) <= maxReach) {
+            const nearbyCrops0 = this.entityChunks.getNearbyEntities(x, y);
+            const clickedRipeCrop = nearbyCrops0.some(
+                (e) =>
+                    (e.definition_id.includes('crop') && e.state.includes('2') && e.x === aimX && e.y === aimY) ||
+                    ((e.definition_id.includes('bush') || e.definition_id.includes('flower') || e.definition_id.includes('mushroom')) &&
+                        e.x === aimX &&
+                        e.y === aimY)
+            );
+            if (clickedRipeCrop) {
+                this.handleLeftClickAction(aimX, aimY);
+                return;
+            }
+        }
+
+        // 2. Check if clicking a specific Villager OR standing near an outdoor Villager -> open sleek Mini Hover Interaction Menu!
+        const nearVillager =
+            (aimX !== undefined && aimY !== undefined
+                ? this.latestNpcs.find(
+                      (n) =>
+                          !n.is_animal &&
+                          !n.is_indoors &&
+                          !n.definition_id.includes('slime') &&
+                          Math.abs(n.x - x) <= 3 &&
+                          Math.abs(n.y - y) <= 3 &&
+                          Math.abs(n.x - aimX) <= 1 &&
+                          (n.y === aimY || n.y - 1 === aimY)
+                  )
+                : undefined) ||
+            (aimX === undefined
+                ? this.latestNpcs.find(
+                      (n) => !n.is_animal && !n.is_indoors && !n.definition_id.includes('slime') && Math.abs(n.x - x) <= 2 && Math.abs(n.y - y) <= 2
+                  )
+                : undefined);
+
         if (nearVillager) {
             const cam = this.cameras.main;
             const npcObj = this.npcs.get(nearVillager.entity_id);
@@ -1153,7 +1296,7 @@ export class WorldScene extends Phaser.Scene {
             const screenY = (wy - cam.worldView.y) * cam.zoom;
 
             const doDirectInteract = () => {
-                TauriBridge.interact().then((result) => {
+                TauriBridge.interact(nearVillager.x, nearVillager.y).then((result) => {
                     if (result.success && (result.action === 'talk' || result.action === 'gift') && this.npcs.has(result.entity_id)) {
                         this.npcs.get(result.entity_id)!.showSpeechBubble(result.message, 4400);
                         if (result.action === 'gift') {
@@ -1196,7 +1339,51 @@ export class WorldScene extends Phaser.Scene {
             return;
         }
 
-        TauriBridge.interact().then((result) => {
+        // Only try animal/entity interact if clicking on/near an animal (or pressing F/P on keyboard),
+        // so Right-Clicking empty Dirt with a Seed plants the seed instead of petting a cow 2 tiles behind you!
+        const hasAnimalAtTarget =
+            aimX !== undefined && aimY !== undefined
+                ? this.latestNpcs.some(
+                      (n) =>
+                          n.is_animal &&
+                          !n.definition_id.includes('slime') &&
+                          Math.abs(n.x - aimX) <= 1 &&
+                          Math.abs(n.y - aimY) <= 1 &&
+                          Math.abs(n.x - x) <= 3 &&
+                          Math.abs(n.y - y) <= 3
+                  )
+                : true;
+
+        const runFallbackToolOrFood = () => {
+            const equipped = this.ui.getEquippedItem();
+            const nearbyCrops = this.entityChunks.getNearbyEntities(x, y);
+            const hasRipeCropHere = nearbyCrops.some(
+                (e) =>
+                    e.definition_id.includes('crop') &&
+                    e.state.includes('2') &&
+                    ((e.x === tx0 && e.y === ty0) || (aimX === undefined && e.x === x && e.y === y))
+            );
+            if (
+                hasRipeCropHere ||
+                (equipped &&
+                    (equipped.category === 'food' ||
+                        equipped.category === 'seed' ||
+                        equipped.category === 'placeable' ||
+                        equipped.item_id === 'wood_hoe' ||
+                        equipped.item_id === 'watering_can' ||
+                        equipped.item_id === 'fertilizer'))
+            ) {
+                this.handleLeftClickAction(aimX, aimY);
+                return true;
+            }
+            return false;
+        };
+
+        if (!hasAnimalAtTarget && runFallbackToolOrFood()) {
+            return;
+        }
+
+        TauriBridge.interact(aimX, aimY).then((result) => {
             if (result.success && (result.action === 'talk' || result.action === 'gift') && this.npcs.has(result.entity_id)) {
                 this.npcs.get(result.entity_id)!.showSpeechBubble(result.message, 4400);
                 if (result.action === 'gift') {
@@ -1206,11 +1393,7 @@ export class WorldScene extends Phaser.Scene {
                 return;
             }
 
-            const equipped = this.ui.getEquippedItem();
-            if (equipped && (equipped.category === 'food' || equipped.category === 'seed' || equipped.category === 'placeable' || equipped.item_id === 'wood_hoe')) {
-                TauriBridge.useEquippedItem()
-                    .then((res) => this.playResultJuice(res))
-                    .catch(console.error);
+            if (runFallbackToolOrFood()) {
                 return;
             }
 
@@ -1298,12 +1481,298 @@ export class WorldScene extends Phaser.Scene {
         }
     }
 
+    /**
+     * O(1) Stardew-Valley-style Per-Tile Placement/Action Indicator (Green = Valid, Red = Invalid/Out of Reach, Gold = Interact)
+     * + Dynamic Custom Cozy Pointer Cursor + Smooth Hold-to-Sweep Farming!
+     */
+    private updateStardewTileReticle(delta: number) {
+        if (!this.tileReticleGfx) return;
+
+        if (this.ui.isModalOpen() || this.blueprintUI) {
+            if (this.lastReticleKey !== 'hidden') {
+                this.tileReticleGfx.clear();
+                this.lastReticleKey = 'hidden';
+                CursorManager.setWorldCursor('default');
+            }
+            return;
+        }
+
+        const pointer = this.input.activePointer;
+        const wp = this.cameras.main.getWorldPoint(pointer.x, pointer.y);
+        const tx = Math.floor(wp.x / this.tileSize);
+        const ty = Math.floor(wp.y / this.tileSize);
+
+        const { x: px, y: py } = this.latestPlayerPos;
+        const isCreative = this.ui.isCreativeMode();
+        const maxReach = isCreative ? 6 : 2;
+        const inReach = Math.abs(tx - px) <= maxReach && Math.abs(ty - py) <= maxReach;
+        const inInteractReach = Math.abs(tx - px) <= (isCreative ? 6 : 3) && Math.abs(ty - py) <= (isCreative ? 6 : 3);
+
+        const equipped = this.ui.getEquippedItem();
+        const eqId = equipped?.item_id || '';
+        const eqCat = equipped?.category || '';
+
+        const nearbyEnts = this.entityChunks.getNearbyEntities(tx, ty);
+        const entAtTile = nearbyEnts.find(
+            (e) => (e.x === tx && e.y === ty) || (e.definition_id.includes('giant') && e.x + 1 === tx && e.y === ty)
+        );
+        const bldgDoor = this.findAdjacentHouseDoor(tx, ty);
+        const npcAtTile = this.latestNpcs.find(
+            (n) =>
+                !n.is_indoors &&
+                ((!n.is_animal && n.x === tx && (n.y === ty || n.y - 1 === ty)) ||
+                    (n.is_animal && n.x === tx && n.y === ty))
+        );
+        const tileId = this.tileRenderer.getTileAt(tx, ty);
+
+        // Determine mode: 'green' | 'red' | 'gold' | 'subtle' | 'none'
+        let mode: 'green' | 'red' | 'gold' | 'subtle' | 'none' = 'subtle';
+        let label = '';
+        let cursor: WorldCursorKind = 'default';
+        let canSweep = false;
+
+        // 1. Hovering NPC / Animal / Monster
+        if (npcAtTile) {
+            if (npcAtTile.definition_id.includes('slime') || npcAtTile.definition_id.includes('wolf')) {
+                cursor = 'combat';
+                mode = inReach ? 'gold' : 'red';
+                label = inReach ? '⚔️ Serang' : 'Terlalu jauh';
+            } else if (!npcAtTile.is_animal) {
+                cursor = 'talk';
+                mode = inInteractReach ? 'gold' : 'subtle';
+                label = inInteractReach ? `💬 ${npcAtTile.name}` : '';
+            } else {
+                const sp = npcAtTile.sprite_key || '';
+                if (npcAtTile.produce_ready && !npcAtTile.is_baby_animal) {
+                    cursor = 'harvest';
+                    mode = inInteractReach ? 'green' : 'red';
+                    label = inInteractReach
+                        ? sp.includes('cow') || sp.includes('goat')
+                            ? '🥛 Perah Susu'
+                            : sp.includes('sheep')
+                            ? '🧶 Cukur Wol'
+                            : '🥚 Ambil Telur'
+                        : 'Dekati ternak';
+                } else {
+                    cursor = eqId.includes('sword') ? 'combat' : 'pointer';
+                    mode = inInteractReach ? 'gold' : 'subtle';
+                    label = inInteractReach ? `♥ ${npcAtTile.name}` : '';
+                }
+            }
+        }
+        // 2. Hovering Koperasi Desa / Clinic / House Door
+        else if (bldgDoor) {
+            cursor = 'pointer';
+            mode = 'gold';
+            if (
+                bldgDoor.definition_id.includes('structure.shop.') ||
+                bldgDoor.definition_id.includes('city_mart') ||
+                bldgDoor.definition_id.includes('city_cafe')
+            ) {
+                label = '🏪 Buka Koperasi';
+            } else if (bldgDoor.definition_id.includes('structure.clinic.')) {
+                label = '🏥 Klinik Desa';
+            } else {
+                label = '🏠 Masuk Rumah';
+            }
+        }
+        // 3. Hovering a Ripe Crop (`stage_2`) or Harvestable Flora / Treasure Chest -> ALWAYS Green Harvestable!
+        else if (
+            entAtTile &&
+            ((entAtTile.definition_id.includes('crop') && entAtTile.state.includes('2')) ||
+                entAtTile.definition_id.includes('bush') ||
+                entAtTile.definition_id.includes('flower') ||
+                entAtTile.definition_id.includes('mushroom') ||
+                entAtTile.definition_id.includes('chest'))
+        ) {
+            if (inReach) {
+                cursor = entAtTile.definition_id.includes('chest') ? 'pointer' : 'harvest';
+                mode = 'green';
+                label = entAtTile.definition_id.includes('chest') ? '🎁 Buka Peti' : '✓ Panen!';
+                canSweep = entAtTile.definition_id.includes('crop');
+            } else {
+                cursor = 'tool_bad';
+                mode = 'red';
+                label = '✕ Terlalu jauh';
+            }
+        }
+        // 4. Holding a Crop Seed (`*_seed`) -> Strict Stardew Green (Empty Dirt in Reach) vs Red!
+        else if (eqCat === 'seed') {
+            if (!inReach) {
+                mode = 'red';
+                cursor = 'tool_bad';
+                label = '✕ Terlalu jauh';
+            } else if (entAtTile) {
+                mode = 'red';
+                cursor = 'tool_bad';
+                label = entAtTile.definition_id.includes('crop') ? '✕ Sudah ditanami' : '✕ Terhalang';
+            } else if (tileId === 4) {
+                mode = 'green';
+                cursor = 'tool_ok';
+                label = '✓ Tanam Benih';
+                canSweep = true;
+            } else {
+                mode = 'red';
+                cursor = 'tool_bad';
+                label = tileId === 0 ? '✕ Cangkul dulu' : '✕ Bukan tanah kebun';
+            }
+        }
+        // 5. Holding Hoe (`wood_hoe`) -> Green on Clear Grass (or unripe crop to clear), Red otherwise!
+        else if (eqId === 'wood_hoe') {
+            if (!inReach) {
+                mode = 'red';
+                cursor = 'tool_bad';
+                label = '✕ Terlalu jauh';
+            } else if (!entAtTile && tileId === 0) {
+                mode = 'green';
+                cursor = 'tool_ok';
+                label = '✓ Cangkul';
+                canSweep = true;
+            } else if (entAtTile && entAtTile.definition_id.includes('crop')) {
+                mode = 'gold';
+                cursor = 'pointer';
+                label = 'Cabut tunas';
+            } else {
+                mode = 'red';
+                cursor = 'tool_bad';
+                label = tileId === 4 ? 'Sudah dicangkul' : '✕ Bukan rumput';
+            }
+        }
+        // 6. Holding Watering Can (`watering_can`) -> Green on Dry Unripe Crop, Red otherwise!
+        else if (eqId === 'watering_can') {
+            if (!inReach) {
+                mode = 'red';
+                cursor = 'tool_bad';
+                label = '✕ Terlalu jauh';
+            } else if (entAtTile && entAtTile.definition_id.includes('crop')) {
+                if (entAtTile.state.includes('wet')) {
+                    mode = 'gold';
+                    cursor = 'default';
+                    label = '💧 Sudah basah';
+                } else {
+                    mode = 'green';
+                    cursor = 'tool_ok';
+                    label = '✓ Siram Air';
+                    canSweep = true;
+                }
+            } else {
+                mode = 'red';
+                cursor = 'tool_bad';
+                label = '✕ Tidak ada tanaman';
+            }
+        }
+        // 7. Holding Organic Compost Fertilizer (`fertilizer`) -> Green on Any Unripe Crop!
+        else if (eqId === 'fertilizer') {
+            if (!inReach) {
+                mode = 'red';
+                cursor = 'tool_bad';
+                label = '✕ Terlalu jauh';
+            } else if (entAtTile && entAtTile.definition_id.includes('crop') && !entAtTile.state.includes('2')) {
+                mode = 'green';
+                cursor = 'tool_ok';
+                label = '✓ Pupuk (+1 Tahap)';
+                canSweep = true;
+            } else {
+                mode = 'red';
+                cursor = 'tool_bad';
+                label = '✕ Arahkan ke tunas';
+            }
+        }
+        // 8. Holding Placeable (`fence`, `torch`, `campfire`) -> Green on Empty Walkable Tile!
+        else if (eqCat === 'placeable') {
+            const selfBlocked = (eqId === 'fence' || eqId === 'campfire') && tx === px && ty === py;
+            const walkableTile = tileId !== 1 && tileId !== 5 && tileId !== 3 && tileId !== 8;
+            if (!inReach) {
+                mode = 'red';
+                cursor = 'tool_bad';
+                label = '✕ Terlalu jauh';
+            } else if (selfBlocked || entAtTile || !walkableTile) {
+                mode = 'red';
+                cursor = 'tool_bad';
+                label = selfBlocked ? '✕ Geser 1 petak' : '✕ Tidak bisa dipasang';
+            } else {
+                mode = 'green';
+                cursor = 'tool_ok';
+                label = `✓ Pasang ${equipped?.name || ''}`;
+            }
+        }
+        // 9. Holding Axe / Pickaxe / Fishing Rod -> Highlight Matching Resource Green when in Reach!
+        else if (eqId.includes('axe') && !eqId.includes('pickaxe')) {
+            if (entAtTile && (entAtTile.definition_id.includes('tree') || entAtTile.definition_id.includes('stump'))) {
+                mode = inReach ? 'green' : 'red';
+                cursor = inReach ? 'tool_ok' : 'tool_bad';
+                label = inReach ? '🪓 Tebang' : '✕ Terlalu jauh';
+            }
+        } else if (eqId.includes('pickaxe')) {
+            if (entAtTile && (entAtTile.definition_id.includes('rock') || entAtTile.definition_id.includes('iron'))) {
+                mode = inReach ? 'green' : 'red';
+                cursor = inReach ? 'tool_ok' : 'tool_bad';
+                label = inReach ? '⛏️ Tambang' : '✕ Terlalu jauh';
+            } else if (tileId === 3) {
+                mode = inReach ? 'green' : 'red';
+                cursor = inReach ? 'tool_ok' : 'tool_bad';
+                label = inReach ? '⛰️ Tambang Gunung' : '✕ Terlalu jauh';
+            } else if (!entAtTile && tileId === 4 && inReach) {
+                mode = 'gold';
+                cursor = 'pointer';
+                label = 'Rapikan tanah';
+            }
+        } else if (eqId === 'fishing_rod') {
+            if (tileId === 1 || tileId === 5) {
+                mode = inReach ? 'green' : 'red';
+                cursor = inReach ? 'tool_ok' : 'tool_bad';
+                label = inReach ? '🎣 Memancing' : '✕ Dekati air';
+            }
+        }
+
+        this.hoverIsValid = mode === 'green';
+        CursorManager.setWorldCursor(cursor);
+
+        // Hold-to-Sweep Farming (hold Left Mouse & sweep across tiles to hoe, plant, water, fertilize, or harvest!)
+        this.holdActionCooldown = Math.max(0, this.holdActionCooldown - delta);
+        if (pointer.isDown && pointer.leftButtonDown() && canSweep && this.hoverIsValid && this.holdActionCooldown <= 0) {
+            const tileKey = `${tx},${ty}`;
+            if (tileKey !== this.lastHoldSwipedTile) {
+                this.lastHoldSwipedTile = tileKey;
+                this.holdActionCooldown = 190;
+                this.handleLeftClickAction(tx, ty);
+            }
+        }
+
+        // Dirty-checked O(1) Soft Reticle Render (50% higher transparency, subtle clean border, zero text clutter!)
+        const reticleKey = `${tx},${ty},${mode}`;
+        if (reticleKey === this.lastReticleKey) return;
+        this.lastReticleKey = reticleKey;
+
+        this.tileReticleGfx.clear();
+        const wx = tx * this.tileSize;
+        const wy = ty * this.tileSize;
+        const s = this.tileSize;
+
+        if (mode === 'green' || mode === 'red' || mode === 'gold') {
+            const strokeColor = mode === 'green' ? 0x4ade80 : mode === 'red' ? 0xf87171 : 0xfde047;
+            const fillColor = mode === 'green' ? 0x22c55e : mode === 'red' ? 0xef4444 : 0xfacc15;
+            const fillAlpha = mode === 'green' ? 0.11 : mode === 'red' ? 0.10 : 0.08;
+
+            this.tileReticleGfx.fillStyle(fillColor, fillAlpha);
+            this.tileReticleGfx.fillRoundedRect(wx + 1, wy + 1, s - 2, s - 2, 3);
+
+            this.tileReticleGfx.lineStyle(1, strokeColor, 0.48);
+            this.tileReticleGfx.strokeRoundedRect(wx + 1.5, wy + 1.5, s - 3, s - 3, 3);
+        } else if (mode === 'subtle' && inReach) {
+            this.tileReticleGfx.lineStyle(1, 0xfff8e7, 0.13);
+            this.tileReticleGfx.strokeRoundedRect(wx + 2, wy + 2, s - 4, s - 4, 3);
+        }
+        void label;
+    }
+
     update(_time: number, delta: number) {
         if (!this.moveKeys) return;
 
         const camX = this.cameras.main.midPoint.x;
         const camY = this.cameras.main.midPoint.y;
         this.streamInfiniteChunks(camX, camY);
+        this.updateStardewTileReticle(delta);
 
         if (this.atmosphere && this.player) {
             const curHour = this.ui.getCurrentHour();

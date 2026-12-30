@@ -1,5 +1,6 @@
 import * as Phaser from 'phaser';
 import { TauriBridge } from '../utils/TauriBridge';
+import { SoundFX } from '../utils/SoundFX';
 
 export class CreateWorldScene extends Phaser.Scene {
     private worldName: string = "New World";
@@ -45,6 +46,7 @@ export class CreateWorldScene extends Phaser.Scene {
     }
 
     create() {
+        SoundFX.attachPhaserMenuSounds(this);
         const cx = this.cameras.main.width / 2;
         const cy = this.cameras.main.height / 2;
 
@@ -123,10 +125,10 @@ export class CreateWorldScene extends Phaser.Scene {
         const warning = this.add.text(0, -70, "Chunk-Streamed: Aman hingga 100000x100000!", {fontSize: '14px', color: '#86efac', fontFamily: 'monospace'}).setOrigin(0.5);
         
         this.add.text(-100, -20, "Width:", {fontSize: '20px', color: '#fff', fontFamily: 'monospace'}).setOrigin(0.5, 0.5);
-        this.customWText = this.add.text(-30, -20, this.customW + '_', {fontSize: '24px', color: '#fff', backgroundColor: '#555', padding: {x: 5, y: 5}}).setOrigin(0.5, 0.5).setInteractive();
+        this.customWText = this.add.text(-30, -20, this.customW + '_', {fontSize: '24px', color: '#fff', backgroundColor: '#555', padding: {x: 5, y: 5}}).setOrigin(0.5, 0.5).setInteractive({useHandCursor: true});
         
         this.add.text(40, -20, "Height:", {fontSize: '20px', color: '#fff', fontFamily: 'monospace'}).setOrigin(0.5, 0.5);
-        this.customHText = this.add.text(110, -20, this.customH, {fontSize: '24px', color: '#fff', backgroundColor: '#333', padding: {x: 5, y: 5}}).setOrigin(0.5, 0.5).setInteractive();
+        this.customHText = this.add.text(110, -20, this.customH, {fontSize: '24px', color: '#fff', backgroundColor: '#333', padding: {x: 5, y: 5}}).setOrigin(0.5, 0.5).setInteractive({useHandCursor: true});
 
         this.customWText.on('pointerdown', () => {
             this.customInputFocus = 'w';
@@ -139,7 +141,7 @@ export class CreateWorldScene extends Phaser.Scene {
             this.customWText.setStyle({backgroundColor: '#333'});
         });
 
-        const okBtn = this.add.text(0, 50, "OK", {fontSize: '24px', color: '#fff', backgroundColor: '#22aa22', padding: {x:20, y:5}}).setOrigin(0.5).setInteractive();
+        const okBtn = this.add.text(0, 50, "OK", {fontSize: '24px', color: '#fff', backgroundColor: '#22aa22', padding: {x:20, y:5}}).setOrigin(0.5).setInteractive({useHandCursor: true});
         okBtn.on('pointerdown', () => {
             const w = parseInt(this.customW);
             const h = parseInt(this.customH);

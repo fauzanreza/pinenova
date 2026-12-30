@@ -1,5 +1,6 @@
 import * as Phaser from 'phaser';
 import { TauriBridge, WorldMetadata } from '../utils/TauriBridge';
+import { SoundFX } from '../utils/SoundFX';
 import bgImg from '../../assets/backgrounds/background.jpeg';
 
 export class LoadWorldScene extends Phaser.Scene {
@@ -48,6 +49,7 @@ export class LoadWorldScene extends Phaser.Scene {
     }
 
     async create() {
+        SoundFX.attachPhaserMenuSounds(this);
         const cx = this.cameras.main.width / 2;
         const cy = this.cameras.main.height / 2;
 

@@ -2,14 +2,90 @@
  * SoundFX — Lightweight procedural 16-bit retro Web Audio synthesizer.
  * Zero external audio files needed — crisp cozy Stardew/Minecraft sound feedback!
  */
+export type UISoundKind =
+    | 'hover'
+    | 'click'
+    | 'tab'
+    | 'slot'
+    | 'open'
+    | 'close'
+    | 'slider'
+    | 'disabled'
+    | 'type';
+
 export class SoundFX {
     private static ctx: AudioContext | null = null;
+    private static dryBus: GainNode | null = null;
+    private static reverbBus: GainNode | null = null;
+    private static globalUiInstalled = false;
+    private static lastHoverAt = 0;
+    private static lastSliderAt = 0;
 
     private static getCtx(): AudioContext | null {
         try {
             if (!this.ctx) {
                 const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
-                if (AudioCtx) this.ctx = new AudioCtx();
+                if (AudioCtx) {
+                    const ctx = new AudioCtx();
+                    this.ctx = ctx;
+
+                    // Master compressor so strong, punchy UI chimes cut cleanly above BGM without ever clipping!
+                    const comp = ctx.createDynamicsCompressor();
+                    comp.threshold.setValueAtTime(-10, ctx.currentTime);
+                    comp.knee.setValueAtTime(12, ctx.currentTime);
+                    comp.ratio.setValueAtTime(4, ctx.currentTime);
+                    comp.attack.setValueAtTime(0.003, ctx.currentTime);
+                    comp.release.setValueAtTime(0.18, ctx.currentTime);
+                    comp.connect(ctx.destination);
+
+                    const dry = ctx.createGain();
+                    dry.gain.setValueAtTime(1.0, ctx.currentTime);
+                    dry.connect(comp);
+                    this.dryBus = dry;
+
+                    // Persistent O(1) Warm Acoustic Hall Reverb / Echo Network (Stardew-style resonant tail!)
+                    const revIn = ctx.createGain();
+                    revIn.gain.setValueAtTime(0.62, ctx.currentTime);
+
+                    const lp = ctx.createBiquadFilter();
+                    lp.type = 'lowpass';
+                    lp.frequency.setValueAtTime(2500, ctx.currentTime);
+
+                    const d1 = ctx.createDelay(0.5);
+                    d1.delayTime.setValueAtTime(0.062, ctx.currentTime);
+                    const g1 = ctx.createGain();
+                    g1.gain.setValueAtTime(0.46, ctx.currentTime);
+
+                    const d2 = ctx.createDelay(0.5);
+                    d2.delayTime.setValueAtTime(0.138, ctx.currentTime);
+                    const g2 = ctx.createGain();
+                    g2.gain.setValueAtTime(0.34, ctx.currentTime);
+
+                    const d3 = ctx.createDelay(0.5);
+                    d3.delayTime.setValueAtTime(0.235, ctx.currentTime);
+                    const fb = ctx.createGain();
+                    fb.gain.setValueAtTime(0.34, ctx.currentTime);
+                    const g3 = ctx.createGain();
+                    g3.gain.setValueAtTime(0.24, ctx.currentTime);
+
+                    revIn.connect(lp);
+                    lp.connect(d1);
+                    d1.connect(g1);
+                    g1.connect(comp);
+
+                    lp.connect(d2);
+                    d2.connect(g2);
+                    g2.connect(comp);
+
+                    lp.connect(d3);
+                    d3.connect(g3);
+                    g3.connect(comp);
+                    // Smooth decaying feedback echo loop
+                    d2.connect(fb);
+                    fb.connect(lp);
+
+                    this.reverbBus = revIn;
+                }
             }
             if (this.ctx && this.ctx.state === 'suspended') {
                 this.ctx.resume().catch(() => {});
@@ -20,23 +96,207 @@ export class SoundFX {
         }
     }
 
-    private static tone(freq: number, endFreq: number, dur: number, type: OscillatorType = 'triangle', gainVal = 0.08, delay = 0) {
+    private static tone(
+        freq: number,
+        endFreq: number,
+        dur: number,
+        type: OscillatorType = 'triangle',
+        gainVal = 0.08,
+        delay = 0,
+        jitterAmt = 0.12,
+        reverbSend = 0.0
+    ) {
         const ctx = this.getCtx();
         if (!ctx) return;
-        // Subtle organic pitch jitter (0.94..1.06x) for crisp, non-repetitive game feel!
-        const jitter = 0.94 + Math.random() * 0.12;
+        const jitter = jitterAmt > 0 ? (1 - jitterAmt * 0.5) + Math.random() * jitterAmt : 1.0;
         const now = ctx.currentTime + delay;
         const osc = ctx.createOscillator();
         const gain = ctx.createGain();
         osc.type = type;
         osc.frequency.setValueAtTime(freq * jitter, now);
         osc.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq * jitter), now + dur);
-        gain.gain.setValueAtTime(gainVal, now);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+        gain.gain.setValueAtTime(0.0008, now);
+        gain.gain.linearRampToValueAtTime(gainVal, now + Math.min(0.005, dur * 0.18));
+        gain.gain.exponentialRampToValueAtTime(0.0008, now + dur);
         osc.connect(gain);
-        gain.connect(ctx.destination);
+        gain.connect(this.dryBus || ctx.destination);
+        if (reverbSend > 0 && this.reverbBus) {
+            const send = ctx.createGain();
+            send.gain.setValueAtTime(reverbSend, now);
+            gain.connect(send);
+            send.connect(this.reverbBus);
+        }
         osc.start(now);
-        osc.stop(now + dur);
+        osc.stop(now + dur + 0.01);
+    }
+
+    /**
+     * Loud, Long, Resonant & Echoed Stardew-Valley-inspired UI Sound Palette
+     * — cuts clearly above background music with warm hollow-wood + bell harmonic sustain & acoustic echo!
+     */
+    static playUI(kind: UISoundKind) {
+        const nowMs = performance.now();
+        switch (kind) {
+            case 'hover': {
+                if (nowMs - this.lastHoverAt < 45) return;
+                this.lastHoverAt = nowMs;
+                // Warm resonant marimba hover chime
+                this.tone(523, 659, 0.15, 'triangle', 0.22, 0, 0.03, 0.75);
+                this.tone(1046, 1174, 0.17, 'sine', 0.11, 0.008, 0.03, 0.85);
+                break;
+            }
+            case 'click': {
+                // Iconic loud hollow-wood + resonant chime pop with lush echo tail (~0.55s total!)
+                this.tone(294, 440, 0.24, 'triangle', 0.38, 0, 0.04, 0.85);
+                this.tone(587, 659, 0.34, 'sine', 0.32, 0.016, 0.03, 1.0);
+                this.tone(1174, 1318, 0.38, 'sine', 0.17, 0.028, 0.03, 1.0);
+                break;
+            }
+            case 'tab': {
+                // Two-step resonant wooden page chime
+                this.tone(523, 587, 0.24, 'triangle', 0.32, 0, 0.03, 0.9);
+                this.tone(784, 880, 0.34, 'sine', 0.28, 0.048, 0.03, 1.0);
+                break;
+            }
+            case 'slot': {
+                // Crisp resonant hotbar / inventory slot selection pop
+                this.tone(349, 523, 0.21, 'triangle', 0.34, 0, 0.04, 0.85);
+                this.tone(698, 880, 0.27, 'sine', 0.22, 0.014, 0.03, 0.95);
+                break;
+            }
+            case 'open': {
+                // Rich 3-note ascending Stardew menu-open chime arpeggio with deep hall echo!
+                this.tone(523, 530, 0.28, 'triangle', 0.32, 0.0, 0.01, 0.95);
+                this.tone(659, 668, 0.30, 'triangle', 0.32, 0.055, 0.01, 1.0);
+                this.tone(784, 1046, 0.44, 'sine', 0.34, 0.11, 0.01, 1.1);
+                break;
+            }
+            case 'close': {
+                // Rich 3-note descending warm wooden close cadence with echo!
+                this.tone(784, 740, 0.24, 'triangle', 0.30, 0.0, 0.01, 0.9);
+                this.tone(659, 587, 0.26, 'triangle', 0.30, 0.055, 0.01, 0.95);
+                this.tone(523, 392, 0.38, 'sine', 0.32, 0.11, 0.01, 1.05);
+                break;
+            }
+            case 'slider': {
+                if (nowMs - this.lastSliderAt < 58) return;
+                this.lastSliderAt = nowMs;
+                this.tone(587, 680, 0.14, 'triangle', 0.24, 0, 0.03, 0.7);
+                break;
+            }
+            case 'type': {
+                this.tone(440, 554, 0.15, 'triangle', 0.25, 0, 0.06, 0.7);
+                break;
+            }
+            case 'disabled': {
+                // Deep, resonant hollow wooden double-knock
+                this.tone(220, 146, 0.22, 'triangle', 0.36, 0, 0.02, 0.75);
+                this.tone(165, 110, 0.28, 'triangle', 0.34, 0.075, 0.02, 0.85);
+                break;
+            }
+        }
+    }
+
+    /**
+     * Installs O(1) click-only DOM UI sound effects exclusively for front-menu overlays
+     * (`#pn-mod-menu` and `#pn-skin-menu`). Gameplay HUD (`#pinenova-hud`) stays completely silent!
+     */
+    static installGlobalUISounds() {
+        if (this.globalUiInstalled) return;
+        this.globalUiInstalled = true;
+
+        const MENU_ROOT_SELECTOR = '#pn-mod-menu, #pn-skin-menu';
+        const INTERACTIVE_SELECTOR =
+            'button, .pnm-btn, .pnm-tab, .pns-btn, .pns-card, label, a, [role="button"], select';
+
+        document.addEventListener(
+            'pointerdown',
+            (e: PointerEvent) => {
+                if (e.button !== 0) return;
+                const rawTarget = e.target as Element | null;
+                if (!rawTarget?.closest?.(MENU_ROOT_SELECTOR)) return;
+
+                const el = rawTarget.closest(INTERACTIVE_SELECTOR) as HTMLElement | null;
+                if (!el) return;
+
+                if ((el as HTMLButtonElement).disabled || el.getAttribute('aria-disabled') === 'true') {
+                    this.playUI('disabled');
+                    return;
+                }
+                if (el.classList.contains('pnm-tab')) {
+                    this.playUI('tab');
+                    return;
+                }
+                const idLow = (el.id || '').toLowerCase();
+                const txt = (el.textContent || '').trim().toLowerCase();
+                if (
+                    idLow.includes('close') ||
+                    idLow.includes('cancel') ||
+                    txt.startsWith('✕') ||
+                    txt.includes('tutup') ||
+                    txt.includes('selesai') ||
+                    txt === 'batal'
+                ) {
+                    this.playUI('close');
+                    return;
+                }
+                this.playUI('click');
+            },
+            true
+        );
+    }
+
+    /**
+     * Attaches Stardew-style click sounds ONLY on button clicks
+     * to front/pause Phaser Canvas Menu Scenes (MainMenu, CreateWorld, LoadWorld, PauseMenu).
+     * Uses DOM capture `pointerdown` + `hitTestPointer` BEFORE Phaser dispatches object handlers,
+     * so buttons that immediately `destroy()` overlays or switch scenes still reliably play sound!
+     */
+    static attachPhaserMenuSounds(scene: { input: any; events: any; game?: any; sys?: any }) {
+        if (!scene?.input) return;
+        const canvas: HTMLCanvasElement | undefined = scene.game?.canvas;
+        if (!canvas) return;
+
+        const onCanvasPointerDown = (e: PointerEvent) => {
+            if (e.button !== 0) return;
+            if (scene.sys && typeof scene.sys.isActive === 'function' && !scene.sys.isActive()) return;
+            const rect = canvas.getBoundingClientRect();
+            if (rect.width <= 0 || rect.height <= 0) return;
+            const x = ((e.clientX - rect.left) / rect.width) * canvas.width;
+            const y = ((e.clientY - rect.top) / rect.height) * canvas.height;
+            const hits: any[] = scene.input.hitTestPointer({ x, y }) || [];
+            if (hits.length === 0) return;
+
+            const go = hits.find((obj: any) => obj?.input && obj.input.cursor === 'pointer');
+            if (!go) return;
+
+            let label = '';
+            if (typeof go.text === 'string') {
+                label = go.text.trim().toLowerCase();
+            } else if (go.parentContainer?.list) {
+                const txtChild = go.parentContainer.list.find((c: any) => typeof c?.text === 'string');
+                if (txtChild) label = txtChild.text.trim().toLowerCase();
+            }
+            if (
+                label.includes('cancel') ||
+                label.includes('back') ||
+                label.includes('close') ||
+                label.includes('exit') ||
+                label.includes('quit')
+            ) {
+                this.playUI('close');
+            } else if (label === '<' || label === '>' || label.includes('[ - ]') || label.includes('[ + ]')) {
+                this.playUI('tab');
+            } else {
+                this.playUI('click');
+            }
+        };
+
+        canvas.addEventListener('pointerdown', onCanvasPointerDown, true);
+
+        scene.events?.once?.('shutdown', () => {
+            canvas.removeEventListener('pointerdown', onCanvasPointerDown, true);
+        });
     }
 
     static playAction(kind: string) {

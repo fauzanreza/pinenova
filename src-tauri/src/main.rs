@@ -46,6 +46,7 @@ fn main() {
                 let mut wildlife_seq: u32 = 100;
                 let mut ambient_chat_timer: f32 = 5.0;
                 let mut ecology_timer: f32 = 1.5;
+                let mut crop_tick_timer: f32 = 0.0;
                 let mut cached_blocked: std::collections::HashSet<(i32, i32)> = std::collections::HashSet::new();
                 let mut last_block_key: (i32, i32, u64) = (i32::MIN, i32::MIN, u64::MAX);
                 loop {
@@ -106,7 +107,7 @@ fn main() {
                                 *state.weather.lock().unwrap() = new_w;
                                 {
                                     let mut ents = state.entities.lock().unwrap();
-                                    commands::inventory::advance_crops(&mut ents, if wet { 2 } else { 1 });
+                                    commands::inventory::advance_crops(&mut ents, wet);
                                     // Natural Regrowth after Rain: mushrooms & wildflowers sprout organically near the forest!
                                     if prev_wet {
                                         use rand::Rng;
@@ -265,6 +266,22 @@ fn main() {
                                     &terrain,
                                     &structure,
                                 );
+                            }
+                            crop_tick_timer += 0.033;
+                            if crop_tick_timer >= 42.0 {
+                                crop_tick_timer = 0.0;
+                                if (6.0..=19.5).contains(&current_hour) {
+                                    let weather_now = state.weather.lock().unwrap().clone();
+                                    let is_raining = weather_now == "rain" || weather_now == "storm";
+                                    let grew = {
+                                        let mut ents = state.entities.lock().unwrap();
+                                        commands::inventory::tick_watered_crops(&mut ents, is_raining)
+                                    };
+                                    if grew {
+                                        state.chunk_cache.lock().unwrap().clear();
+                                        *state.world_version.lock().unwrap() += 1;
+                                    }
+                                }
                             }
                             ambient_chat_timer += 0.033;
                             if ambient_chat_timer >= 12.0 {

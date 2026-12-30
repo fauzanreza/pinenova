@@ -11,6 +11,7 @@ import { NpcState } from '../utils/TauriBridge';
 export class Npc {
     private sprite: Phaser.GameObjects.Sprite;
     private nameLabel: Phaser.GameObjects.Text | null = null;
+    private produceBadge: Phaser.GameObjects.Text | null = null;
     private bubbleContainer: Phaser.GameObjects.Container | null = null;
     private bubbleTimer: Phaser.Time.TimerEvent | null = null;
 
@@ -251,8 +252,41 @@ export class Npc {
         if (this.nameLabel) {
             this.nameLabel.setPosition(this.sprite.x, this.sprite.y - labelOffsetY);
         }
+        if (this.produceBadge) {
+            this.produceBadge.setPosition(this.sprite.x, this.sprite.y - 28);
+        }
         if (this.bubbleContainer) {
             this.bubbleContainer.setPosition(this.sprite.x, this.sprite.y - bubbleOffsetY);
+        }
+    }
+
+    private syncAnimalProduceBadge(state: NpcState) {
+        if (!this.isAnimal) return;
+        let icon = '';
+        if (state.produce_ready && !state.is_baby_animal && state.is_tamed) {
+            if (this.spriteKey.includes('cow') || this.spriteKey.includes('goat')) icon = '🥛';
+            else if (this.spriteKey.includes('sheep')) icon = '🧶';
+            else if (this.spriteKey.includes('chicken') || this.spriteKey.includes('duck')) icon = '🥚';
+        }
+        if (!icon) {
+            if (this.produceBadge) {
+                this.produceBadge.setVisible(false);
+            }
+            return;
+        }
+        if (!this.produceBadge) {
+            this.produceBadge = this.scene.add.text(this.sprite.x, this.sprite.y - 28, icon, {
+                fontSize: '11px',
+                fontFamily: '"Pixelify Sans", monospace',
+                backgroundColor: '#2a1c16cc',
+                padding: { x: 2, y: 1 },
+                resolution: 4,
+            }).setOrigin(0.5, 1).setScale(0.75);
+            this.produceBadge.setDepth(DepthManager.getEntityDepth(state.y, 3));
+        } else {
+            if (this.produceBadge.text !== icon) this.produceBadge.setText(icon);
+            this.produceBadge.setVisible(true);
+            this.produceBadge.setDepth(DepthManager.getEntityDepth(state.y, 3));
         }
     }
 
@@ -382,6 +416,7 @@ export class Npc {
         }
 
         if (this.isAnimal) {
+            this.syncAnimalProduceBadge(state);
             const targetScale = state.is_baby_animal ? 0.68 : 1.0;
             if (Math.abs(this.sprite.scaleX - targetScale) > 0.01) {
                 this.sprite.setScale(targetScale);
@@ -571,5 +606,6 @@ export class Npc {
         this.hd2dHandle = null;
         this.sprite.destroy();
         if (this.nameLabel) this.nameLabel.destroy();
+        if (this.produceBadge) this.produceBadge.destroy();
     }
 }

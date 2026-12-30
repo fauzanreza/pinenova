@@ -33,6 +33,10 @@ pub struct BusinessPortfolio {
     pub daily_rental_income: i32,
     pub total_daily_income: i32,
     pub player_gold: i32,
+    #[serde(default)]
+    pub sell_prices: std::collections::HashMap<String, i32>,
+    #[serde(default)]
+    pub base_sell_prices: std::collections::HashMap<String, i32>,
 }
 
 pub fn get_all_businesses() -> Vec<BusinessDef> {
@@ -93,8 +97,8 @@ pub fn get_daily_market(day: i32) -> MarketSnapshot {
             day: d,
             is_festival: false,
             trend_id: "harvest_boom".into(),
-            title: "📈 Tren Pasar: Musim Panen & Kopi!".into(),
-            description: "Permintaan hasil kebun (Gandum, Stroberi, Jagung, Kopi) naik +40% hari ini!".into(),
+            title: "📈 Tren Pasar: Musim Panen Sayur, Buah & Kopi!".into(),
+            description: "Permintaan hasil kebun (Gandum, Wortel, Tomat, Stroberi, Jagung, Labu, Kopi) naik +40% di Koperasi!".into(),
             buy_discount_pct: 0,
             boosted_category: "crop".into(),
             sell_bonus_pct: 40,
@@ -123,8 +127,8 @@ pub fn get_daily_market(day: i32) -> MarketSnapshot {
             day: d,
             is_festival: false,
             trend_id: "craft_boom".into(),
-            title: "🍞 Tren Pasar: Kuliner & Bunga Desa!".into(),
-            description: "Roti, Selai Beri, Apel, & Bunga Liar dibeli +35% lebih mahal hari ini!".into(),
+            title: "🍞 Tren Pasar: Kuliner Tani & Produk Ternak!".into(),
+            description: "Olahan tani & ternak (Roti, Selai, Keju, Sup Labu, Pizza Tani, Susu, Telur, Wol) naik +35% di Koperasi!".into(),
             buy_discount_pct: 0,
             boosted_category: "craft".into(),
             sell_bonus_pct: 35,
@@ -134,11 +138,12 @@ pub fn get_daily_market(day: i32) -> MarketSnapshot {
 
 pub fn item_market_category(item_id: &str) -> &'static str {
     match item_id {
-        "wheat" | "strawberry" | "corn" | "coffee_bean" => "crop",
+        "wheat" | "strawberry" | "corn" | "coffee_bean" | "carrot" | "tomato" | "pumpkin" => "crop",
         "stone" | "coal" | "iron_ore" | "gold_ore" | "diamond" | "aether_crystal" | "wood" | "plank" | "slime_gel" => "mining",
         "fish_carp" | "fish_salmon" | "fish_golden_koi" => "fish",
         "bread" | "berry_jam" | "flower" | "apple" | "berry"
         | "steak" | "roast_chicken" | "lamb_stew" | "omelette" | "cheese"
+        | "pumpkin_soup" | "farm_pizza" | "fertilizer"
         | "leather_bag" | "leather" | "wool" | "egg" | "milk"
         | "raw_beef" | "raw_chicken" | "raw_mutton" | "feather" => "craft",
         _ => "other",

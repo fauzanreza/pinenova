@@ -56,6 +56,19 @@ import fuelCanIcon from '../../assets/stardew/items/fuel_can.png';
 import horseSaddleIcon from '../../assets/stardew/items/horse_saddle.png';
 import motorbikeKeyIcon from '../../assets/stardew/items/motorbike_key.png';
 import carKeyIcon from '../../assets/stardew/items/car_key.png';
+import cornSeedIcon from '../../assets/stardew/items/corn_seed.png';
+import cornIcon from '../../assets/stardew/items/corn.png';
+import coffeeSeedIcon from '../../assets/stardew/items/coffee_seed.png';
+import coffeeBeanIcon from '../../assets/stardew/items/coffee_bean.png';
+import carrotSeedIcon from '../../assets/stardew/items/carrot_seed.png';
+import carrotIcon from '../../assets/stardew/items/carrot.png';
+import tomatoSeedIcon from '../../assets/stardew/items/tomato_seed.png';
+import tomatoIcon from '../../assets/stardew/items/tomato.png';
+import pumpkinSeedIcon from '../../assets/stardew/items/pumpkin_seed.png';
+import pumpkinIcon from '../../assets/stardew/items/pumpkin.png';
+import fertilizerIcon from '../../assets/stardew/items/fertilizer.png';
+import pumpkinSoupIcon from '../../assets/stardew/items/pumpkin_soup.png';
+import farmPizzaIcon from '../../assets/stardew/items/farm_pizza.png';
 
 const ITEM_ICONS: Record<string, string> = {
     wood_axe: woodAxeIcon,
@@ -80,6 +93,19 @@ const ITEM_ICONS: Record<string, string> = {
     strawberry_seed: strawSeedIcon,
     strawberry: strawIcon,
     wheat: wheatIcon,
+    corn_seed: cornSeedIcon,
+    corn: cornIcon,
+    coffee_seed: coffeeSeedIcon,
+    coffee_bean: coffeeBeanIcon,
+    carrot_seed: carrotSeedIcon,
+    carrot: carrotIcon,
+    tomato_seed: tomatoSeedIcon,
+    tomato: tomatoIcon,
+    pumpkin_seed: pumpkinSeedIcon,
+    pumpkin: pumpkinIcon,
+    fertilizer: fertilizerIcon,
+    pumpkin_soup: pumpkinSoupIcon,
+    farm_pizza: farmPizzaIcon,
     fish_carp: fishCarpIcon,
     fish_salmon: fishSalmonIcon,
     fish_golden_koi: fishKoiIcon,
@@ -211,6 +237,7 @@ export class GameUI {
     private selectedSlot: number = 0;
     private recipes: CraftRecipe[] = [];
     private menuOpen: boolean = false;
+    private koperasiMode: boolean = false;
     private activeTab: 'bag' | 'social' | 'quest' | 'shop' | 'creative' = 'bag';
     private swapFromSlot: number | null = null;
     private lastInvFingerprint: string = '';
@@ -1032,7 +1059,7 @@ export class GameUI {
                 <button id="pn-tab-bag" class="pn-tab-btn active">🎒 Tas &amp; 🔨 Craft</button>
                 <button id="pn-tab-social" class="pn-tab-btn">♥ Sosial &amp; Keluarga</button>
                 <button id="pn-tab-quest" class="pn-tab-btn">📜 Misi</button>
-                <button id="pn-tab-shop" class="pn-tab-btn">🏪 Toko Desa</button>
+                <button id="pn-tab-shop" class="pn-tab-btn" style="display:none;">🏪 Koperasi Desa &amp; Pasar Tani</button>
                 <button id="pn-tab-creative" class="pn-tab-btn" style="display:none;border-color:#ffd35c;color:#ffe588;">✨ Creative</button>
             </div>
             <button id="pn-modal-close" class="pn-btn">✕ [E / ESC]</button>
@@ -1250,7 +1277,7 @@ export class GameUI {
         this.gameMode = mode || 'survival';
         const isCreative = this.gameMode === 'creative';
         this.modeBadgeEl.style.display = isCreative ? 'inline-block' : 'none';
-        this.tabCreativeBtn.style.display = isCreative ? 'inline-block' : 'none';
+        this.tabCreativeBtn.style.display = isCreative && !this.koperasiMode ? 'inline-block' : 'none';
         if (this.menuOpen && this.activeTab === 'social') {
             this.renderSocialBody();
         }
@@ -1633,7 +1660,13 @@ export class GameUI {
 
     openShopMenu() {
         this.closeMiniNpcMenu();
+        this.koperasiMode = true;
         this.menuOpen = true;
+        this.tabBagBtn.style.display = 'none';
+        this.tabSocialBtn.style.display = 'none';
+        this.tabQuestBtn.style.display = 'none';
+        this.tabCreativeBtn.style.display = 'none';
+        this.tabShopBtn.style.display = 'inline-block';
         this.modalEl.classList.add('open');
         this.switchTab('shop');
     }
@@ -1952,10 +1985,19 @@ export class GameUI {
 
     closeModal() {
         this.menuOpen = false;
+        this.koperasiMode = false;
         this.fullMapOpen = false;
         this.miniMenuOpen = false;
         this.isDraggingMap = false;
         this.swapFromSlot = null;
+        this.tabBagBtn.style.display = 'inline-block';
+        this.tabSocialBtn.style.display = 'inline-block';
+        this.tabQuestBtn.style.display = 'inline-block';
+        this.tabCreativeBtn.style.display = this.gameMode === 'creative' ? 'inline-block' : 'none';
+        this.tabShopBtn.style.display = 'none';
+        if (this.activeTab === 'shop') {
+            this.activeTab = 'bag';
+        }
         this.modalEl.classList.remove('open');
         this.fullMapModal.classList.remove('open');
         this.miniMenuEl.classList.remove('open');
@@ -1979,14 +2021,20 @@ export class GameUI {
         if (this.menuOpen) {
             this.closeModal();
         } else {
+            this.koperasiMode = false;
             this.menuOpen = true;
             this.swapFromSlot = null;
+            this.tabBagBtn.style.display = 'inline-block';
+            this.tabSocialBtn.style.display = 'inline-block';
+            this.tabQuestBtn.style.display = 'inline-block';
+            this.tabCreativeBtn.style.display = this.gameMode === 'creative' ? 'inline-block' : 'none';
+            this.tabShopBtn.style.display = 'none';
             this.modalEl.classList.add('open');
             this.renderHotbar();
-            if (this.activeTab === 'social') {
-                this.renderSocialBody();
+            if (this.activeTab === 'shop') {
+                this.switchTab('bag');
             } else {
-                this.renderModalBody();
+                this.switchTab(this.activeTab);
             }
         }
     }
@@ -2168,16 +2216,22 @@ export class GameUI {
             this.modalShopBody.appendChild(row);
         }
 
-        // Sell section (all non-tool items currently in inventory!)
+        // Sell section (all non-tool items currently in inventory — ONLY at Koperasi Desa!)
         const sellTitle = document.createElement('div');
         sellTitle.className = 'pn-col-title';
         sellTitle.style.marginTop = '10px';
-        sellTitle.textContent = '💰 Jual Hasil Panen, Ikan & Tambang dari Tas';
+        sellTitle.textContent = '💰 Jual Hasil Panen, Produk Ternak, Ikan & Tambang ke Koperasi';
         this.modalShopBody.appendChild(sellTitle);
+
+        const sellPrices = portfolio?.sell_prices || {};
+        const basePrices = portfolio?.base_sell_prices || {};
+        const bonusPct = portfolio?.market.sell_bonus_pct || 0;
 
         const sellable = new Map<string, { name: string; qty: number }>();
         for (const s of this.inventory) {
             if (s && s.category !== 'tool') {
+                const unitPrice = sellPrices[s.item_id] ?? 0;
+                if (unitPrice <= 0 && Object.keys(sellPrices).length > 0) continue;
                 const prev = sellable.get(s.item_id);
                 sellable.set(s.item_id, { name: s.name, qty: (prev?.qty || 0) + s.quantity });
             }
@@ -2186,12 +2240,20 @@ export class GameUI {
         if (sellable.size === 0) {
             const empty = document.createElement('div');
             empty.className = 'pn-npc-sub';
-            empty.textContent = 'Belum ada barang yang bisa dijual. Coba memancing ikan, panen gandum/stroberi, atau menambang!';
+            empty.textContent = 'Belum ada hasil panen / ternak di tasmu. Tanam benih, panen susu/telur/wol, atau memancing lalu bawa ke Koperasi!';
             this.modalShopBody.appendChild(empty);
             return;
         }
 
         for (const [itemId, info] of sellable.entries()) {
+            const unitPrice = sellPrices[itemId] || 0;
+            const basePrice = basePrices[itemId] || unitPrice;
+            const isBoosted = unitPrice > basePrice;
+            const totalPrice = unitPrice * info.qty;
+            const priceLine = unitPrice > 0
+                ? `<div class="pn-recipe-desc"><span style="color:#ffd859;font-weight:700;">${unitPrice} G / unit</span> (Total: <b>${totalPrice} G</b>)${isBoosted ? ` <span style="color:#86efac;font-weight:700;">📈 +${bonusPct}% Tren Pasar!</span>` : ''}</div>`
+                : '';
+
             const row = document.createElement('div');
             row.className = 'pn-recipe-row';
             const iconUrl = ITEM_ICONS[itemId];
@@ -2199,23 +2261,26 @@ export class GameUI {
                 <div class="pn-recipe-icon">${iconUrl ? `<img src="${iconUrl}" />` : '📦'}</div>
                 <div class="pn-recipe-info">
                     <div class="pn-recipe-title">${info.name} (x${info.qty})</div>
+                    ${priceLine}
                 </div>
             `;
             const btn1 = document.createElement('button');
             btn1.className = 'pn-btn';
-            btn1.textContent = 'Jual 1';
+            btn1.textContent = unitPrice > 0 ? `Jual 1 (+${unitPrice}G)` : 'Jual 1';
+            btn1.disabled = !openNow && !this.isCreativeMode();
             btn1.addEventListener('click', async () => {
                 const res = await TauriBridge.sellInventoryItem(itemId, 1);
                 if (res.success) SoundFX.playAction('shop');
-                this.showMessage(res.message, 2400);
+                this.showMessage(res.message, 2600);
             });
             const btnAll = document.createElement('button');
             btnAll.className = 'pn-btn pn-btn-green';
-            btnAll.textContent = 'Jual Semua';
+            btnAll.textContent = unitPrice > 0 ? `Jual Semua (+${totalPrice}G)` : 'Jual Semua';
+            btnAll.disabled = !openNow && !this.isCreativeMode();
             btnAll.addEventListener('click', async () => {
                 const res = await TauriBridge.sellInventoryItem(itemId, info.qty);
                 if (res.success) SoundFX.playAction('shop');
-                this.showMessage(res.message, 2400);
+                this.showMessage(res.message, 2600);
             });
             row.appendChild(btn1);
             row.appendChild(btnAll);
@@ -2842,6 +2907,11 @@ export class GameUI {
     private renderModalBody() {
         // Left Column: Tas + Hotbar
         this.modalInvBody.innerHTML = '';
+
+        const koperasiHint = document.createElement('div');
+        koperasiHint.style.cssText = 'font-size:11px;color:#fde68a;background:rgba(92,58,33,0.55);border:1px dashed #d97706;border-radius:5px;padding:5px 8px;margin-bottom:8px;';
+        koperasiHint.innerHTML = '🏪 <b>Info Pasar:</b> Beli benih &amp; jual hasil panen/ternak dilakukan langsung di <b>Koperasi Desa</b> (bukan di menu Tas).';
+        this.modalInvBody.appendChild(koperasiHint);
 
         const bagTitle = document.createElement('div');
         bagTitle.className = 'pn-inv-section-title';

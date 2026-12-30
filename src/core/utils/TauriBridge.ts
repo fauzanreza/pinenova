@@ -273,6 +273,8 @@ export interface BusinessPortfolio {
     daily_rental_income: number;
     total_daily_income: number;
     player_gold: number;
+    sell_prices?: Record<string, number>;
+    base_sell_prices?: Record<string, number>;
 }
 
 export interface GameTickPayload {
@@ -397,8 +399,8 @@ export class TauriBridge {
         return invoke('get_entities');
     }
 
-    static async interact(): Promise<InteractionResult> {
-        return invoke('interact');
+    static async interact(aimX?: number, aimY?: number): Promise<InteractionResult> {
+        return invoke('interact', { aimX: aimX ?? null, aimY: aimY ?? null });
     }
 
     static async engageNpc(entityId: string, durationSecs: number): Promise<boolean> {
@@ -429,8 +431,8 @@ export class TauriBridge {
         return invoke('craft_item', { recipeId });
     }
 
-    static async useEquippedItem(): Promise<ActionResult> {
-        return invoke('use_equipped_item');
+    static async useEquippedItem(aimX?: number, aimY?: number): Promise<ActionResult> {
+        return invoke('use_equipped_item', { aimX: aimX ?? null, aimY: aimY ?? null });
     }
 
     static async proposeDating(npcId: string): Promise<SocialActionResult> {
