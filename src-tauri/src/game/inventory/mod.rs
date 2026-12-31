@@ -46,9 +46,9 @@ pub struct CraftRecipe {
 /// Returns the complete catalog of built-in + enabled Mod items (used by Creative Mode Catalog!).
 pub fn get_all_items() -> Vec<ItemDef> {
     let builtin_ids = [
-        "wood_axe", "stone_axe", "wood_pickaxe", "stone_pickaxe", "iron_pickaxe", "wood_hoe",
+        "wood_axe", "stone_axe", "wood_pickaxe", "stone_pickaxe", "iron_pickaxe", "gold_pickaxe", "diamond_pickaxe", "wood_hoe",
         "wood_sword", "stone_sword", "iron_sword", "fishing_rod", "watering_can",
-        "wood", "plank", "stick", "stone", "coal", "iron_ore", "gold_ore", "diamond", "aether_crystal", "flower", "slime_gel",
+        "wood", "plank", "stick", "stone", "coal", "iron_ore", "gold_ore", "diamond", "aether_crystal", "geode", "cave_mushroom", "bomb", "flower", "slime_gel",
         "wheat_seed", "carrot_seed", "cabbage_seed", "tomato_seed", "chili_seed", "eggplant_seed",
         "strawberry_seed", "blueberry_seed", "corn_seed", "grape_seed", "watermelon_seed", "pumpkin_seed", "coffee_seed",
         "wheat", "carrot", "cabbage", "tomato", "chili", "eggplant",
@@ -500,6 +500,31 @@ pub fn get_item_def(item_id: &str) -> Option<ItemDef> {
             description: "Masakan pedas khas desa dari Terong, Cabai & Tomat (+72 Lapar, +46 Nyawa, jual 175 G)!".into(),
             max_stack: 99, hunger_restore: 72.0, health_restore: 46.0,
         },
+        "gold_pickaxe" => ItemDef {
+            item_id: "gold_pickaxe".into(), name: "Beliung Emas".into(), category: "tool".into(),
+            description: "Beliung berkilau super cepat! Hancurkan batu keras & bonus +3 mineral gua!".into(),
+            max_stack: 1, hunger_restore: 0.0, health_restore: 0.0,
+        },
+        "diamond_pickaxe" => ItemDef {
+            item_id: "diamond_pickaxe".into(), name: "Beliung Berlian".into(), category: "tool".into(),
+            description: "Beliung legendaris! Pecahkan hampir semua urat mineral dalam 1 pukulan & bonus +4 mineral!".into(),
+            max_stack: 1, hunger_restore: 0.0, health_restore: 0.0,
+        },
+        "bomb" => ItemDef {
+            item_id: "bomb".into(), name: "Bom Tambang".into(), category: "tool".into(),
+            description: "Tekan [B] di dalam gua untuk meledakkan area 3×3 batu, bijih, peti & monster gua!".into(),
+            max_stack: 99, hunger_restore: 0.0, health_restore: 0.0,
+        },
+        "cave_mushroom" => ItemDef {
+            item_id: "cave_mushroom".into(), name: "Jamur Gua Bercahaya".into(), category: "food".into(),
+            description: "Jamur bioluminesen gua (+24 Nyawa & +18 Lapar, tekan [H] di gua atau jual 45 G)!".into(),
+            max_stack: 99, hunger_restore: 18.0, health_restore: 24.0,
+        },
+        "geode" => ItemDef {
+            item_id: "geode".into(), name: "Geode Mineral".into(), category: "resource".into(),
+            description: "Batu geode penuh kristal langka dari gua dalam! Jual mahal (140 G) di Koperasi Desa!".into(),
+            max_stack: 99, hunger_restore: 0.0, health_restore: 0.0,
+        },
         _ => return crate::game::mods::get_mod_item(item_id),
     };
     Some(def)
@@ -779,6 +804,39 @@ pub fn get_all_recipes() -> Vec<CraftRecipe> {
                 Ingredient { item_id: "stick".into(), name: "Tongkat".into(), quantity: 1 },
             ],
         },
+        CraftRecipe {
+            recipe_id: "craft_bomb".into(),
+            output_id: "bomb".into(),
+            output_name: "Bom Tambang".into(),
+            output_qty: 2,
+            description: "Ledakkan area 3×3 di dalam gua [B] untuk panen bijih & kalahkan monster!".into(),
+            ingredients: vec![
+                Ingredient { item_id: "coal".into(), name: "Batu Bara".into(), quantity: 2 },
+                Ingredient { item_id: "iron_ore".into(), name: "Biji Besi".into(), quantity: 1 },
+            ],
+        },
+        CraftRecipe {
+            recipe_id: "craft_gold_pickaxe".into(),
+            output_id: "gold_pickaxe".into(),
+            output_name: "Beliung Emas".into(),
+            output_qty: 1,
+            description: "Beliung super cepat + bonus +3 hasil tambang!".into(),
+            ingredients: vec![
+                Ingredient { item_id: "gold_ore".into(), name: "Biji Emas".into(), quantity: 3 },
+                Ingredient { item_id: "stick".into(), name: "Tongkat".into(), quantity: 2 },
+            ],
+        },
+        CraftRecipe {
+            recipe_id: "craft_diamond_pickaxe".into(),
+            output_id: "diamond_pickaxe".into(),
+            output_name: "Beliung Berlian".into(),
+            output_qty: 1,
+            description: "Beliung terkuat! 1-pukul hampir semua mineral + bonus +4 hasil tambang!".into(),
+            ingredients: vec![
+                Ingredient { item_id: "diamond".into(), name: "Berlian Murni".into(), quantity: 3 },
+                Ingredient { item_id: "stick".into(), name: "Tongkat".into(), quantity: 2 },
+            ],
+        },
     ];
     recipes.extend(crate::game::mods::get_mod_recipes());
     recipes
@@ -813,6 +871,8 @@ pub fn get_shop_offers() -> Vec<ShopOffer> {
         ShopOffer { item_id: "herbal_medicine".into(), name: "Jamu / Obat Herbal".into(), description: "💊 Kesehatan: Sembuhkan sakit di mana saja +40 Nyawa!".into(), buy_price: 30 },
         ShopOffer { item_id: "bread".into(), name: "Roti Hangat".into(), description: "🍞 Makanan: Pulihkan +55 Lapar & +20 Nyawa.".into(), buy_price: 30 },
         ShopOffer { item_id: "berry_jam".into(), name: "Selai Beri".into(), description: "🍓 Makanan: +45 Lapar, +25 Nyawa (syarat lamaran!).".into(), buy_price: 45 },
+        ShopOffer { item_id: "torch".into(), name: "Obor Gua".into(), description: "🔥 Perlengkapan Tambang: Pasang di dalam gua [T] untuk menerangi terowongan gelap!".into(), buy_price: 12 },
+        ShopOffer { item_id: "bomb".into(), name: "Bom Tambang".into(), description: "💣 Perlengkapan Tambang: Ledakkan area 3×3 di dalam gua [B] untuk panen cepat!".into(), buy_price: 55 },
         // 🧱 Toko Bahan Bangunan (untuk Cetak Biru [B] & renovasi!)
         ShopOffer { item_id: "wood".into(), name: "Kayu Bangunan".into(), description: "🧱 Toko Bangunan: Bahan utama dinding & atap Cetak Biru [B].".into(), buy_price: 12 },
         ShopOffer { item_id: "stone".into(), name: "Batu Pondasi".into(), description: "🧱 Toko Bangunan: Bahan pondasi & dinding batu Cetak Biru [B].".into(), buy_price: 15 },
@@ -894,6 +954,9 @@ pub fn get_sell_price(item_id: &str) -> i32 {
         "omelette" => 45,
         "cheese" => 85,
         "leather_bag" => 160,
+        "geode" => 140,
+        "cave_mushroom" => 45,
+        "bomb" => 35,
         _ => 15,
     }
 }

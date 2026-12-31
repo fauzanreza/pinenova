@@ -256,11 +256,14 @@ export class Npc {
         const labelOffsetY = this.isChild ? 35 : 46;
         const bubbleOffsetY = this.isAnimal ? 34 : this.isChild ? 46 : 58;
         if (this.nameLabel) {
-            this.nameLabel.setPosition(this.sprite.x, this.sprite.y - labelOffsetY - (this.umbrellaGfx?.visible ? 10 : 0));
+            this.nameLabel.setPosition(this.sprite.x, this.sprite.y - labelOffsetY - (this.umbrellaGfx?.visible ? 16 : 0));
         }
         if (this.umbrellaGfx) {
-            this.umbrellaGfx.setPosition(this.sprite.x, this.sprite.y - (this.isChild ? 26 : 36));
-            this.umbrellaGfx.setDepth(this.sprite.depth + 3);
+            const handSide = this.currentDirection === 'west' ? -1 : 1;
+            const walkBob = this.moveTween?.isPlaying() ? Math.sin(this.scene.time.now * 0.014) * 1.4 : 0;
+            this.umbrellaGfx.setPosition(this.sprite.x, this.sprite.y - (this.isChild ? 28 : 38) + walkBob);
+            this.umbrellaGfx.setScale(handSide * (this.isChild ? 0.78 : 1.0), this.isChild ? 0.78 : 1.0);
+            this.umbrellaGfx.setDepth(this.sprite.depth + 4);
         }
         if (this.produceBadge) {
             this.produceBadge.setPosition(this.sprite.x, this.sprite.y - 28);
@@ -281,24 +284,58 @@ export class Npc {
         }
         if (!this.umbrellaGfx) {
             const g = this.scene.add.graphics();
-            // Wooden handle & shaft
-            g.lineStyle(1.6, 0x4a2e18, 1);
+            // Arm + hand reaching slightly forward-right to grip the umbrella shaft at (9, 20)
+            g.lineStyle(3.2, 0x3b2a22, 1);
             g.beginPath();
-            g.moveTo(4, 10);
-            g.lineTo(4, -6);
+            g.moveTo(4, 21);
+            g.lineTo(9, 19);
             g.strokePath();
-            // Crisp pixel-art dome canopy
-            g.fillStyle(0x23140b, 0.9);
-            g.fillEllipse(0, -6, 26, 13);
+
+            // Wooden umbrella shaft running from canopy center down to the NPC's hand + J-handle
+            g.lineStyle(2.2, 0x4a2e18, 1);
+            g.beginPath();
+            g.moveTo(9, 22);
+            g.lineTo(9, -6);
+            g.lineTo(0, -10);
+            g.strokePath();
+            // Curved J-handle tip below hand
+            g.lineStyle(2.0, 0x7c4a21, 1);
+            g.beginPath();
+            g.moveTo(9, 22);
+            g.lineTo(11, 24);
+            g.lineTo(13, 22);
+            g.strokePath();
+            // Visible hand gripping the umbrella handle
+            g.fillStyle(0xf1c29b, 1);
+            g.fillCircle(9, 19, 2.7);
+            g.lineStyle(1, 0x4a2e18, 0.85);
+            g.strokeCircle(9, 19, 2.7);
+
+            // Large, generous pixel-art dome canopy covering head & shoulders
+            // Soft underside shadow
+            g.fillStyle(0x1b1118, 0.88);
+            g.fillEllipse(1, -5, 40, 17);
+            // Main vibrant dome
             g.fillStyle(this.umbrellaColor, 1);
-            g.fillEllipse(0, -7, 24, 11);
-            // Soft sunlit top highlight & scalloped trim
-            g.fillStyle(0xffffff, 0.28);
-            g.fillEllipse(-3, -9, 12, 4.5);
-            g.fillStyle(0xfef3c7, 0.9);
-            g.fillCircle(0, -13, 1.4);
-            g.setPosition(this.sprite.x, this.sprite.y - (this.isChild ? 26 : 36));
-            g.setDepth(this.sprite.depth + 3);
+            g.fillEllipse(1, -7, 38, 15);
+            // Scalloped panel ribs
+            g.lineStyle(1.1, 0x1e1312, 0.45);
+            g.beginPath();
+            g.moveTo(1, -15);
+            g.lineTo(-9, -1);
+            g.moveTo(1, -15);
+            g.lineTo(1, 0);
+            g.moveTo(1, -15);
+            g.lineTo(11, -1);
+            g.strokePath();
+            // Bright sunlit highlight arc & metal finial ferrule at top
+            g.fillStyle(0xffffff, 0.30);
+            g.fillEllipse(-4, -10, 17, 5.5);
+            g.fillStyle(0xfef3c7, 0.95);
+            g.fillCircle(1, -15.5, 1.8);
+
+            g.setPosition(this.sprite.x, this.sprite.y - (this.isChild ? 28 : 38));
+            g.setDepth(this.sprite.depth + 4);
             this.umbrellaGfx = g;
             this.syncAttachments();
         } else if (!this.umbrellaGfx.visible) {

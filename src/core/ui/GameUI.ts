@@ -83,6 +83,11 @@ import grapeSeedIcon from '../../assets/stardew/items/grape_seed.png';
 import grapeIcon from '../../assets/stardew/items/grape.png';
 import freshSaladIcon from '../../assets/stardew/items/fresh_salad.png';
 import spicyStirfryIcon from '../../assets/stardew/items/spicy_stirfry.png';
+import bombIcon from '../../assets/stardew/items/bomb.png';
+import caveMushroomIcon from '../../assets/stardew/items/cave_mushroom.png';
+import geodeIcon from '../../assets/stardew/items/geode.png';
+import goldPickaxeIcon from '../../assets/stardew/items/gold_pickaxe.png';
+import diamondPickaxeIcon from '../../assets/stardew/items/diamond_pickaxe.png';
 
 const ITEM_ICONS: Record<string, string> = {
     wood_axe: woodAxeIcon,
@@ -134,6 +139,11 @@ const ITEM_ICONS: Record<string, string> = {
     grape: grapeIcon,
     fresh_salad: freshSaladIcon,
     spicy_stirfry: spicyStirfryIcon,
+    bomb: bombIcon,
+    cave_mushroom: caveMushroomIcon,
+    geode: geodeIcon,
+    gold_pickaxe: goldPickaxeIcon,
+    diamond_pickaxe: diamondPickaxeIcon,
     fish_carp: fishCarpIcon,
     fish_salmon: fishSalmonIcon,
     fish_golden_koi: fishKoiIcon,

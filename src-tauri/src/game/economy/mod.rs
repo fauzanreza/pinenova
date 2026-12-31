@@ -140,7 +140,7 @@ pub fn item_market_category(item_id: &str) -> &'static str {
     match item_id {
         "wheat" | "strawberry" | "corn" | "coffee_bean" | "carrot" | "tomato" | "pumpkin"
         | "cabbage" | "eggplant" | "chili" | "watermelon" | "blueberry" | "grape" => "crop",
-        "stone" | "coal" | "iron_ore" | "gold_ore" | "diamond" | "aether_crystal" | "wood" | "plank" | "slime_gel" => "mining",
+        "stone" | "coal" | "iron_ore" | "gold_ore" | "diamond" | "aether_crystal" | "geode" | "cave_mushroom" | "bomb" | "wood" | "plank" | "slime_gel" => "mining",
         "fish_carp" | "fish_salmon" | "fish_golden_koi" => "fish",
         "bread" | "berry_jam" | "flower" | "apple" | "berry"
         | "steak" | "roast_chicken" | "lamb_stew" | "omelette" | "cheese"

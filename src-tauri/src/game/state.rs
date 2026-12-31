@@ -40,6 +40,7 @@ pub struct GameState {
     pub world_seed: Mutex<u32>,
     pub active_world_id: Mutex<Option<String>>,
     pub active_world_name: Mutex<Option<String>>,
+    pub max_mine_depth: Mutex<i32>,
     pub is_running: Mutex<bool>,
 }
 
@@ -84,6 +85,7 @@ impl GameState {
             world_seed: Mutex::new(seed),
             active_world_id: Mutex::new(None),
             active_world_name: Mutex::new(None),
+            max_mine_depth: Mutex::new(1),
             is_running: Mutex::new(false),
         }
     }

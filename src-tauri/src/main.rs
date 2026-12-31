@@ -420,6 +420,8 @@ fn main() {
             commands::building::set_home_base,
             commands::mine::get_mine_floor,
             commands::mine::mine_break_tile,
+            commands::mine::mine_use_item,
+            commands::mine::mine_combat_action,
             commands::vehicle::toggle_mount_vehicle,
             commands::vehicle::refuel_mounted_vehicle,
             commands::building::fast_travel_home,

@@ -174,14 +174,28 @@ export interface VehicleActionResult {
     mounted_vehicle?: VehicleState | null;
 }
 
+export interface MineMonsterSpawn {
+    id: string;
+    kind: string;
+    name: string;
+    x: number;
+    y: number;
+    max_hp: number;
+    damage: number;
+    speed: number;
+}
+
 export interface MineFloorData {
     depth: number;
+    biome_id: string;
     zone_name: string;
     width: number;
     height: number;
     spawn_x: number;
     spawn_y: number;
+    max_unlocked_depth: number;
     grid: number[];
+    monsters: MineMonsterSpawn[];
 }
 
 export interface MineActionResult {
@@ -189,6 +203,15 @@ export interface MineActionResult {
     message: string;
     popup_text: string;
     revealed_ladder: boolean;
+}
+
+export interface MineCombatResult {
+    success: boolean;
+    message: string;
+    popup_text: string;
+    player_hp: number;
+    player_max_hp: number;
+    fainted: boolean;
 }
 
 export interface SocialActionResult {
@@ -632,6 +655,14 @@ export class TauriBridge {
 
     static async mineBreakTile(depth: number, tileKind: number): Promise<MineActionResult> {
         return invoke('mine_break_tile', { depth, tileKind });
+    }
+
+    static async mineUseItem(itemId: string): Promise<MineActionResult> {
+        return invoke('mine_use_item', { itemId });
+    }
+
+    static async mineCombatAction(action: string, depth: number, amount = 0): Promise<MineCombatResult> {
+        return invoke('mine_combat_action', { action, depth, amount });
     }
 
     static async toggleMountVehicle(preferredKind?: string): Promise<VehicleActionResult> {
