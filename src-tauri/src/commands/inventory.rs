@@ -58,11 +58,32 @@ pub fn select_hotbar_slot(slot: usize, state: State<'_, GameState>) -> usize {
     clamped
 }
 
-/// Swap two inventory slots (0..26).
+/// Swap or Minecraft-style merge two inventory slots (0..26).
 #[tauri::command]
 pub fn swap_inventory_slots(from: usize, to: usize, state: State<'_, GameState>) -> Vec<Option<InventorySlot>> {
     let mut inv = state.inventory.lock().unwrap();
     if from < inv.len() && to < inv.len() && from != to {
+        let same_stackable = match (&inv[from], &inv[to]) {
+            (Some(a), Some(b)) => a.item_id == b.item_id && b.max_stack > 1 && b.quantity < b.max_stack,
+            _ => false,
+        };
+        if same_stackable {
+            let add_amt = {
+                let src = inv[from].as_ref().unwrap();
+                let dst = inv[to].as_ref().unwrap();
+                src.quantity.min(dst.max_stack - dst.quantity)
+            };
+            if add_amt > 0 {
+                inv[to].as_mut().unwrap().quantity += add_amt;
+                let left = inv[from].as_ref().unwrap().quantity - add_amt;
+                if left <= 0 {
+                    inv[from] = None;
+                } else {
+                    inv[from].as_mut().unwrap().quantity = left;
+                }
+                return inv.clone();
+            }
+        }
         inv.swap(from, to);
     }
     inv.clone()
@@ -183,16 +204,11 @@ pub fn advance_crops(entities: &mut Vec<EntityInstance>, is_new_day_wet: bool) -
         let was_watered = e.state.contains("wet") || !e.state.contains("dry");
         let pollinated = flowers.iter().any(|&(fx, fy)| (fx - e.x).abs() <= 4 && (fy - e.y).abs() <= 4);
 
+        // Realistic Stardew-paced overnight growth: AT MOST +1 stage per day (never skips stage_0 -> stage_2 in 1 night!)
         let mut next_stage = cur_stage;
-        if was_watered || is_new_day_wet {
-            next_stage += 1;
-            if pollinated && was_watered {
-                next_stage += 1;
-            }
-        } else if pollinated {
-            next_stage += 1;
+        if was_watered || is_new_day_wet || pollinated {
+            next_stage = (cur_stage + 1).min(2);
         }
-        next_stage = next_stage.min(2);
 
         let next_state = if next_stage >= 2 {
             "stage_2".to_string()
@@ -210,7 +226,9 @@ pub fn advance_crops(entities: &mut Vec<EntityInstance>, is_new_day_wet: bool) -
     any_changed
 }
 
-/// Real-time daylight growth tick for actively watered (`_wet`) crops (~every 45s of gameplay).
+/// Slow real-time daylight growth tick (~every 3.5 minutes of active daytime play).
+/// Only fast-growing veggies (`wheat`, `carrot`, `cabbage`, `chili`) advance during the same day;
+/// premium fruiting/vine crops mature patiently overnight when watered (or instantly with Pupuk Kompos)!
 pub fn tick_watered_crops(entities: &mut Vec<EntityInstance>, is_raining: bool) -> bool {
     let mut changed = false;
     for e in entities.iter_mut() {
@@ -223,7 +241,11 @@ pub fn tick_watered_crops(entities: &mut Vec<EntityInstance>, is_raining: bool) 
             changed = true;
             continue;
         }
-        if e.state.contains("wet") {
+        let is_fast_crop = e.definition_id.contains("wheat")
+            || e.definition_id.contains("carrot")
+            || e.definition_id.contains("cabbage")
+            || e.definition_id.contains("chili");
+        if is_fast_crop && e.state.contains("wet") {
             let next_stage = if e.state.contains('1') { 2 } else { 1 };
             e.state = if next_stage >= 2 {
                 "stage_2".to_string()
@@ -1040,10 +1062,22 @@ pub fn use_equipped_item(
                     ("corn", "corn_seed", "Jagung Emas", "🌽", true)
                 } else if def_id.contains("strawberry") {
                     ("strawberry", "strawberry_seed", "Stroberi Manis", "🍓", true)
+                } else if def_id.contains("blueberry") {
+                    ("blueberry", "blueberry_seed", "Bluberi Hutan", "🫐", true)
+                } else if def_id.contains("grape") {
+                    ("grape", "grape_seed", "Anggur Ungu", "🍇", true)
                 } else if def_id.contains("tomato") {
                     ("tomato", "tomato_seed", "Tomat Segar", "🍅", true)
+                } else if def_id.contains("eggplant") {
+                    ("eggplant", "eggplant_seed", "Terong Ungu", "🍆", true)
+                } else if def_id.contains("chili") {
+                    ("chili", "chili_seed", "Cabai Merah Pedas", "🌶️", true)
+                } else if def_id.contains("watermelon") {
+                    ("watermelon", "watermelon_seed", "Semangka Manis", "🍉", false)
                 } else if def_id.contains("pumpkin") {
                     ("pumpkin", "pumpkin_seed", "Labu Panen", "🎃", false)
+                } else if def_id.contains("cabbage") {
+                    ("cabbage", "cabbage_seed", "Kubis Segar", "🥬", false)
                 } else if def_id.contains("carrot") {
                     ("carrot", "carrot_seed", "Wortel Manis", "🥕", false)
                 } else {
@@ -1052,7 +1086,13 @@ pub fn use_equipped_item(
 
                 if is_ripe {
                     let mut rng = rand::thread_rng();
-                    let harvest_qty = if crop_id == "pumpkin" { 1 + usize::from(rng.gen_bool(0.45)) as i32 } else { 2 + usize::from(rng.gen_bool(0.35)) as i32 };
+                    let harvest_qty = if crop_id == "pumpkin" || crop_id == "watermelon" {
+                        1 + usize::from(rng.gen_bool(0.45)) as i32
+                    } else if crop_id == "blueberry" || crop_id == "chili" {
+                        3 + usize::from(rng.gen_bool(0.35)) as i32
+                    } else {
+                        2 + usize::from(rng.gen_bool(0.35)) as i32
+                    };
                     let is_raining = {
                         let w = state.weather.lock().unwrap();
                         *w == "rain" || *w == "storm"
@@ -1267,10 +1307,22 @@ pub fn use_equipped_item(
         return make_result(false, "Arahkan pointer ke petak rumput hijau (penanda hijau) untuk mencangkul.", false, "swing", target_x, target_y, item_id, "");
     }
 
-    // 3. All 7 Crop Seeds -> plant on Dirt tile (O(1) entity add delta! Supports clicked Dirt tile OR Dirt tile under feet!)
+    // 3. All 13 Crop Seeds -> plant on Dirt tile (O(1) entity add delta! Supports clicked Dirt tile OR Dirt tile under feet!)
     if matches!(
         item_id,
-        "wheat_seed" | "carrot_seed" | "tomato_seed" | "strawberry_seed" | "corn_seed" | "pumpkin_seed" | "coffee_seed"
+        "wheat_seed"
+            | "carrot_seed"
+            | "cabbage_seed"
+            | "tomato_seed"
+            | "chili_seed"
+            | "eggplant_seed"
+            | "strawberry_seed"
+            | "blueberry_seed"
+            | "corn_seed"
+            | "grape_seed"
+            | "watermelon_seed"
+            | "pumpkin_seed"
+            | "coffee_seed"
     ) {
         let plant_target = if state.get_tile_at(target_x, target_y) == TileType::Dirt {
             Some((target_x, target_y))
@@ -1295,9 +1347,15 @@ pub fn use_equipped_item(
             if inventory::consume_from_slot(&mut inv, slot_idx) {
                 let (def_id, label) = match item_id {
                     "carrot_seed" => ("vegetation.crop.carrot", "Benih Wortel Manis"),
+                    "cabbage_seed" => ("vegetation.crop.cabbage", "Benih Kubis Segar"),
                     "tomato_seed" => ("vegetation.crop.tomato", "Benih Tomat Segar"),
+                    "chili_seed" => ("vegetation.crop.chili", "Benih Cabai Merah"),
+                    "eggplant_seed" => ("vegetation.crop.eggplant", "Benih Terong Ungu"),
                     "strawberry_seed" => ("vegetation.crop.strawberry", "Benih Stroberi"),
+                    "blueberry_seed" => ("vegetation.crop.blueberry", "Benih Bluberi"),
                     "corn_seed" => ("vegetation.crop.corn", "Benih Jagung Emas"),
+                    "grape_seed" => ("vegetation.crop.grape", "Benih Anggur Ungu"),
+                    "watermelon_seed" => ("vegetation.crop.watermelon", "Benih Semangka"),
                     "pumpkin_seed" => ("vegetation.crop.pumpkin", "Benih Labu Panen"),
                     "coffee_seed" => ("vegetation.crop.coffee", "Benih Kopi Pinus"),
                     _ => ("vegetation.crop.wheat", "Benih Gandum"),

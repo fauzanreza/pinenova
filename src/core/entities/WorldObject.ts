@@ -18,10 +18,16 @@ function resolveEntityTexture(definitionId: string, state: string): string {
     if (definitionId.includes('crop')) {
         const stage = state.includes('2') ? '2' : state.includes('1') ? '1' : '0';
         if (definitionId.includes('strawberry')) return `crop_strawberry_${stage}`;
+        if (definitionId.includes('blueberry')) return `crop_blueberry_${stage}`;
         if (definitionId.includes('corn')) return `crop_corn_${stage}`;
         if (definitionId.includes('coffee')) return `crop_coffee_${stage}`;
         if (definitionId.includes('carrot')) return `crop_carrot_${stage}`;
+        if (definitionId.includes('cabbage')) return `crop_cabbage_${stage}`;
         if (definitionId.includes('tomato')) return `crop_tomato_${stage}`;
+        if (definitionId.includes('eggplant')) return `crop_eggplant_${stage}`;
+        if (definitionId.includes('chili')) return `crop_chili_${stage}`;
+        if (definitionId.includes('watermelon')) return `crop_watermelon_${stage}`;
+        if (definitionId.includes('grape')) return `crop_grape_${stage}`;
         if (definitionId.includes('pumpkin')) return `crop_pumpkin_${stage}`;
         return `crop_wheat_${stage}`;
     }

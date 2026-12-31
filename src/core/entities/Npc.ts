@@ -12,6 +12,8 @@ export class Npc {
     private sprite: Phaser.GameObjects.Sprite;
     private nameLabel: Phaser.GameObjects.Text | null = null;
     private produceBadge: Phaser.GameObjects.Text | null = null;
+    private umbrellaGfx: Phaser.GameObjects.Graphics | null = null;
+    private umbrellaColor: number = 0xdc4a4a;
     private bubbleContainer: Phaser.GameObjects.Container | null = null;
     private bubbleTimer: Phaser.Time.TimerEvent | null = null;
 
@@ -48,6 +50,10 @@ export class Npc {
         this.currentDirection = state.direction || 'south';
         this.lastSpeechSeq = state.speech_seq || 0;
         this.lastEmote = state.mood_emote || '';
+        const palette = [0xdc4a4a, 0x2b8a8a, 0xd99b26, 0x4b77be, 0x8e5ea2];
+        let h = 0;
+        for (let i = 0; i < state.entity_id.length; i++) h = (h + state.entity_id.charCodeAt(i)) % palette.length;
+        this.umbrellaColor = palette[h];
 
         const px = state.x * tileSize + tileSize / 2;
         const py = state.y * tileSize + tileSize;
@@ -250,13 +256,54 @@ export class Npc {
         const labelOffsetY = this.isChild ? 35 : 46;
         const bubbleOffsetY = this.isAnimal ? 34 : this.isChild ? 46 : 58;
         if (this.nameLabel) {
-            this.nameLabel.setPosition(this.sprite.x, this.sprite.y - labelOffsetY);
+            this.nameLabel.setPosition(this.sprite.x, this.sprite.y - labelOffsetY - (this.umbrellaGfx?.visible ? 10 : 0));
+        }
+        if (this.umbrellaGfx) {
+            this.umbrellaGfx.setPosition(this.sprite.x, this.sprite.y - (this.isChild ? 26 : 36));
+            this.umbrellaGfx.setDepth(this.sprite.depth + 3);
         }
         if (this.produceBadge) {
             this.produceBadge.setPosition(this.sprite.x, this.sprite.y - 28);
         }
         if (this.bubbleContainer) {
             this.bubbleContainer.setPosition(this.sprite.x, this.sprite.y - bubbleOffsetY);
+        }
+    }
+
+    private syncVillagerUmbrella(show: boolean) {
+        if (this.isAnimal) return;
+        if (!show) {
+            if (this.umbrellaGfx && this.umbrellaGfx.visible) {
+                this.umbrellaGfx.setVisible(false);
+                this.syncAttachments();
+            }
+            return;
+        }
+        if (!this.umbrellaGfx) {
+            const g = this.scene.add.graphics();
+            // Wooden handle & shaft
+            g.lineStyle(1.6, 0x4a2e18, 1);
+            g.beginPath();
+            g.moveTo(4, 10);
+            g.lineTo(4, -6);
+            g.strokePath();
+            // Crisp pixel-art dome canopy
+            g.fillStyle(0x23140b, 0.9);
+            g.fillEllipse(0, -6, 26, 13);
+            g.fillStyle(this.umbrellaColor, 1);
+            g.fillEllipse(0, -7, 24, 11);
+            // Soft sunlit top highlight & scalloped trim
+            g.fillStyle(0xffffff, 0.28);
+            g.fillEllipse(-3, -9, 12, 4.5);
+            g.fillStyle(0xfef3c7, 0.9);
+            g.fillCircle(0, -13, 1.4);
+            g.setPosition(this.sprite.x, this.sprite.y - (this.isChild ? 26 : 36));
+            g.setDepth(this.sprite.depth + 3);
+            this.umbrellaGfx = g;
+            this.syncAttachments();
+        } else if (!this.umbrellaGfx.visible) {
+            this.umbrellaGfx.setVisible(true);
+            this.syncAttachments();
         }
     }
 
@@ -444,13 +491,14 @@ export class Npc {
             } else if (state.eco_state === 'guide' && Math.random() < 0.08) {
                 const spk = this.scene.add.circle(this.sprite.x + Phaser.Math.Between(-5, 5), this.sprite.y - 12, 1.4, 0x7dd3fc, 0.9).setDepth(9050);
                 this.scene.tweens.add({ targets: spk, y: spk.y - 14, alpha: 0, duration: 800, onComplete: () => spk.destroy() });
+            } else if (state.eco_state === 'play_rain' && Math.random() < 0.05) {
+                const drop = this.scene.add.circle(this.sprite.x + Phaser.Math.Between(-6, 6), this.sprite.y - 4, 1.4, 0x93c5fd, 0.9).setDepth(9050);
+                this.scene.tweens.add({ targets: drop, y: drop.y - 10, alpha: 0, duration: 550, onComplete: () => drop.destroy() });
             }
         } else {
-            // Living Villager Slice-of-Life: rain shelter indicator & forge sparks for blacksmiths!
-            if (state.eco_state === 'shelter' && Math.random() < 0.03) {
-                const umb = this.scene.add.text(this.sprite.x, this.sprite.y - 48, '☂️', { fontSize: '10px' }).setOrigin(0.5).setDepth(9500);
-                this.scene.tweens.add({ targets: umb, y: umb.y - 8, alpha: 0, duration: 900, onComplete: () => umb.destroy() });
-            } else if ((state.job || '').toLowerCase().includes('pandai besi') && state.state === 'idle' && Math.random() < 0.025) {
+            // Real persistent pixel-art umbrella when raining (for outdoorsy villagers), while others hurry home indoors!
+            this.syncVillagerUmbrella(state.eco_state === 'umbrella');
+            if ((state.job || '').toLowerCase().includes('pandai besi') && state.state === 'idle' && state.eco_state !== 'umbrella' && Math.random() < 0.025) {
                 const spark = this.scene.add.circle(this.sprite.x + Phaser.Math.Between(-6, 6), this.sprite.y - 14, 1.3, 0xfb923c, 0.95).setDepth(9050);
                 this.scene.tweens.add({ targets: spark, x: spark.x + Phaser.Math.Between(-10, 10), y: spark.y - 12, alpha: 0, duration: 500, onComplete: () => spark.destroy() });
             }
@@ -607,5 +655,6 @@ export class Npc {
         this.sprite.destroy();
         if (this.nameLabel) this.nameLabel.destroy();
         if (this.produceBadge) this.produceBadge.destroy();
+        if (this.umbrellaGfx) this.umbrellaGfx.destroy();
     }
 }

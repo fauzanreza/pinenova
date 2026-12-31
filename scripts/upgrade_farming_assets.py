@@ -316,6 +316,136 @@ def draw_pumpkin(stage):
     save_crop("pumpkin", stage, fn)
 
 
+def draw_cabbage(stage):
+    def fn(px, w, h):
+        if stage == 0:
+            draw_sprout(px, w, h, (134, 239, 172), dot_col=(134, 239, 172))
+            return
+        if stage == 1:
+            for cx, cy, rx, ry in ((11, 22, 4.8, 3.6), (21, 22, 4.8, 3.6), (16, 19, 5.4, 4.2)):
+                fill_ellipse(px, cx, cy, rx, ry, lambda nx, ny, d: (134, 224, 142) if ny < 0 else (68, 162, 86), w, h)
+            return
+        # Stage 2: plump layered fresh green cabbage head!
+        for cx, cy, rx, ry in ((9, 22, 5.2, 4.2), (23, 22, 5.2, 4.2), (16, 24, 6.2, 4.4)):
+            fill_ellipse(px, cx, cy, rx, ry, lambda nx, ny, d: (96, 194, 108) if ny < 0 else (48, 132, 66), w, h)
+        fill_ellipse(px, 16, 20, 6.0, 5.6, lambda nx, ny, d: (178, 242, 174) if d < 0.35 else ((124, 218, 132) if ny < 0.2 else (72, 168, 86)), w, h)
+        for vx, vy in ((13, 18), (15, 17), (18, 18), (16, 21)):
+            put(px, vx, vy, (220, 252, 214), w, h)
+    save_crop("cabbage", stage, fn)
+
+
+def draw_eggplant(stage):
+    def fn(px, w, h):
+        if stage == 0:
+            draw_sprout(px, w, h, (168, 85, 247), dot_col=(168, 85, 247))
+            return
+        for cx, cy, rx, ry in ((11, 20, 5.0, 4.6), (21, 20, 5.0, 4.6), (16, 15, 5.8, 5.0)):
+            fill_ellipse(px, cx, cy, rx, ry, lambda nx, ny, d: G_HI if ny < -0.2 else (G_MID if ny < 0.45 else G_DK), w, h)
+        if stage == 1:
+            for bx, by in ((12, 16), (20, 17), (16, 20)):
+                put(px, bx, by, (216, 180, 254), w, h)
+                put(px, bx + 1, by, (192, 132, 252), w, h)
+            return
+        # Stage 2: glossy deep-purple hanging eggplants!
+        for bx, by in ((11, 21), (16, 18), (21, 21)):
+            fill_ellipse(px, bx, by, 2.7, 4.0, lambda nx, ny, d: (147, 51, 234) if nx < 0 else (88, 28, 135), w, h)
+            put(px, bx - 1, by - 1, (233, 213, 255), w, h)
+            put(px, bx, by - 4, G_HI, w, h)
+    save_crop("eggplant", stage, fn)
+
+
+def draw_chili(stage):
+    def fn(px, w, h):
+        if stage == 0:
+            draw_sprout(px, w, h, (255, 59, 48), dot_col=(255, 59, 48))
+            return
+        for cx, cy, rx, ry in ((12, 21, 4.8, 4.4), (20, 21, 4.8, 4.4), (16, 16, 5.5, 4.8)):
+            fill_ellipse(px, cx, cy, rx, ry, lambda nx, ny, d: G_HI if ny < -0.2 else (G_MID if ny < 0.45 else G_DK), w, h)
+        if stage == 1:
+            for bx, by in ((13, 17), (19, 16), (16, 21)):
+                put(px, bx, by, (255, 250, 240), w, h)
+                put(px, bx, by + 1, (254, 240, 138), w, h)
+            return
+        # Stage 2: bright fiery hanging red chili peppers!
+        for bx, by in ((10, 21), (15, 19), (21, 20), (18, 24)):
+            for dy in range(5):
+                curve = 1 if dy >= 3 else 0
+                put(px, bx + curve, by + dy - 2, (255, 68, 52) if dy < 3 else (210, 28, 28), w, h)
+                if dy < 3:
+                    put(px, bx + 1, by + dy - 2, (235, 36, 32), w, h)
+            put(px, bx, by - 2, (255, 186, 168), w, h)
+            put(px, bx, by - 3, G_HI, w, h)
+    save_crop("chili", stage, fn)
+
+
+def draw_watermelon(stage):
+    def fn(px, w, h):
+        if stage == 0:
+            draw_sprout(px, w, h, (251, 113, 133), dot_col=(251, 113, 133), big_dots=True)
+            return
+        for cx, cy, rx, ry in ((9, 22, 5.2, 3.8), (23, 22, 5.2, 3.8), (16, 16, 6.2, 4.0)):
+            fill_ellipse(px, cx, cy, rx, ry, lambda nx, ny, d: G_HI if ny < -0.2 else (G_MID if ny < 0.45 else G_DK), w, h)
+        if stage == 1:
+            fill_ellipse(px, 16, 23, 4.0, 3.4, lambda nx, ny, d: (74, 186, 86) if ny < 0 else (38, 124, 52), w, h)
+            put(px, 11, 15, (253, 224, 71), w, h)
+            return
+        # Stage 2: giant glossy striped summer watermelon!
+        def melon_col(nx, ny, d):
+            stripe = abs(math.sin((nx * 3.8))) > 0.62
+            if stripe:
+                return (22, 92, 42) if ny > -0.2 else (36, 126, 56)
+            return (96, 206, 98) if ny < -0.15 else (52, 162, 68)
+        fill_ellipse(px, 16, 22, 7.2, 5.8, melon_col, w, h)
+        put(px, 13, 19, (206, 252, 198), w, h)
+        put(px, 14, 18, (206, 252, 198), w, h)
+        put(px, 16, 15, (72, 124, 48), w, h)
+    save_crop("watermelon", stage, fn)
+
+
+def draw_blueberry(stage):
+    def fn(px, w, h):
+        if stage == 0:
+            draw_sprout(px, w, h, (59, 130, 246), dot_col=(59, 130, 246))
+            return
+        b_dk, b_mid, b_hi = (34, 88, 56), (54, 132, 78), (94, 178, 108)
+        for cx, cy, rx, ry in ((11, 20, 5.2, 4.8), (21, 20, 5.2, 4.8), (16, 15, 6.4, 5.2)):
+            fill_ellipse(px, cx, cy, rx, ry, lambda nx, ny, d: b_hi if ny < -0.2 else (b_mid if ny < 0.45 else b_dk), w, h)
+        if stage == 1:
+            for bx, by in ((12, 16), (19, 15), (16, 20)):
+                put(px, bx, by, (238, 246, 255), w, h)
+                put(px, bx + 1, by, (191, 219, 254), w, h)
+            return
+        # Stage 2: clusters of bright royal-blue blueberries!
+        for bx, by in ((10, 19), (13, 22), (16, 14), (19, 18), (22, 21), (16, 21)):
+            fill_ellipse(px, bx, by, 2.0, 2.0, lambda nx, ny, d: (96, 165, 250) if ny < 0 else (37, 99, 235), w, h)
+            put(px, bx - 1, by - 1, (219, 234, 254), w, h)
+    save_crop("blueberry", stage, fn)
+
+
+def draw_grape(stage):
+    def fn(px, w, h):
+        if stage == 0:
+            draw_sprout(px, w, h, (124, 58, 237), dot_col=(124, 58, 237))
+            return
+        # Wooden vineyard trellis
+        for y in range(6, 29):
+            put(px, 11, y, (142, 98, 60), w, h)
+            put(px, 21, y, (124, 84, 50), w, h)
+        for x in range(10, 23):
+            put(px, x, 10, (152, 106, 66), w, h)
+            put(px, x, 17, (132, 90, 56), w, h)
+        for cx, cy, rx, ry in ((12, 14, 4.6, 4.0), (20, 14, 4.6, 4.0), (16, 11, 5.4, 4.2)):
+            fill_ellipse(px, cx, cy, rx, ry, lambda nx, ny, d: G_HI if ny < -0.2 else (G_MID if ny < 0.45 else G_DK), w, h)
+        if stage == 1:
+            return
+        # Stage 2: hanging clusters of rich violet grapes!
+        for cx, cy in ((12, 19), (19, 18)):
+            for dx, dy in ((-1, 0), (1, 0), (0, 1), (-1, 2), (1, 2), (0, 3), (0, 4)):
+                put(px, cx + dx, cy + dy, (168, 85, 247) if dy < 2 else (109, 40, 217), w, h)
+            put(px, cx - 1, cy, (233, 213, 255), w, h)
+    save_crop("grape", stage, fn)
+
+
 # ---------------------------------------------------------------------------
 # 16x16 Crisp Item Icons (Seed packets + Harvested Crops)
 # ---------------------------------------------------------------------------
@@ -356,6 +486,12 @@ def main():
         draw_carrot(st)
         draw_tomato(st)
         draw_pumpkin(st)
+        draw_cabbage(st)
+        draw_eggplant(st)
+        draw_chili(st)
+        draw_watermelon(st)
+        draw_blueberry(st)
+        draw_grape(st)
 
     # Seed packets (16x16)
     save_seed_icon("wheat", (236, 192, 68))
@@ -365,6 +501,12 @@ def main():
     save_seed_icon("carrot", (242, 134, 42))
     save_seed_icon("tomato", (232, 54, 48))
     save_seed_icon("pumpkin", (238, 128, 34))
+    save_seed_icon("cabbage", (112, 214, 132))
+    save_seed_icon("eggplant", (154, 62, 226))
+    save_seed_icon("chili", (242, 48, 42))
+    save_seed_icon("watermelon", (64, 178, 84))
+    save_seed_icon("blueberry", (59, 130, 246))
+    save_seed_icon("grape", (124, 58, 237))
 
     # Harvest icons (16x16)
     save_icon("wheat.png", lambda px: [put(px, 6 + i // 3, 13 - i, (246, 204, 72) if i > 4 else (132, 168, 54), 16, 16) for i in range(11)] + [put(px, 8 + i // 4, 13 - i, (255, 224, 102) if i > 4 else (106, 146, 46), 16, 16) for i in range(11)])
@@ -374,6 +516,12 @@ def main():
     save_icon("carrot.png", lambda px: (fill_ellipse(px, 7, 9, 3.2, 4.8, lambda nx, ny, d: (252, 146, 44) if nx < 0 else (218, 104, 24), 16, 16), [put(px, x, y, G_HI, 16, 16) for x, y in ((6, 3), (7, 4), (8, 3), (9, 4), (7, 2))], put(px, 6, 7, (255, 214, 134), 16, 16)))
     save_icon("tomato.png", lambda px: (fill_ellipse(px, 8, 9, 4.8, 4.2, lambda nx, ny, d: (242, 62, 52) if ny < 0 else (192, 32, 28), 16, 16), [put(px, x, 4, G_HI, 16, 16) for x in (6, 7, 8, 9)], put(px, 6, 7, (255, 200, 192), 16, 16)))
     save_icon("pumpkin.png", lambda px: (fill_ellipse(px, 5, 9, 3.2, 4.2, lambda nx, ny, d: (238, 126, 32), 16, 16), fill_ellipse(px, 11, 9, 3.2, 4.2, lambda nx, ny, d: (218, 106, 24), 16, 16), fill_ellipse(px, 8, 9, 3.4, 4.6, lambda nx, ny, d: (255, 164, 52) if ny < 0 else (228, 116, 28), 16, 16), [put(px, x, y, (72, 118, 46), 16, 16) for x, y in ((8, 3), (8, 4), (9, 3))], put(px, 7, 7, (255, 224, 148), 16, 16)))
+    save_icon("cabbage.png", lambda px: (fill_ellipse(px, 8, 8, 5.2, 5.0, lambda nx, ny, d: (168, 240, 164) if d < 0.4 else ((96, 198, 112) if ny < 0 else (52, 148, 72)), 16, 16), put(px, 6, 6, (224, 254, 218), 16, 16), put(px, 9, 9, (192, 248, 186), 16, 16)))
+    save_icon("eggplant.png", lambda px: (fill_ellipse(px, 8, 9, 3.6, 4.8, lambda nx, ny, d: (147, 51, 234) if nx < 0 else (88, 28, 135), 16, 16), [put(px, x, 4, G_HI, 16, 16) for x in (6, 7, 8, 9)], put(px, 7, 3, G_MID, 16, 16), put(px, 6, 7, (233, 213, 255), 16, 16)))
+    save_icon("chili.png", lambda px: ([put(px, 7 + (i // 3), 4 + i, (255, 58, 46) if i < 6 else (206, 24, 24), 16, 16) for i in range(9)], [put(px, 8 + (i // 3), 4 + i, (232, 34, 30), 16, 16) for i in range(7)], put(px, 7, 3, G_HI, 16, 16), put(px, 6, 3, G_MID, 16, 16), put(px, 7, 5, (255, 192, 178), 16, 16)))
+    save_icon("watermelon.png", lambda px: (fill_ellipse(px, 8, 8, 5.4, 5.0, lambda nx, ny, d: (26, 98, 46) if abs(math.sin(nx * 4.0)) > 0.6 else ((98, 208, 98) if ny < 0 else (48, 158, 64)), 16, 16), put(px, 6, 6, (206, 252, 198), 16, 16)))
+    save_icon("blueberry.png", lambda px: (fill_ellipse(px, 6, 9, 2.8, 2.8, lambda nx, ny, d: (96, 165, 250) if ny < 0 else (37, 99, 235), 16, 16), fill_ellipse(px, 10, 9, 2.8, 2.8, lambda nx, ny, d: (96, 165, 250) if ny < 0 else (37, 99, 235), 16, 16), fill_ellipse(px, 8, 6, 2.8, 2.8, lambda nx, ny, d: (147, 197, 253) if ny < 0 else (59, 130, 246), 16, 16), put(px, 7, 5, (239, 246, 255), 16, 16)))
+    save_icon("grape.png", lambda px: ([fill_ellipse(px, gx, gy, 1.9, 1.9, lambda nx, ny, d: (168, 85, 247) if ny < 0 else (109, 40, 217), 16, 16) for gx, gy in ((6, 6), (10, 6), (8, 7), (6, 9), (10, 9), (8, 11))], put(px, 8, 3, (112, 76, 46), 16, 16), put(px, 9, 4, G_HI, 16, 16), put(px, 6, 5, (233, 213, 255), 16, 16)))
 
     # Ranch-to-Farm Fertilizer (Bone-meal / Organic Compost bag) + Artisan Farm-to-Table Dishes
     save_icon("fertilizer.png", lambda px: (
@@ -392,8 +540,23 @@ def main():
         [put(px, x, y, (226, 52, 46), 16, 16) for x, y in ((6, 6), (10, 7), (7, 10), (9, 9))],
         [put(px, x, y, G_HI, 16, 16) for x, y in ((8, 7), (7, 8))],
     ))
+    save_icon("fresh_salad.png", lambda px: (
+        fill_ellipse(px, 8, 10, 5.4, 3.4, lambda nx, ny, d: (224, 204, 174) if ny > 0.2 else (178, 152, 118), 16, 16),
+        fill_ellipse(px, 8, 8, 4.8, 3.0, lambda nx, ny, d: (134, 232, 132) if ny < 0 else (62, 168, 72), 16, 16),
+        put(px, 6, 7, (242, 58, 48), 16, 16),
+        put(px, 10, 8, (252, 148, 42), 16, 16),
+        put(px, 8, 6, (255, 232, 112), 16, 16),
+    ))
+    save_icon("spicy_stirfry.png", lambda px: (
+        fill_ellipse(px, 8, 10, 5.4, 3.6, lambda nx, ny, d: (234, 224, 210) if ny > 0.2 else (188, 174, 158), 16, 16),
+        fill_ellipse(px, 8, 8, 4.6, 2.8, lambda nx, ny, d: (218, 68, 42) if ny < 0 else (164, 38, 28), 16, 16),
+        put(px, 6, 8, (147, 51, 234), 16, 16),
+        put(px, 9, 7, (126, 34, 206), 16, 16),
+        put(px, 10, 9, (255, 78, 52), 16, 16),
+        put(px, 7, 7, G_HI, 16, 16),
+    ))
 
-    print("All 21 crop sprites, soil mounds & 17 crisp item icons generated!")
+    print("All 39 crop sprites (13 crops x 3 stages), soil mounds & 31 crisp item icons generated!")
 
 
 if __name__ == "__main__":

@@ -1078,12 +1078,15 @@ impl NpcData {
             } else {
                 current_hour >= 19.5 || current_hour < 6.5
             };
-            if is_sleep_time {
+            let wants_rain_shelter = self.eco_state == "shelter_home";
+            if is_sleep_time || wants_rain_shelter {
                 let dist_home = (self.x - self.home_x).abs() + (self.y - self.home_y).abs();
                 if dist_home <= 1 {
                     self.is_indoors = true;
                     self.state = "idle".to_string();
-                    self.current_activity = if is_player_spouse {
+                    self.current_activity = if wants_rain_shelter && !is_sleep_time {
+                        format!("Berteduh dari hujan di dalam {}", self.home_name)
+                    } else if is_player_spouse {
                         format!("Menunggumu di dalam {}", self.home_name)
                     } else {
                         format!("Istirahat di {}", self.home_name)
@@ -1093,12 +1096,16 @@ impl NpcData {
                     self.is_indoors = false;
                     self.target_x = self.home_x;
                     self.target_y = self.home_y;
-                    self.current_activity = format!("Pulang ke {}", self.home_name);
+                    self.current_activity = if wants_rain_shelter && !is_sleep_time {
+                        format!("Cepat-cepat pulang berteduh ke {}", self.home_name)
+                    } else {
+                        format!("Pulang ke {}", self.home_name)
+                    };
                 }
             } else if self.is_indoors {
-                // Morning wakeup: step back outside!
+                // Morning wakeup or rain cleared: step back outside!
                 self.is_indoors = false;
-                self.current_activity = format!("Keluar dari {} pagi hari", self.home_name);
+                self.current_activity = format!("Keluar dari {}", self.home_name);
             }
         } else {
             self.is_indoors = false;
@@ -2698,10 +2705,15 @@ pub fn tick_ambient_social_chatter(
     weather: &str,
     current_hour: f32,
     current_day: i32,
+    player_sick: bool,
+    player_mounted: bool,
 ) {
     let mut rng = rand::thread_rng();
-    let is_fest = current_day > 0 && current_day % 7 == 0 && current_hour >= 17.0;
-    let is_rain = weather == "rain" || weather == "storm";
+    let is_fest = current_day > 0 && current_day % 7 == 0 && current_hour >= 16.0;
+    let is_storm = weather == "storm";
+    let is_rain = weather == "rain" || is_storm;
+    let is_breeze = weather == "breeze";
+    let player_holding_hands = npcs.iter().any(|n| !n.is_animal && n.following_player);
     let player_married_name: Option<String> = npcs
         .iter()
         .find(|n| n.spouse_id.as_deref() == Some("player"))
@@ -2746,10 +2758,43 @@ pub fn tick_ambient_social_chatter(
                 "Indah banget lampion malam ini! Ayo lihat ke alun-alun! 🏮".to_string(),
                 "Iya! Suasana Festival Lampion selalu bikin hangat hati ✨".to_string(),
             )
-        } else if is_rain {
+        } else if is_storm {
             (
-                "Hujannya lumayan deras ya, tanaman pasti makin subur nih 🌧️".to_string(),
-                "Betul, tapi jangan sampai kehujanan nanti kena flu!".to_string(),
+                "Petirnya kencang sekali! Ayo cepat masuk rumah sebelum makin deras! ⛈️".to_string(),
+                "Iya, serem banget anginnya! Semoga tanaman warga aman semua.".to_string(),
+            )
+        } else if is_rain {
+            let rain_pairs = [
+                ("Untung aku bawa payung! Hujannya bikin udara jadi adem ya ☂️", "Iya, tapi jalanan agak licin, hati-hati ya!"),
+                ("Duh, jemuranku di rumah belum diangkat nih! 🌧️", "Wah cepat pulang gih, nanti basah kuyup semua!"),
+                ("Hujan begini paling nikmat minum teh hangat di rumah ☕", "Setuju banget! Kebun juga jadi nggak perlu disiram hari ini."),
+            ];
+            let (la, lb) = rain_pairs[rng.gen_range(0..rain_pairs.len())];
+            (la.to_string(), lb.to_string())
+        } else if is_breeze {
+            (
+                "Angin sakuranya lembut banget hari ini, bikin hati tenang 🌸".to_string(),
+                "Benar, rasanya pengen duduk santai lama-lama di taman!".to_string(),
+            )
+        } else if (5.5..8.5).contains(&current_hour) {
+            (
+                "Selamat pagi! Udara subuh masih segar banget ya ☀️".to_string(),
+                "Pagi! Aku baru habis ngopi biar semangat kerja hari ini 😊".to_string(),
+            )
+        } else if (11.5..14.5).contains(&current_hour) {
+            (
+                "Matahari siang ini lumayan terik ya, mulai lapar nih...".to_string(),
+                "Sama! Habis ini istirahat makan siang sebentar yuk.".to_string(),
+            )
+        } else if (16.2..18.5).contains(&current_hour) {
+            (
+                "Langit senjanya cantik banget sore ini, hangat warnanya 🌅".to_string(),
+                "Iya, capek kerja seharian rasanya langsung hilang lihat senja.".to_string(),
+            )
+        } else if current_hour >= 18.5 {
+            (
+                "Sudah mulai malam, waktunya pulang ketemu keluarga di rumah 🌙".to_string(),
+                "Hati-hati di jalan ya, jangan sampai kemalaman di luar!".to_string(),
             )
         } else if let Some(sp_name) = player_married_name.filter(|_| rng.gen_bool(0.3)) {
             (
@@ -2758,9 +2803,8 @@ pub fn tick_ambient_social_chatter(
             )
         } else {
             let exchanges = [
-                ("Panen gandum hari ini kelihatannya bagus banget!", "Setuju, harga di Koperasi juga lagi ramai hari ini."),
+                ("Panen sayur dan buah warga hari ini kelihatannya subur banget!", "Setuju, Koperasi Desa juga lagi ramai pembeli hari ini."),
                 ("Cuaca cerah begini paling enak jalan santai di taman.", "Haha iya, anginnya sejuk banget hari ini!"),
-                ("Tadi sempat mampir ke toko? Stok bahan bangunan lengkap lho.", "Oh bagus dong, warga makin rajin membangun rumah."),
                 ("Kabar keluargamu gimana hari ini?", "Alhamdulillah sehat semua, makasih sudah tanya 😊"),
             ];
             let (la, lb) = exchanges[rng.gen_range(0..exchanges.len())];
@@ -2769,6 +2813,42 @@ pub fn tick_ambient_social_chatter(
 
         npcs[i].trigger_reaction("wave", line_a, 4.2);
         npcs[j].trigger_reaction("happy", line_b, 4.6);
+        return;
+    }
+
+    // Solo Human Psychological Awareness: nearby villager reacts spontaneously to live events, weather, or time!
+    if let Some(idx) = npcs.iter().position(|n| {
+        !n.is_animal
+            && !n.is_indoors
+            && !n.following_player
+            && n.greet_cooldown <= 1.0
+            && (n.x - player_x).abs() <= 7
+            && (n.y - player_y).abs() <= 7
+    }) {
+        let mut reaction: Option<(&str, String)> = None;
+        if player_sick && rng.gen_bool(0.75) {
+            reaction = Some(("!", "Wajahmu pucat banget! Cepat periksa ke Klinik Dokter Sari ya! 🏥".to_string()));
+        } else if player_holding_hands && rng.gen_bool(0.55) {
+            reaction = Some(("heart", "Aww, manis banget kalian jalan berdua bergandengan tangan! 💕".to_string()));
+        } else if player_mounted && rng.gen_bool(0.50) {
+            reaction = Some(("sparkle", "Wah, keren tunggangannya! Hati-hati pelan-pelan di jalan desa ya!".to_string()));
+        } else if is_storm {
+            reaction = Some(("!", "Brrr, petirnya kencang! Aku harus cepat-cepat berteduh ke rumah! ⛈️".to_string()));
+        } else if is_rain && npcs[idx].eco_state == "umbrella" && rng.gen_bool(0.55) {
+            reaction = Some(("happy", "Untung sedia payung sebelum hujan... suara rintiknya bikin tenang ☂️".to_string()));
+        } else if is_rain && npcs[idx].eco_state == "shelter_home" && rng.gen_bool(0.65) {
+            reaction = Some(("!", "Aduh hujan! Cepat pulang dulu sebelum basah kuyup & masuk angin 🌧️".to_string()));
+        } else if (16.5..18.5).contains(&current_hour) && rng.gen_bool(0.4) {
+            reaction = Some(("sparkle", "Senja sore ini bikin rindu rumah... saatnya santai sebentar 🌅".to_string()));
+        } else if (current_hour >= 21.0 || current_hour < 5.0) && rng.gen_bool(0.5) {
+            reaction = Some(("!", "Lho, kamu masih keliling larut malam? Jangan lupa istirahat ya! 🌙".to_string()));
+        }
+
+        if let Some((emote, msg)) = reaction {
+            npcs[idx].face_towards(player_x, player_y);
+            npcs[idx].greet_cooldown = 28.0;
+            npcs[idx].trigger_reaction(emote, msg, 4.4);
+        }
     }
 }
 

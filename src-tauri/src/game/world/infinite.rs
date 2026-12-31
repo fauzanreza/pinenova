@@ -615,11 +615,15 @@ pub fn generate_infinite_chunk_for_mode(
                             let id = format!("vcrop_{}_{}_{}", vtag, gdx, gdy);
                             if !removed_ids.contains(&id) {
                                 let crop_def = match (gdy, gdx) {
-                                    (2, 4) | (2, 5) => "vegetation.crop.carrot",
+                                    (2, 4) => "vegetation.crop.carrot",
+                                    (2, 5) => "vegetation.crop.cabbage",
                                     (2, 6) => "vegetation.crop.tomato",
                                     (3, 4) => "vegetation.crop.strawberry",
-                                    (3, 5) | (3, 6) => "vegetation.crop.corn",
-                                    (4, 6) => "vegetation.crop.pumpkin",
+                                    (3, 5) => "vegetation.crop.eggplant",
+                                    (3, 6) => "vegetation.crop.corn",
+                                    (4, 4) => "vegetation.crop.wheat",
+                                    (4, 5) => "vegetation.crop.blueberry",
+                                    (4, 6) => if vx.abs() % 2 == 0 { "vegetation.crop.watermelon" } else { "vegetation.crop.pumpkin" },
                                     _ => "vegetation.crop.wheat",
                                 };
                                 let init_state = match (gdx + gdy + vx.abs()) % 3 {

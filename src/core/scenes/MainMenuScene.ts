@@ -206,7 +206,7 @@ export class MainMenuScene extends Phaser.Scene {
             fontSize: '24px', fontFamily: '"Pixelify Sans", monospace', color: '#cccccc'
         }).setOrigin(0.5);
 
-        let currentZoom = this.registry.get('cameraZoom') || 4.0;
+        let currentZoom = this.registry.get('cameraZoom') || 2.0;
         const zoomText = this.add.text(0, 10, `${Math.round(currentZoom * 100)}%`, {
             fontSize: '24px', fontFamily: '"Pixelify Sans", monospace', color: '#44ff44', backgroundColor: '#222222', padding: { x: 10, y: 5 }
         }).setOrigin(0.5).setInteractive({ useHandCursor: true });

@@ -68,11 +68,33 @@ pub fn update_ecology_behaviors(
             continue;
         }
 
-        // Outdoor villager rain-shelter awareness
+        // Outdoor villager realistic human psychology for Rain, Storm, & Time-of-Day!
         if !npcs[i].is_animal {
-            if is_rain && !npcs[i].is_indoors && !npcs[i].following_player {
-                npcs[i].eco_state = "shelter".to_string();
-            } else if npcs[i].eco_state == "shelter" {
+            if is_rain && !npcs[i].following_player {
+                // Deterministic human personality split:
+                // - In heavy storm: ~85% hurry indoors to their own home; only rugged outdoor workers briefly use an umbrella
+                // - In regular rain: ~55% (children, elders, homebodies) head indoors; ~45% open an umbrella and continue outdoors!
+                let hash_bit = npcs[i].entity_id.bytes().fold(0usize, |acc, b| acc.wrapping_add(b as usize));
+                let trait_low = npcs[i].trait_name.to_lowercase();
+                let is_outdoorsy = trait_low.contains("petualang")
+                    || trait_low.contains("rajin")
+                    || trait_low.contains("ceria")
+                    || trait_low.contains("semangat")
+                    || hash_bit % 2 == 0;
+                let prefers_shelter = npcs[i].age_stage == "child"
+                    || npcs[i].age_years >= 52
+                    || (weather == "storm" && hash_bit % 6 != 0)
+                    || !is_outdoorsy;
+
+                if prefers_shelter {
+                    npcs[i].eco_state = "shelter_home".to_string();
+                } else {
+                    npcs[i].eco_state = "umbrella".to_string();
+                }
+            } else if npcs[i].eco_state == "shelter"
+                || npcs[i].eco_state == "shelter_home"
+                || npcs[i].eco_state == "umbrella"
+            {
                 npcs[i].eco_state.clear();
             }
             continue;
@@ -182,14 +204,34 @@ pub fn update_ecology_behaviors(
             continue;
         }
 
-        // 3. Rain / Storm Shelter under nearby canopy trees!
+        // 3. Realistic Species-Specific Weather Reactions!
         if is_rain && npcs[i].flee_timer <= 0.0 {
+            if sp == "duck" {
+                // Ducks LOVE rain and splash happily!
+                npcs[i].eco_state = "play_rain".to_string();
+                continue;
+            }
             npcs[i].eco_state = "shelter".to_string();
-            if let Some(&(tx, ty)) = trees.iter().find(|&&(tx, ty)| (tx - ax).abs() <= 9 && (ty - ay).abs() <= 9) {
+            if sp == "cat" {
+                // Cats strongly dislike rain and hurry straight back to dry home porch!
+                npcs[i].target_x = npcs[i].home_x;
+                npcs[i].target_y = npcs[i].home_y;
+            } else if let Some(&(tx, ty)) = trees.iter().find(|&&(tx, ty)| (tx - ax).abs() <= 9 && (ty - ay).abs() <= 9) {
                 npcs[i].target_x = tx;
                 npcs[i].target_y = ty + 1;
             }
             continue;
+        }
+
+        // 3.5. Evening Wind-Down (18:00..20:30): farm & village animals naturally drift back toward home/barn before dusk!
+        if (18.0..20.5).contains(&hour) && npcs[i].flee_timer <= 0.0 && npcs[i].in_love_timer <= 0.0 {
+            let dh = (ax - npcs[i].home_x).abs() + (ay - npcs[i].home_y).abs();
+            if dh > 3 {
+                npcs[i].eco_state = "return_home".to_string();
+                npcs[i].target_x = npcs[i].home_x;
+                npcs[i].target_y = npcs[i].home_y;
+                continue;
+            }
         }
 
         // 4. Wild Alertness (Untamed Rabbits freeze with '?' at 3..5 tiles, then hop away if <= 2 tiles!)

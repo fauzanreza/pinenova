@@ -69,6 +69,20 @@ import pumpkinIcon from '../../assets/stardew/items/pumpkin.png';
 import fertilizerIcon from '../../assets/stardew/items/fertilizer.png';
 import pumpkinSoupIcon from '../../assets/stardew/items/pumpkin_soup.png';
 import farmPizzaIcon from '../../assets/stardew/items/farm_pizza.png';
+import cabbageSeedIcon from '../../assets/stardew/items/cabbage_seed.png';
+import cabbageIcon from '../../assets/stardew/items/cabbage.png';
+import eggplantSeedIcon from '../../assets/stardew/items/eggplant_seed.png';
+import eggplantIcon from '../../assets/stardew/items/eggplant.png';
+import chiliSeedIcon from '../../assets/stardew/items/chili_seed.png';
+import chiliIcon from '../../assets/stardew/items/chili.png';
+import watermelonSeedIcon from '../../assets/stardew/items/watermelon_seed.png';
+import watermelonIcon from '../../assets/stardew/items/watermelon.png';
+import blueberrySeedIcon from '../../assets/stardew/items/blueberry_seed.png';
+import blueberryIcon from '../../assets/stardew/items/blueberry.png';
+import grapeSeedIcon from '../../assets/stardew/items/grape_seed.png';
+import grapeIcon from '../../assets/stardew/items/grape.png';
+import freshSaladIcon from '../../assets/stardew/items/fresh_salad.png';
+import spicyStirfryIcon from '../../assets/stardew/items/spicy_stirfry.png';
 
 const ITEM_ICONS: Record<string, string> = {
     wood_axe: woodAxeIcon,
@@ -106,6 +120,20 @@ const ITEM_ICONS: Record<string, string> = {
     fertilizer: fertilizerIcon,
     pumpkin_soup: pumpkinSoupIcon,
     farm_pizza: farmPizzaIcon,
+    cabbage_seed: cabbageSeedIcon,
+    cabbage: cabbageIcon,
+    eggplant_seed: eggplantSeedIcon,
+    eggplant: eggplantIcon,
+    chili_seed: chiliSeedIcon,
+    chili: chiliIcon,
+    watermelon_seed: watermelonSeedIcon,
+    watermelon: watermelonIcon,
+    blueberry_seed: blueberrySeedIcon,
+    blueberry: blueberryIcon,
+    grape_seed: grapeSeedIcon,
+    grape: grapeIcon,
+    fresh_salad: freshSaladIcon,
+    spicy_stirfry: spicyStirfryIcon,
     fish_carp: fishCarpIcon,
     fish_salmon: fishSalmonIcon,
     fish_golden_koi: fishKoiIcon,
@@ -240,6 +268,14 @@ export class GameUI {
     private koperasiMode: boolean = false;
     private activeTab: 'bag' | 'social' | 'quest' | 'shop' | 'creative' = 'bag';
     private swapFromSlot: number | null = null;
+    private dragGhostEl!: HTMLDivElement;
+    private isPressDraggingItem: boolean = false;
+    private itemDragStartX: number = 0;
+    private itemDragStartY: number = 0;
+    private hoveredDropEl: HTMLElement | null = null;
+    private boundItemDragMove!: (e: MouseEvent) => void;
+    private boundItemDragUp!: (e: MouseEvent) => void;
+    private boundItemDragCancel!: (e: MouseEvent) => void;
     private lastInvFingerprint: string = '';
     private lastNpcFingerprint: string = '';
 
@@ -570,6 +606,49 @@ export class GameUI {
 .pn-inv-grid .pn-slot img {
     width: 28px;
     height: 28px;
+    pointer-events: none;
+    user-select: none;
+}
+.pn-slot.swap-source {
+    border-color: #ffd859 !important;
+    box-shadow: inset 0 0 0 2px rgba(255, 216, 89, 0.75);
+    opacity: 0.48;
+}
+.pn-slot.drop-hover {
+    border-color: #86efac !important;
+    background: rgba(134, 239, 172, 0.22) !important;
+    box-shadow: 0 0 10px rgba(134, 239, 172, 0.55), inset 0 0 0 2px rgba(134, 239, 172, 0.85);
+    transform: scale(1.06);
+}
+#pn-drag-ghost {
+    position: fixed;
+    left: 0;
+    top: 0;
+    width: 44px;
+    height: 44px;
+    pointer-events: none;
+    z-index: 99999;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    transform: translate(-50%, -50%);
+    filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.65));
+    user-select: none;
+}
+#pn-drag-ghost img {
+    width: 34px;
+    height: 34px;
+    image-rendering: pixelated;
+}
+#pn-drag-ghost .pn-ghost-qty {
+    position: absolute;
+    right: 2px;
+    bottom: 0;
+    font-size: 12px;
+    font-weight: 800;
+    color: #fff;
+    text-shadow: 1px 1px 0 #000, -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000;
+    font-family: monospace;
 }
 .pn-inv-section-title {
     font-size: 11px;
@@ -1066,7 +1145,7 @@ export class GameUI {
         </div>
         <div id="pn-modal-split" class="pn-modal-split">
             <div class="pn-col-box">
-                <div class="pn-col-title">🎒 Tas &amp; Hotbar (Klik 2 slot untuk tukar)</div>
+                <div class="pn-col-title">🎒 Tas &amp; Hotbar (Klik / Geser item ke slot mana pun)</div>
                 <div id="pn-modal-inv"></div>
             </div>
             <div class="pn-col-box">
@@ -1198,6 +1277,51 @@ export class GameUI {
             }
         };
         window.addEventListener('keydown', this.boundMapKeyDown);
+
+        // Minecraft-style floating item ghost attached directly to document.body (outside #pinenova-hud CSS zoom)
+        this.dragGhostEl = document.createElement('div');
+        this.dragGhostEl.id = 'pn-drag-ghost';
+        document.body.appendChild(this.dragGhostEl);
+
+        this.boundItemDragMove = (e: MouseEvent) => {
+            if (this.swapFromSlot === null || !this.menuOpen) return;
+            this.dragGhostEl.style.left = `${e.clientX}px`;
+            this.dragGhostEl.style.top = `${e.clientY}px`;
+            const targetEl = this.findSlotElementAt(e.clientX, e.clientY);
+            if (this.hoveredDropEl !== targetEl) {
+                if (this.hoveredDropEl) this.hoveredDropEl.classList.remove('drop-hover');
+                this.hoveredDropEl = targetEl;
+                if (this.hoveredDropEl) this.hoveredDropEl.classList.add('drop-hover');
+            }
+        };
+
+        this.boundItemDragUp = (e: MouseEvent) => {
+            if (!this.isPressDraggingItem || this.swapFromSlot === null) return;
+            this.isPressDraggingItem = false;
+            const movedDist = Math.hypot(e.clientX - this.itemDragStartX, e.clientY - this.itemDragStartY);
+            const targetEl = this.findSlotElementAt(e.clientX, e.clientY);
+            const targetIdx = targetEl ? Number(targetEl.dataset.slotIdx) : NaN;
+            if (movedDist >= 6) {
+                // Drag-and-drop release: drop on hovered slot, or cancel if dropped outside slots
+                if (!Number.isNaN(targetIdx) && targetIdx !== this.swapFromSlot) {
+                    void this.commitSlotMove(this.swapFromSlot, targetIdx);
+                } else if (Number.isNaN(targetIdx)) {
+                    this.clearHeldItem(true);
+                }
+            }
+            // If movedDist < 6, keep the item attached to the cursor (Minecraft click-to-pickup mode)
+        };
+
+        this.boundItemDragCancel = (e: MouseEvent) => {
+            if (this.swapFromSlot !== null && this.menuOpen) {
+                e.preventDefault();
+                this.clearHeldItem(true);
+            }
+        };
+
+        window.addEventListener('mousemove', this.boundItemDragMove);
+        window.addEventListener('mouseup', this.boundItemDragUp);
+        window.addEventListener('contextmenu', this.boundItemDragCancel);
         this.root.querySelector('#pn-btn-sleep')!.addEventListener('click', async () => {
             try {
                 const res = await TauriBridge.sleepUntilMorning();
@@ -1989,7 +2113,7 @@ export class GameUI {
         this.fullMapOpen = false;
         this.miniMenuOpen = false;
         this.isDraggingMap = false;
-        this.swapFromSlot = null;
+        this.clearHeldItem(false);
         this.tabBagBtn.style.display = 'inline-block';
         this.tabSocialBtn.style.display = 'inline-block';
         this.tabQuestBtn.style.display = 'inline-block';
@@ -2040,6 +2164,9 @@ export class GameUI {
     }
 
     switchTab(tab: 'bag' | 'social' | 'quest' | 'shop' | 'creative') {
+        if (tab !== 'bag') {
+            this.clearHeldItem(false);
+        }
         this.activeTab = tab;
         this.tabBagBtn.classList.toggle('active', tab === 'bag');
         this.tabSocialBtn.classList.toggle('active', tab === 'social');
@@ -2922,7 +3049,8 @@ export class GameUI {
         bagGrid.className = 'pn-inv-grid';
         for (let i = 9; i < 27; i++) {
             const el = this.renderSlot(this.inventory[i] || null, i, false);
-            el.addEventListener('click', () => this.handleSlotSwapClick(i));
+            el.dataset.slotIdx = String(i);
+            el.addEventListener('mousedown', (e) => this.handleSlotMouseDown(e, i));
             bagGrid.appendChild(el);
         }
         this.modalInvBody.appendChild(bagGrid);
@@ -2936,7 +3064,8 @@ export class GameUI {
         hotGrid.className = 'pn-inv-grid';
         for (let i = 0; i < 9; i++) {
             const el = this.renderSlot(this.inventory[i] || null, i, true);
-            el.addEventListener('click', () => this.handleSlotSwapClick(i));
+            el.dataset.slotIdx = String(i);
+            el.addEventListener('mousedown', (e) => this.handleSlotMouseDown(e, i));
             hotGrid.appendChild(el);
         }
         this.modalInvBody.appendChild(hotGrid);
@@ -3004,23 +3133,83 @@ export class GameUI {
         this.modalCraftBody.appendChild(list);
     }
 
-    private async handleSlotSwapClick(index: number) {
+    private findSlotElementAt(clientX: number, clientY: number): HTMLElement | null {
+        const hit = document.elementFromPoint(clientX, clientY) as HTMLElement | null;
+        if (!hit) return null;
+        const slotEl = hit.closest('#pn-modal-inv .pn-slot[data-slot-idx]') as HTMLElement | null;
+        return slotEl;
+    }
+
+    private showHeldGhost(slot: InventorySlot, clientX: number, clientY: number) {
+        const iconUrl = ITEM_ICONS[slot.item_id];
+        const iconHtml = iconUrl
+            ? `<img src="${iconUrl}" alt="${slot.name}" />`
+            : `<span style="font-size:24px;">${slot.category === 'food' ? '🥧' : slot.category === 'tool' ? '⛏️' : '📦'}</span>`;
+        const qtyHtml = slot.quantity > 1 ? `<span class="pn-ghost-qty">${slot.quantity}</span>` : '';
+        this.dragGhostEl.innerHTML = `${iconHtml}${qtyHtml}`;
+        this.dragGhostEl.style.left = `${clientX}px`;
+        this.dragGhostEl.style.top = `${clientY}px`;
+        this.dragGhostEl.style.display = 'flex';
+    }
+
+    private clearHeldItem(rerender: boolean) {
+        const hadHeld = this.swapFromSlot !== null;
+        this.swapFromSlot = null;
+        this.isPressDraggingItem = false;
+        if (this.hoveredDropEl) {
+            this.hoveredDropEl.classList.remove('drop-hover');
+            this.hoveredDropEl = null;
+        }
+        if (this.dragGhostEl) {
+            this.dragGhostEl.style.display = 'none';
+            this.dragGhostEl.innerHTML = '';
+        }
+        if (rerender && hadHeld && this.menuOpen && this.activeTab === 'bag') {
+            this.renderModalBody();
+        }
+    }
+
+    private handleSlotMouseDown(e: MouseEvent, index: number) {
+        if (e.button === 2) {
+            e.preventDefault();
+            this.clearHeldItem(true);
+            return;
+        }
+        if (e.button !== 0) return;
+        e.preventDefault();
+        e.stopPropagation();
+
+        // Case 1: Not holding an item yet -> pick up item from this slot (if non-empty)
         if (this.swapFromSlot === null) {
+            const slot = this.inventory[index];
+            if (!slot) return;
             this.swapFromSlot = index;
+            this.isPressDraggingItem = true;
+            this.itemDragStartX = e.clientX;
+            this.itemDragStartY = e.clientY;
+            this.showHeldGhost(slot, e.clientX, e.clientY);
             this.renderModalBody();
             return;
         }
+
+        // Case 2: Already holding an item -> clicking target slot places / swaps / merges it
         const from = this.swapFromSlot;
-        this.swapFromSlot = null;
-        if (from !== index) {
-            try {
-                const updated = await TauriBridge.swapInventorySlots(from, index);
-                this.lastInvFingerprint = '';
-                this.updateInventory(updated, this.selectedSlot);
-            } catch (err) {
-                console.error(err);
-            }
-        } else {
+        this.isPressDraggingItem = false;
+        if (from === index) {
+            this.clearHeldItem(true);
+            return;
+        }
+        void this.commitSlotMove(from, index);
+    }
+
+    private async commitSlotMove(from: number, to: number) {
+        this.clearHeldItem(false);
+        try {
+            const updated = await TauriBridge.swapInventorySlots(from, to);
+            this.lastInvFingerprint = '';
+            this.updateInventory(updated, this.selectedSlot);
+        } catch (err) {
+            console.error(err);
             this.renderModalBody();
         }
     }
@@ -3028,6 +3217,10 @@ export class GameUI {
     destroy() {
         if (this.toastTimer !== null) window.clearTimeout(this.toastTimer);
         if (this.boundMapKeyDown) window.removeEventListener('keydown', this.boundMapKeyDown);
+        if (this.boundItemDragMove) window.removeEventListener('mousemove', this.boundItemDragMove);
+        if (this.boundItemDragUp) window.removeEventListener('mouseup', this.boundItemDragUp);
+        if (this.boundItemDragCancel) window.removeEventListener('contextmenu', this.boundItemDragCancel);
+        if (this.dragGhostEl) this.dragGhostEl.remove();
         this.root.remove();
         this.styleEl.remove();
     }

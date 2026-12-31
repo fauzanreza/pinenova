@@ -268,7 +268,7 @@ fn main() {
                                 );
                             }
                             crop_tick_timer += 0.033;
-                            if crop_tick_timer >= 42.0 {
+                            if crop_tick_timer >= 210.0 {
                                 crop_tick_timer = 0.0;
                                 if (6.0..=19.5).contains(&current_hour) {
                                     let weather_now = state.weather.lock().unwrap().clone();
@@ -294,6 +294,8 @@ fn main() {
                                     &weather_now,
                                     current_hour,
                                     current_day,
+                                    player.illness.is_some(),
+                                    player.mounted_vehicle.is_some(),
                                 );
                                 // Proactive Partner Morning Breakfast Initiative (06:30..10:30, once/day when nearby!)
                                 if (6.5..=10.5).contains(&current_hour) {

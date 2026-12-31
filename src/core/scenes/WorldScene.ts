@@ -144,7 +144,7 @@ export class WorldScene extends Phaser.Scene {
         this.cameras.main.startFollow(this.player.getSprite(), true, 0.14, 0.14);
         this.cameras.main.roundPixels = true;
 
-        const savedZoom = this.registry.get('cameraZoom') || 3.0;
+        const savedZoom = this.registry.get('cameraZoom') || 2.0;
         this.cameras.main.setZoom(savedZoom);
 
         // Disable browser right-click context menu
@@ -1739,30 +1739,40 @@ export class WorldScene extends Phaser.Scene {
             }
         }
 
-        // Dirty-checked O(1) Soft Reticle Render (50% higher transparency, subtle clean border, zero text clutter!)
-        const reticleKey = `${tx},${ty},${mode}`;
+        // Dirty-checked O(1) Tool-Only Soft Reticle Render:
+        // ONLY show tile highlight when holding a tile-targeting tool/seed/placeable — NEVER on bare hand or normal items!
+        const isHighlightTool =
+            eqCat === 'seed' ||
+            eqCat === 'placeable' ||
+            eqId === 'wood_hoe' ||
+            eqId === 'watering_can' ||
+            eqId === 'fertilizer' ||
+            eqId === 'fishing_rod' ||
+            eqId.includes('axe') ||
+            eqId.includes('pickaxe');
+        const renderMode = isHighlightTool && (mode === 'green' || mode === 'red' || mode === 'gold') ? mode : 'none';
+        const reticleKey = `${tx},${ty},${renderMode}`;
         if (reticleKey === this.lastReticleKey) return;
         this.lastReticleKey = reticleKey;
 
         this.tileReticleGfx.clear();
+        if (renderMode === 'none') {
+            void label;
+            return;
+        }
+
         const wx = tx * this.tileSize;
         const wy = ty * this.tileSize;
         const s = this.tileSize;
+        const strokeColor = renderMode === 'green' ? 0x4ade80 : renderMode === 'red' ? 0xf87171 : 0xfde047;
+        const fillColor = renderMode === 'green' ? 0x22c55e : renderMode === 'red' ? 0xef4444 : 0xfacc15;
+        const fillAlpha = renderMode === 'green' ? 0.11 : renderMode === 'red' ? 0.10 : 0.08;
 
-        if (mode === 'green' || mode === 'red' || mode === 'gold') {
-            const strokeColor = mode === 'green' ? 0x4ade80 : mode === 'red' ? 0xf87171 : 0xfde047;
-            const fillColor = mode === 'green' ? 0x22c55e : mode === 'red' ? 0xef4444 : 0xfacc15;
-            const fillAlpha = mode === 'green' ? 0.11 : mode === 'red' ? 0.10 : 0.08;
+        this.tileReticleGfx.fillStyle(fillColor, fillAlpha);
+        this.tileReticleGfx.fillRoundedRect(wx + 1, wy + 1, s - 2, s - 2, 3);
 
-            this.tileReticleGfx.fillStyle(fillColor, fillAlpha);
-            this.tileReticleGfx.fillRoundedRect(wx + 1, wy + 1, s - 2, s - 2, 3);
-
-            this.tileReticleGfx.lineStyle(1, strokeColor, 0.48);
-            this.tileReticleGfx.strokeRoundedRect(wx + 1.5, wy + 1.5, s - 3, s - 3, 3);
-        } else if (mode === 'subtle' && inReach) {
-            this.tileReticleGfx.lineStyle(1, 0xfff8e7, 0.13);
-            this.tileReticleGfx.strokeRoundedRect(wx + 2, wy + 2, s - 4, s - 4, 3);
-        }
+        this.tileReticleGfx.lineStyle(1, strokeColor, 0.48);
+        this.tileReticleGfx.strokeRoundedRect(wx + 1.5, wy + 1.5, s - 3, s - 3, 3);
         void label;
     }
 
