@@ -2177,7 +2177,7 @@ export class WorldScene extends Phaser.Scene {
                 const desktopSprint = !!(this.input.keyboard && this.input.keyboard.checkDown(this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.SHIFT, false)));
                 const sprinting = mobile ? MobileControls.isSprinting() : desktopSprint;
                 const baseFootDelay = mobile
-                    ? (sprinting ? 132 : 215)
+                    ? (sprinting ? 185 : 315)
                     : (sprinting ? 108 : this.MOVE_DELAY);
                 const stepDelay = this.currentMountedVehicle?.effective_move_delay_ms
                     ? Math.max(mobile ? 68 : 42, Math.min(230, this.currentMountedVehicle.effective_move_delay_ms * (mobile ? (sprinting ? 0.96 : 1.18) : 1.0)))

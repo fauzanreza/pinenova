@@ -93,6 +93,57 @@ fn carve_tunnel(grid: &mut [u8], x0: i32, y0: i32, x1: i32, y1: i32) {
     }
 }
 
+/// Pure O(1) deterministic multi-chamber cavern generator for any `depth >= 1`
+/// enriched with surface biome ore/resource specialties!
+pub fn generate_mine_floor_for_biome(
+    seed: u32,
+    depth: i32,
+    max_unlocked_depth: i32,
+    surface_biome: &str,
+) -> MineFloorData {
+    let biome_salt: u32 = match surface_biome {
+        "RedCanyon" => 0x1A2B,
+        "SunlitDesert" => 0x2B3C,
+        "SakuraGrove" => 0x3C4D,
+        "EmeraldSwamp" => 0x4D5E,
+        "BambooHighlands" => 0x5E6F,
+        "GoldenSavanna" => 0x6F70,
+        "CoastalArchipelago" => 0x7081,
+        _ => 0,
+    };
+    let mut floor = generate_mine_floor(seed.wrapping_add(biome_salt), depth, max_unlocked_depth);
+    let bonus_tag = match surface_biome {
+        "RedCanyon" => " • Ngarai (+Besi & Emas)",
+        "SunlitDesert" => " • Gurun (+Emas & Kristal)",
+        "SakuraGrove" => " • Sakura (+Geode Kristal)",
+        "EmeraldSwamp" => " • Rawa (+Jamur & Geode)",
+        "BambooHighlands" => " • Bambu (+Batu Bara & Besi)",
+        "GoldenSavanna" => " • Sabana (+Emas & Batu Bara)",
+        "CoastalArchipelago" => " • Pesisir (+Peti Harta)",
+        _ => "",
+    };
+    if !bonus_tag.is_empty() {
+        floor.zone_name = format!("{}{}", floor.zone_name, bonus_tag);
+        // Apply O(1) surface-biome specialty bonus to plain rocks (tile 2)
+        for (idx, tile) in floor.grid.iter_mut().enumerate() {
+            if *tile == 2 {
+                let h = splitmix((seed as u64) ^ (idx as u64) ^ (depth as u64).wrapping_mul(31)) % 100;
+                match surface_biome {
+                    "RedCanyon" if h < 24 => *tile = if h < 10 { 5 } else { 4 }, // Gold / Iron
+                    "SunlitDesert" if h < 20 => *tile = 5,                        // Gold
+                    "SakuraGrove" if h < 18 => *tile = 13,                        // Geode
+                    "EmeraldSwamp" if h < 22 => *tile = if h < 14 { 12 } else { 13 }, // Mushroom / Geode
+                    "BambooHighlands" if h < 22 => *tile = if h < 12 { 3 } else { 4 }, // Coal / Iron
+                    "GoldenSavanna" if h < 18 => *tile = if h < 9 { 5 } else { 3 },    // Gold / Coal
+                    "CoastalArchipelago" if h < 14 => *tile = 11,                      // Treasure Crate
+                    _ => {}
+                }
+            }
+        }
+    }
+    floor
+}
+
 /// Pure O(1) deterministic multi-chamber cavern generator for any `depth >= 1`.
 pub fn generate_mine_floor(seed: u32, depth: i32, max_unlocked_depth: i32) -> MineFloorData {
     let d = depth.max(1);

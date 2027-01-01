@@ -62,10 +62,11 @@ export class MobileControls {
     private rightWrap!: HTMLDivElement;
     private joyWrap!: HTMLDivElement;
     private joyKnob!: HTMLDivElement;
+    private joySprintBtn!: HTMLButtonElement;
     private dpadWrap!: HTMLDivElement;
+    private dpadCenterBtn!: HTMLButtonElement;
     private primaryBtn!: HTMLButtonElement;
     private secondaryBtn!: HTMLButtonElement;
-    private sprintBtn: HTMLButtonElement | null = null;
 
     private context: MobileSceneContext = 'hidden';
     private callbacks: MobileActionCallbacks | null = null;
@@ -184,7 +185,37 @@ export class MobileControls {
     left: max(14px, env(safe-area-inset-left, 14px));
     bottom: max(14px, env(safe-area-inset-bottom, 14px));
     transform-origin: bottom left;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 7px;
     pointer-events: none;
+}
+.pn-joy-sprint-btn {
+    pointer-events: auto;
+    width: 38px;
+    height: 26px;
+    border-radius: 7px;
+    background: rgba(44, 29, 17, 0.42);
+    border: 1.5px solid rgba(226, 195, 146, 0.40);
+    backdrop-filter: blur(1.5px);
+    -webkit-backdrop-filter: blur(1.5px);
+    color: rgba(248, 237, 218, 0.78);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    touch-action: none;
+    transition: background 0.08s ease, border-color 0.08s ease, transform 0.08s ease;
+}
+.pn-joy-sprint-btn svg {
+    width: 16px;
+    height: 16px;
+}
+.pn-joy-sprint-btn.sprint-on {
+    background: rgba(126, 84, 44, 0.78);
+    border-color: rgba(253, 230, 138, 0.90);
+    color: #fff8e7;
 }
 .pn-joy-base {
     pointer-events: auto;
@@ -243,10 +274,26 @@ export class MobileControls {
     transform: scale(0.93);
 }
 .pn-dpad-center {
+    pointer-events: auto;
     border-radius: 7px;
-    background: rgba(44, 29, 17, 0.22);
-    border: 1px solid rgba(226, 195, 146, 0.22);
-    pointer-events: none;
+    background: rgba(44, 29, 17, 0.34);
+    border: 1.5px solid rgba(226, 195, 146, 0.36);
+    color: rgba(248, 237, 218, 0.74);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    touch-action: none;
+    transition: background 0.08s ease, border-color 0.08s ease;
+}
+.pn-dpad-center svg {
+    width: 16px;
+    height: 16px;
+}
+.pn-dpad-center.sprint-on {
+    background: rgba(126, 84, 44, 0.80);
+    border-color: rgba(253, 230, 138, 0.92);
+    color: #fff8e7;
 }
 
 /* Bottom-Right Minimalist Icon-Only Action Buttons (scalable from Settings!) */
@@ -315,6 +362,17 @@ export class MobileControls {
         this.leftWrap = document.createElement('div');
         this.leftWrap.className = 'pn-mob-left';
 
+        this.joySprintBtn = document.createElement('button');
+        this.joySprintBtn.className = 'pn-joy-sprint-btn';
+        this.joySprintBtn.setAttribute('aria-label', 'Toggle Sprint');
+        this.joySprintBtn.innerHTML = ICONS.sprint;
+        this.joySprintBtn.addEventListener('pointerdown', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            this.toggleSprint();
+        });
+        this.leftWrap.appendChild(this.joySprintBtn);
+
         this.joyWrap = document.createElement('div');
         this.joyWrap.className = 'pn-joy-base';
         this.joyKnob = document.createElement('div');
@@ -326,9 +384,15 @@ export class MobileControls {
         this.dpadWrap.className = 'pn-dpad-grid';
         this.dpadWrap.innerHTML = `
             <div></div><div class="pn-dpad-btn" data-dir="north">${ICONS.up}</div><div></div>
-            <div class="pn-dpad-btn" data-dir="west">${ICONS.left}</div><div class="pn-dpad-center"></div><div class="pn-dpad-btn" data-dir="east">${ICONS.right}</div>
+            <div class="pn-dpad-btn" data-dir="west">${ICONS.left}</div><button class="pn-dpad-center" type="button" aria-label="Toggle Sprint">${ICONS.sprint}</button><div class="pn-dpad-btn" data-dir="east">${ICONS.right}</div>
             <div></div><div class="pn-dpad-btn" data-dir="south">${ICONS.down}</div><div></div>
         `;
+        this.dpadCenterBtn = this.dpadWrap.querySelector('.pn-dpad-center') as HTMLButtonElement;
+        this.dpadCenterBtn.addEventListener('pointerdown', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            this.toggleSprint();
+        });
         this.leftWrap.appendChild(this.dpadWrap);
 
         this.rightWrap = document.createElement('div');
@@ -365,10 +429,17 @@ export class MobileControls {
         document.body.appendChild(this.root);
     }
 
+    private toggleSprint() {
+        MobileControls.sprintToggled = !MobileControls.sprintToggled;
+        this.joySprintBtn?.classList.toggle('sprint-on', MobileControls.sprintToggled);
+        this.dpadCenterBtn?.classList.toggle('sprint-on', MobileControls.sprintToggled);
+    }
+
     private syncControlStyleAndScale() {
         const style = getMobileControlStyle();
         const scale = getMobileControlScale();
         this.joyWrap.style.display = style === 'joystick' ? 'block' : 'none';
+        this.joySprintBtn.style.display = style === 'joystick' ? 'flex' : 'none';
         this.dpadWrap.style.display = style === 'dpad' ? 'grid' : 'none';
         this.leftWrap.style.transform = `scale(${scale})`;
         this.rightWrap.style.transform = `scale(${Math.min(1.4, Math.max(0.85, scale * 0.94))})`;
@@ -398,37 +469,21 @@ export class MobileControls {
 
         if (this.context === 'mine') {
             this.topBar.appendChild(this.mkTopBtn(ICONS.pause, 'Pause', () => this.callbacks?.onPause?.()));
-            this.topBar.appendChild(this.mkTopBtn(ICONS.bag, 'Bag', () => this.callbacks?.onOpenBag?.()));
             this.topBar.appendChild(this.mkTopBtn(ICONS.torch, 'Torch', () => this.callbacks?.onMineTorch?.()));
             this.topBar.appendChild(this.mkTopBtn(ICONS.bomb, 'Bomb', () => this.callbacks?.onMineBomb?.()));
-            this.sprintBtn = this.mkTopBtn(ICONS.sprint, 'Toggle Sprint', () => {
-                MobileControls.sprintToggled = !MobileControls.sprintToggled;
-                this.sprintBtn?.classList.toggle('sprint-on', MobileControls.sprintToggled);
-            });
-            this.sprintBtn.classList.toggle('sprint-on', MobileControls.sprintToggled);
-            this.topBar.appendChild(this.sprintBtn);
             this.primaryBtn.innerHTML = ICONS.tool;
             this.primaryBtn.setAttribute('aria-label', 'Mine');
             this.secondaryBtn.innerHTML = ICONS.ladder;
             this.secondaryBtn.setAttribute('aria-label', 'Descend');
         } else if (this.context === 'interior') {
             // Keep top-center completely clear so house title is never overlapped!
-            this.sprintBtn = null;
             this.primaryBtn.innerHTML = ICONS.interact;
             this.primaryBtn.setAttribute('aria-label', 'Interact');
             this.secondaryBtn.innerHTML = ICONS.door;
             this.secondaryBtn.setAttribute('aria-label', 'Exit');
         } else {
+            // Ultra-minimalist top bar: ONLY Pause! (Map = tap minimap, Bag = tap hotbar •••, Sprint = above Joystick / D-Pad center)
             this.topBar.appendChild(this.mkTopBtn(ICONS.pause, 'Pause', () => this.callbacks?.onPause?.()));
-            this.topBar.appendChild(this.mkTopBtn(ICONS.bag, 'Bag', () => this.callbacks?.onOpenBag?.()));
-            this.topBar.appendChild(this.mkTopBtn(ICONS.map, 'Map', () => this.callbacks?.onToggleMap?.()));
-            this.topBar.appendChild(this.mkTopBtn(ICONS.horse, 'Mount', () => this.callbacks?.onToggleMount?.()));
-            this.sprintBtn = this.mkTopBtn(ICONS.sprint, 'Toggle Sprint', () => {
-                MobileControls.sprintToggled = !MobileControls.sprintToggled;
-                this.sprintBtn?.classList.toggle('sprint-on', MobileControls.sprintToggled);
-            });
-            this.sprintBtn.classList.toggle('sprint-on', MobileControls.sprintToggled);
-            this.topBar.appendChild(this.sprintBtn);
             this.primaryBtn.innerHTML = ICONS.tool;
             this.primaryBtn.setAttribute('aria-label', 'Use Tool');
             this.secondaryBtn.innerHTML = ICONS.interact;

@@ -250,9 +250,14 @@ export class Player {
             return;
         }
 
+        if (wantKind === 'boat') {
+            this.ensureBoatTexture();
+        }
+
         const texKey =
             wantKind === 'car' ? 'vehicle_car' :
             wantKind === 'motorbike' ? 'vehicle_motorbike' :
+            wantKind === 'boat' ? 'vehicle_boat' :
             'mount_horse';
 
         if (this.mountedKind !== wantKind || !this.mountSprite) {
@@ -260,7 +265,7 @@ export class Player {
             this.mountedKind = wantKind;
             this.mountSprite = this.scene.add
                 .sprite(this.basePxX, this.basePxY + 2, texKey, 0)
-                .setOrigin(0.5, wantKind === 'car' ? 0.85 : wantKind === 'horse' ? 0.88 : 0.92);
+                .setOrigin(0.5, wantKind === 'car' ? 0.85 : wantKind === 'horse' ? 0.88 : wantKind === 'boat' ? 0.72 : 0.92);
             if (wantKind === 'motorbike' || wantKind === 'car') {
                 LivingAtmosphere.ensureSoftHaloTexture(this.scene);
                 this.headlightHalo?.destroy();
@@ -280,9 +285,59 @@ export class Player {
         this.syncMountTransform(hour);
     }
 
+    private ensureBoatTexture() {
+        if (this.scene.textures.exists('vehicle_boat')) return;
+        // 4-frame 40x32 pixel-art wooden boat/raft (0=south, 1=west, 2=east, 3=north)
+        const canvasTex = this.scene.textures.createCanvas('vehicle_boat_raw', 160, 32);
+        if (!canvasTex) return;
+        const ctx = canvasTex.getContext();
+        ctx.imageSmoothingEnabled = false;
+
+        const drawBoatFrame = (fx: number, horizontal: boolean) => {
+            const ox = fx * 40;
+            const px = (x: number, y: number, w: number, h: number, c: string) => {
+                ctx.fillStyle = c;
+                ctx.fillRect(ox + x, y, w, h);
+            };
+            if (horizontal) {
+                // Soft water shadow
+                px(4, 23, 32, 4, 'rgba(18, 62, 82, 0.45)');
+                // Hull outline
+                px(5, 13, 30, 11, '#3b210e');
+                px(3, 15, 34, 7, '#3b210e');
+                // Cedar planks
+                px(6, 14, 28, 9, '#9c6434');
+                px(4, 16, 32, 5, '#b87a42');
+                // Inner deck & wooden seat
+                px(8, 16, 24, 5, '#73441e');
+                px(17, 15, 6, 7, '#cfa062');
+                // Foam rim
+                px(6, 23, 28, 1, 'rgba(204, 248, 255, 0.75)');
+            } else {
+                // Vertical (south / north) wooden boat
+                px(9, 25, 22, 4, 'rgba(18, 62, 82, 0.45)');
+                px(10, 6, 20, 20, '#3b210e');
+                px(12, 4, 16, 24, '#3b210e');
+                px(11, 7, 18, 18, '#9c6434');
+                px(13, 5, 14, 22, '#b87a42');
+                px(13, 9, 14, 14, '#73441e');
+                px(12, 14, 16, 4, '#cfa062');
+                px(11, 25, 18, 1, 'rgba(204, 248, 255, 0.75)');
+            }
+        };
+        drawBoatFrame(0, false);
+        drawBoatFrame(1, true);
+        drawBoatFrame(2, true);
+        drawBoatFrame(3, false);
+        canvasTex.refresh();
+        const img = canvasTex.getSourceImage() as HTMLCanvasElement;
+        this.scene.textures.addSpriteSheet('vehicle_boat', img as any, { frameWidth: 40, frameHeight: 32 });
+    }
+
     private getRiderLift(): number {
         if (!this.mountedKind) return 0;
         if (this.mountedKind === 'car') return -5;
+        if (this.mountedKind === 'boat') return -4;
         if (this.mountedKind === 'horse') {
             return this.currentDirection === 'south' ? -14 : -11;
         }
@@ -356,13 +411,14 @@ export class Player {
         if (!this.mountedKind) return;
         SoundFX.playVehicleStep(this.mountedKind);
         const isMotor = this.mountedKind === 'motorbike' || this.mountedKind === 'car';
+        const isBoat = this.mountedKind === 'boat';
         const back =
             this.currentDirection === 'east' ? [-14, -3] :
             this.currentDirection === 'west' ? [14, -3] :
             this.currentDirection === 'north' ? [0, 8] : [0, -14];
-        const col = isMotor ? 0xcbd5e1 : 0xd6b88d;
+        const col = isBoat ? 0xc4f6ff : isMotor ? 0xcbd5e1 : 0xd6b88d;
         const puff = this.scene.add
-            .circle(this.basePxX + back[0], this.basePxY + back[1], isMotor ? 2.4 : 2.0, col, isMotor ? 0.42 : 0.36)
+            .circle(this.basePxX + back[0], this.basePxY + back[1], isBoat ? 3.2 : isMotor ? 2.4 : 2.0, col, isBoat ? 0.55 : isMotor ? 0.42 : 0.36)
             .setDepth(this.sprite.depth - 2);
         this.scene.tweens.add({
             targets: puff,

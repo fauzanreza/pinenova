@@ -20,7 +20,17 @@ export class CreateWorldScene extends Phaser.Scene {
         { label: 'Infinite (60M x 60M ∞)', w: 30000000, h: 30000000, isCustom: false },
         { label: 'Custom (Click to set)', w: 500, h: 500, isCustom: true },
     ];
-    private terrains = ['Forest', 'Desert', 'Winter'];
+    private terrains = [
+        { id: 'Mixed', label: '🌍 Mixed (Semua 8 Bioma Otomatis)' },
+        { id: 'PineValley', label: '🌲 Lembah Pinus (Pine Valley)' },
+        { id: 'SakuraGrove', label: '🌸 Hutan Sakura (Sakura Grove)' },
+        { id: 'BambooHighlands', label: '🎋 Dataran Bambu (Bamboo Highlands)' },
+        { id: 'GoldenSavanna', label: '🌾 Sabana Emas (Golden Savanna)' },
+        { id: 'SunlitDesert', label: '🏜️ Gurun Pasir (Sunlit Desert)' },
+        { id: 'RedCanyon', label: '⛰️ Ngarai Merah (Red Canyon)' },
+        { id: 'EmeraldSwamp', label: '🌿 Rawa Zamrud (Emerald Swamp)' },
+        { id: 'CoastalArchipelago', label: '🏝️ Kepulauan Pesisir (Coastal)' },
+    ];
     private structures = [
         { id: 'None', label: '🌲 Kosong (Alam Liar Perintis)' },
         { id: 'Village', label: '🏡 Desa (Lembah Pinus & Kakek Darma)' },
@@ -131,20 +141,20 @@ export class CreateWorldScene extends Phaser.Scene {
         });
 
         // 3. Terrain Selection
-        const terrLbl = this.add.text(0, 18, 'Terrain Type (Biomes):', { fontSize: '17px', fontFamily: 'monospace', color: '#aaaaaa' }).setOrigin(0.5);
-        const terrLeft = this.add.text(-165, 48, '<', { fontSize: '26px', fontFamily: 'monospace', color: '#ffaa00', padding: { x: 12, y: 4 } }).setOrigin(0.5).setInteractive({ useHandCursor: true });
-        this.terrainText = this.add.text(0, 48, this.terrains[this.terrainIndex], { fontSize: '24px', fontFamily: 'monospace', color: '#ffffff' }).setOrigin(0.5).setInteractive({ useHandCursor: true });
-        const terrRight = this.add.text(165, 48, '>', { fontSize: '26px', fontFamily: 'monospace', color: '#ffaa00', padding: { x: 12, y: 4 } }).setOrigin(0.5).setInteractive({ useHandCursor: true });
+        const terrLbl = this.add.text(0, 18, 'World Biome (8 Bioma + Laut):', { fontSize: '17px', fontFamily: 'monospace', color: '#aaaaaa' }).setOrigin(0.5);
+        const terrLeft = this.add.text(-250, 48, '<', { fontSize: '26px', fontFamily: 'monospace', color: '#ffaa00', padding: { x: 12, y: 4 } }).setOrigin(0.5).setInteractive({ useHandCursor: true });
+        this.terrainText = this.add.text(0, 48, this.terrains[this.terrainIndex].label, { fontSize: '19px', fontFamily: 'monospace', color: '#ffffff' }).setOrigin(0.5).setInteractive({ useHandCursor: true });
+        const terrRight = this.add.text(250, 48, '>', { fontSize: '26px', fontFamily: 'monospace', color: '#ffaa00', padding: { x: 12, y: 4 } }).setOrigin(0.5).setInteractive({ useHandCursor: true });
 
         const prevTerr = () => {
             if (this.isCustomSizeOverlayActive) return;
             this.terrainIndex = (this.terrainIndex - 1 + this.terrains.length) % this.terrains.length;
-            this.terrainText.setText(this.terrains[this.terrainIndex]);
+            this.terrainText.setText(this.terrains[this.terrainIndex].label);
         };
         const nextTerr = () => {
             if (this.isCustomSizeOverlayActive) return;
             this.terrainIndex = (this.terrainIndex + 1) % this.terrains.length;
-            this.terrainText.setText(this.terrains[this.terrainIndex]);
+            this.terrainText.setText(this.terrains[this.terrainIndex].label);
         };
         terrLeft.on('pointerdown', prevTerr);
         terrRight.on('pointerdown', nextTerr);
@@ -204,7 +214,7 @@ export class CreateWorldScene extends Phaser.Scene {
 
                 try {
                     const s = this.sizes[this.sizeIndex];
-                    const t = this.terrains[this.terrainIndex];
+                    const t = this.terrains[this.terrainIndex].id;
                     const st = this.structures[this.structureIndex].id;
                     const gm = this.modes[this.modeIndex].id;
                     await TauriBridge.createWorld(this.worldName.trim(), s.w, s.h, t, st, gm);

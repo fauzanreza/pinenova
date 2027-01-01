@@ -119,10 +119,18 @@ pub fn toggle_mount_vehicle(preferred_kind: Option<String>, state: State<'_, Gam
         }
     }
 
-    // 4. Check player inventory for Car Key, Motorbike Key, or Horse Saddle (or Creative Mode instant summon!)
+    // 4. Check if standing near water (prioritize Boat/Raft!) or check inventory for Car/Motorbike/Horse/Boat!
+    let near_water = [(-1, 0), (1, 0), (0, -1), (0, 1), (0, 0)].iter().any(|(dx, dy)| {
+        matches!(
+            state.get_tile_at(px + dx, py + dy),
+            crate::models::tilemap::TileType::Water | crate::models::tilemap::TileType::DeepWater
+        )
+    });
     let inv = state.inventory.lock().unwrap();
+    let has_boat = inventory::count_item(&inv, "boat_raft") > 0;
     let chosen_kind = if let Some(pref) = preferred_kind.filter(|k| vehicle::get_profile(k).is_some()) {
         if is_creative
+            || (pref == "boat" && has_boat)
             || (pref == "car" && inventory::count_item(&inv, "car_key") > 0)
             || (pref == "motorbike" && inventory::count_item(&inv, "motorbike_key") > 0)
             || (pref == "horse" && inventory::count_item(&inv, "horse_saddle") > 0)
@@ -131,6 +139,10 @@ pub fn toggle_mount_vehicle(preferred_kind: Option<String>, state: State<'_, Gam
         } else {
             None
         }
+    } else if near_water && (has_boat || is_creative) {
+        Some("boat".to_string())
+    } else if has_boat && inventory::count_item(&inv, "car_key") == 0 && inventory::count_item(&inv, "motorbike_key") == 0 && inventory::count_item(&inv, "horse_saddle") == 0 {
+        Some("boat".to_string())
     } else if inventory::count_item(&inv, "car_key") > 0 {
         Some("car".to_string())
     } else if inventory::count_item(&inv, "motorbike_key") > 0 {
@@ -146,7 +158,11 @@ pub fn toggle_mount_vehicle(preferred_kind: Option<String>, state: State<'_, Gam
 
     if let Some(kind) = chosen_kind {
         if let Some(vs) = vehicle::new_vehicle_state(&kind, None, None, None) {
-            let msg = format!("🚀 Mengendarai {}! (Tekan [V] untuk turun/parkir, bawa Jerigen Bensin / Pakan untuk isi ulang)", vs.name);
+            let msg = if kind == "boat" {
+                format!("⛵ Berlayar dengan {}! Jelajahi samudra & pulau tersembunyi (Tekan [V] di pantai untuk turun)", vs.name)
+            } else {
+                format!("🚀 Mengendarai {}! (Tekan [V] untuk turun/parkir, bawa Jerigen Bensin / Pakan untuk isi ulang)", vs.name)
+            };
             state.player.lock().unwrap().mounted_vehicle = Some(vs.clone());
             return VehicleActionResult { success: true, message: msg, mounted_vehicle: Some(vs) };
         }
@@ -154,7 +170,7 @@ pub fn toggle_mount_vehicle(preferred_kind: Option<String>, state: State<'_, Gam
 
     VehicleActionResult {
         success: false,
-        message: "🐎 Dekati Kuda Surya / kendaraan parkir untuk naik [V], atau beli Pelana Kuda / Kunci Motor / Kunci Mobil di Koperasi!".into(),
+        message: "🐎 Dekati Kuda / kendaraan parkir untuk naik [V], atau buat Perahu Rakit Kayu (6 Kayu) di Crafting untuk berlayar di laut!".into(),
         mounted_vehicle: None,
     }
 }

@@ -62,6 +62,12 @@ pub fn run() {
                     let _ = APP_BASE_DIR.set(data_dir);
                 }
             }
+            #[cfg(desktop)]
+            {
+                if let Some(win) = app.get_webview_window("main") {
+                    let _ = win.set_icon(tauri::include_image!("icons/icon.png"));
+                }
+            }
             let handle = app.handle().clone();
 
             // Authoritative game loop thread (~30 ticks/sec)

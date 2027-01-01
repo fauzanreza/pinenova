@@ -13,6 +13,8 @@ pub struct VehicleProfile {
     pub energy_label: String,
     pub fuel_items: Vec<String>,
     pub wide_clearance: bool,
+    #[serde(default)]
+    pub water_capable: bool,
     pub terrain_modifiers: HashMap<String, f32>,
 }
 
@@ -51,6 +53,8 @@ pub fn tile_key(tile: TileType) -> &'static str {
         TileType::Road => "road",
         TileType::Asphalt => "asphalt",
         TileType::Sidewalk => "sidewalk",
+        TileType::Water => "water",
+        TileType::DeepWater => "deep_water",
         _ => "grass",
     }
 }

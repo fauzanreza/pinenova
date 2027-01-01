@@ -52,5 +52,24 @@
       "grass": 0.54,
       "sand": 0.46
     }
+  },
+  {
+    "kind": "boat",
+    "name": "Perahu Rakit Kayu",
+    "base_move_delay_ms": 96,
+    "max_energy": 120.0,
+    "energy_cost_per_step": 0.04,
+    "energy_label": "Dayung",
+    "fuel_items": ["wood", "apple", "bread"],
+    "wide_clearance": false,
+    "water_capable": true,
+    "terrain_modifiers": {
+      "deep_water": 1.18,
+      "water": 1.08,
+      "sand": 0.62,
+      "grass": 0.48,
+      "dirt": 0.48,
+      "road": 0.48
+    }
   }
 ]

@@ -32,9 +32,23 @@ pub fn try_move(state: &GameState, direction: Direction) -> MoveResult {
         return MoveResult::Blocked;
     }
 
-    // Check terrain collision in O(1)
+    // Check terrain collision in O(1) — Boats/Rafts can sail freely across Water & DeepWater!
+    let is_water_capable = {
+        let p = state.player.lock().unwrap();
+        p.mounted_vehicle
+            .as_ref()
+            .and_then(|v| crate::game::vehicle::get_profile(&v.kind))
+            .map(|pr| pr.water_capable)
+            .unwrap_or(false)
+    };
     let dest_tile = state.get_tile_at(new_x, new_y);
-    if !dest_tile.is_walkable() {
+    let can_enter_tile = dest_tile.is_walkable()
+        || (is_water_capable
+            && matches!(
+                dest_tile,
+                crate::models::tilemap::TileType::Water | crate::models::tilemap::TileType::DeepWater
+            ));
+    if !can_enter_tile {
         let mut player = state.player.lock().unwrap();
         player.is_moving = false;
         player.animation_state = "idle".to_string();

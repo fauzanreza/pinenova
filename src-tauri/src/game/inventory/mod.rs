@@ -59,7 +59,7 @@ pub fn get_all_items() -> Vec<ItemDef> {
         "steak", "roast_chicken", "lamb_stew", "omelette", "cheese", "leather_bag",
         "fish_carp", "fish_salmon", "fish_golden_koi",
         "fence", "torch", "campfire",
-        "fuel_can", "horse_saddle", "motorbike_key", "car_key",
+        "fuel_can", "boat_raft", "horse_saddle", "motorbike_key", "car_key",
     ];
     let mut out = Vec::new();
     for id in builtin_ids {
@@ -154,6 +154,11 @@ pub fn get_item_def(item_id: &str) -> Option<ItemDef> {
             item_id: "fuel_can".into(), name: "Jerigen Bensin".into(), category: "resource".into(),
             description: "Bahan bakar untuk Motor Klasik & Mobil Touring (tekan [R] saat berkendara untuk isi bensin!).".into(),
             max_stack: 99, hunger_restore: 0.0, health_restore: 0.0,
+        },
+        "boat_raft" => ItemDef {
+            item_id: "boat_raft".into(), name: "Perahu Rakit Kayu".into(), category: "tool".into(),
+            max_stack: 1, hunger_restore: 0.0, health_restore: 0.0,
+            description: "⛵ Perahu/Rakit Kayu! Tekan [V] atau tombol Aksi di tepi air untuk berlayar menyeberangi laut & samudra!".into(),
         },
         "horse_saddle" => ItemDef {
             item_id: "horse_saddle".into(), name: "Pelana Kuda".into(), category: "tool".into(),
@@ -827,6 +832,16 @@ pub fn get_all_recipes() -> Vec<CraftRecipe> {
             ],
         },
         CraftRecipe {
+            recipe_id: "craft_boat_raft".into(),
+            output_id: "boat_raft".into(),
+            output_name: "Perahu Rakit Kayu".into(),
+            output_qty: 1,
+            description: "⛵ Rakit & perahu kayu ringan untuk berlayar menyeberangi laut & menemukan pulau tersembunyi!".into(),
+            ingredients: vec![
+                Ingredient { item_id: "wood".into(), name: "Kayu Pinus".into(), quantity: 6 },
+            ],
+        },
+        CraftRecipe {
             recipe_id: "craft_diamond_pickaxe".into(),
             output_id: "diamond_pickaxe".into(),
             output_name: "Beliung Berlian".into(),
@@ -881,6 +896,7 @@ pub fn get_shop_offers() -> Vec<ShopOffer> {
         ShopOffer { item_id: "campfire".into(), name: "Api Unggun".into(), description: "🏕️ Peralatan: Pasang di mana saja untuk berkemah.".into(), buy_price: 40 },
         // 🚗 Tunggangan, Kendaraan & Bahan Bakar
         ShopOffer { item_id: "fuel_can".into(), name: "Jerigen Bensin".into(), description: "⛽ Otomotif: Isi bahan bakar Motor Klasik & Mobil Touring ([R]).".into(), buy_price: 45 },
+        ShopOffer { item_id: "boat_raft".into(), name: "Perahu Rakit Kayu".into(), description: "⛵ Pelayaran: Rakit/perahu kecil untuk menjelajahi laut & pulau tersembunyi ([V] di tepi air).".into(), buy_price: 120 },
         ShopOffer { item_id: "horse_saddle".into(), name: "Pelana Kuda".into(), description: "🐎 Tunggangan: Tunggangi Kuda cepat di padang & desa ([V]).".into(), buy_price: 350 },
         ShopOffer { item_id: "motorbike_key".into(), name: "Kunci Motor Klasik".into(), description: "🛵 Kendaraan: Motor klasik lincah & cepat di aspal kota ([V]).".into(), buy_price: 650 },
         ShopOffer { item_id: "car_key".into(), name: "Kunci Mobil Touring".into(), description: "🚗 Kendaraan: Mobil konvertibel kecepatan tertinggi di jalan raya ([V]).".into(), buy_price: 1800 },

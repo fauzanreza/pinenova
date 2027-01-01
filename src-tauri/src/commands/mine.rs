@@ -27,7 +27,15 @@ pub struct MineCombatResult {
 /// and updates the unlocked Mine Elevator checkpoint depth.
 #[tauri::command]
 pub fn get_mine_floor(depth: i32, state: State<'_, GameState>) -> MineFloorData {
-    let seed = state.world.lock().unwrap().seed;
+    let (seed, terrain_type) = {
+        let w = state.world.lock().unwrap();
+        (w.seed, w.terrain_type.clone())
+    };
+    let (px, py) = {
+        let p = state.player.lock().unwrap();
+        (p.x, p.y)
+    };
+    let surface_biome = crate::game::world::infinite::sample_biome_at(seed, &terrain_type, px, py);
     let d = depth.max(1);
     let max_unlocked = {
         let mut md = state.max_mine_depth.lock().unwrap();
@@ -36,7 +44,7 @@ pub fn get_mine_floor(depth: i32, state: State<'_, GameState>) -> MineFloorData 
         }
         *md
     };
-    mine::generate_mine_floor(seed, d, max_unlocked)
+    mine::generate_mine_floor_for_biome(seed, d, max_unlocked, surface_biome.as_str())
 }
 
 /// Breaks a rock/ore/chest/crate/mushroom/geode tile inside the Underground Mine and awards loot!

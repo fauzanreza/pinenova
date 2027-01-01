@@ -75,6 +75,118 @@ pub const CITY_LOTS: &[(i32, i32, &str, &str)] = &[
     (8, 12, "structure.clinic.main", "Klinik Kota Pinenova"),
 ];
 
+/// 8 distinct ecological biomes (Winter is a season/weather, NOT a biome!).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum BiomeKind {
+    PineValley,
+    SakuraGrove,
+    BambooHighlands,
+    GoldenSavanna,
+    SunlitDesert,
+    RedCanyon,
+    EmeraldSwamp,
+    CoastalArchipelago,
+}
+
+impl BiomeKind {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            BiomeKind::PineValley => "PineValley",
+            BiomeKind::SakuraGrove => "SakuraGrove",
+            BiomeKind::BambooHighlands => "BambooHighlands",
+            BiomeKind::GoldenSavanna => "GoldenSavanna",
+            BiomeKind::SunlitDesert => "SunlitDesert",
+            BiomeKind::RedCanyon => "RedCanyon",
+            BiomeKind::EmeraldSwamp => "EmeraldSwamp",
+            BiomeKind::CoastalArchipelago => "CoastalArchipelago",
+        }
+    }
+}
+
+/// Pure O(1) Minecraft-style climate biome sampler.
+/// - `"Mixed"` (default) distributes all 8 biomes organically across the infinite world using
+///   low-frequency Temperature × Moisture 2D Perlin fields while keeping spawn in cozy Pine Valley.
+/// - Named biomes lock the world to that specific biome (backward-compatible with `"Forest"` / `"Desert"`).
+pub fn sample_biome_at(seed: u32, terrain_type: &str, x: i32, y: i32) -> BiomeKind {
+    match terrain_type.to_lowercase().as_str() {
+        "pinevalley" | "forest" => return BiomeKind::PineValley,
+        "sakuragrove" | "sakura" => return BiomeKind::SakuraGrove,
+        "bamboohighlands" | "bamboo" => return BiomeKind::BambooHighlands,
+        "goldensavanna" | "savanna" => return BiomeKind::GoldenSavanna,
+        "sunlitdesert" | "desert" => return BiomeKind::SunlitDesert,
+        "redcanyon" | "canyon" => return BiomeKind::RedCanyon,
+        "emeraldswamp" | "swamp" => return BiomeKind::EmeraldSwamp,
+        "coastalarchipelago" | "coastal" => return BiomeKind::CoastalArchipelago,
+        _ => {} // "mixed" (default!) or unknown -> automatic 8-biome climate distribution!
+    }
+
+    // Keep the player's starting village cozy in Pine Valley
+    if x.abs() <= 40 && y.abs() <= 40 {
+        return BiomeKind::PineValley;
+    }
+
+    let temp_p = Perlin::new(seed.wrapping_add(1013));
+    let moist_p = Perlin::new(seed.wrapping_add(7919));
+    let scale = 0.0062;
+    let temp = temp_p.get([x as f64 * scale, y as f64 * scale]);
+    let moist = moist_p.get([x as f64 * scale + 37.5, y as f64 * scale - 21.3]);
+
+    // 2D climate matrix dividing the infinite world organically into all 8 biomes
+    if temp < -0.22 {
+        if moist > 0.12 {
+            BiomeKind::PineValley
+        } else if moist > -0.22 {
+            BiomeKind::BambooHighlands
+        } else {
+            BiomeKind::RedCanyon
+        }
+    } else if temp < 0.16 {
+        if moist > 0.24 {
+            BiomeKind::EmeraldSwamp
+        } else if moist > -0.05 {
+            BiomeKind::SakuraGrove
+        } else if moist > -0.28 {
+            BiomeKind::PineValley
+        } else {
+            BiomeKind::GoldenSavanna
+        }
+    } else {
+        if moist > 0.20 {
+            BiomeKind::CoastalArchipelago
+        } else if moist > -0.10 {
+            BiomeKind::GoldenSavanna
+        } else if moist > -0.34 {
+            BiomeKind::RedCanyon
+        } else {
+            BiomeKind::SunlitDesert
+        }
+    }
+}
+
+/// Checks whether `(x, y)` is inside the ocean exclusion zone (at least 4 chunks / 64 tiles from spawn
+/// and 3 chunks / 48 tiles from any procedural village center — oceans NEVER spawn inside villages!).
+fn is_near_any_settlement_for_ocean(seed: u32, structure_type: &str, x: i32, y: i32) -> bool {
+    // 4-chunk (64-tile) safe radius around origin spawn/ranch/city
+    if x.abs() <= 64 && y.abs() <= 64 {
+        return true;
+    }
+    if structure_type.eq_ignore_ascii_case("none") {
+        return false;
+    }
+    let rx0 = x.div_euclid(INF_REGION_SIZE);
+    let ry0 = y.div_euclid(INF_REGION_SIZE);
+    for dry in -1..=1 {
+        for drx in -1..=1 {
+            if let Some((vx, vy)) = region_village_center(seed, rx0 + drx, ry0 + dry) {
+                if (x - vx).abs() <= 48 && (y - vy).abs() <= 48 {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
 /// Backward-compatible O(1) terrain sampler (defaults to `"Village"`).
 pub fn sample_base_tile(seed: u32, terrain_type: &str, x: i32, y: i32) -> TileType {
     sample_base_tile_for_mode(seed, terrain_type, "Village", x, y)
@@ -89,7 +201,7 @@ pub fn sample_base_tile_for_mode(
     x: i32,
     y: i32,
 ) -> TileType {
-    let flat_ground = if terrain_type.eq_ignore_ascii_case("desert") {
+    let flat_ground = if terrain_type.eq_ignore_ascii_case("desert") || terrain_type.eq_ignore_ascii_case("sunlitdesert") {
         TileType::Sand
     } else {
         TileType::Grass
@@ -232,21 +344,56 @@ pub fn sample_base_tile_for_mode(
     // 3. Mod custom structures are spawned as Stardew top-down building sprites in generate_infinite_chunk()
     //    (NEVER stamped as hollow tile walls/floors on the overworld!).
 
-    // 4. Infinite Perlin noise terrain
+    // 4. Infinite 8-Biome + Explorable Ocean Perlin Terrain (O(1))
+    let biome = sample_biome_at(seed, terrain_type, x, y);
     let perlin = Perlin::new(seed);
     let scale = 0.075;
     let nx = x as f64 * scale;
     let ny = y as f64 * scale;
     let elevation = perlin.get([nx, ny]);
 
-    let (water_th, sand_th, stone_th) = match terrain_type.to_lowercase().as_str() {
-        "desert" => (-0.50, 1.0, 0.80),
-        "winter" => (-0.30, -0.15, 0.42),
-        _ => (-0.25, -0.10, 0.55),
+    // 4a. Explorable Oceans ("Laut") with randomized per-seed ratio — STRICTLY excluded near villages!
+    let near_settlement = is_near_any_settlement_for_ocean(seed, structure_type, x, y);
+    if !near_settlement {
+        let ocean_p = Perlin::new(seed.wrapping_add(5381));
+        let ocean_val = ocean_p.get([x as f64 * 0.0052, y as f64 * 0.0052]);
+        // Randomized ocean ratio per world seed (-0.27 to -0.14; Coastal Archipelago has wider seas!)
+        let seed_frac = ((seed.wrapping_mul(2654435761) >> 24) as f64) / 255.0;
+        let base_ocean_th = -0.27 + seed_frac * 0.13;
+        let ocean_th = if biome == BiomeKind::CoastalArchipelago {
+            base_ocean_th + 0.18
+        } else {
+            base_ocean_th
+        };
+        if ocean_val < ocean_th {
+            // Occasional small sandy treasure islands out in the open sea!
+            if elevation > 0.56 {
+                return TileType::Sand;
+            }
+            if ocean_val < ocean_th - 0.10 {
+                return TileType::DeepWater;
+            }
+            return TileType::Water;
+        } else if ocean_val < ocean_th + 0.055 {
+            // Natural sandy beach coastline framing the ocean!
+            return TileType::Sand;
+        }
+    }
+
+    // 4b. Biome-specific elevation & ground thresholds
+    let (water_th, sand_th, stone_th) = match biome {
+        BiomeKind::SunlitDesert => (-0.52, 0.72, 0.76),
+        BiomeKind::RedCanyon => (-0.42, -0.24, 0.24),
+        BiomeKind::EmeraldSwamp => (-0.06, -0.02, 0.66),
+        BiomeKind::CoastalArchipelago => (-0.12, 0.18, 0.62),
+        BiomeKind::BambooHighlands => (-0.30, -0.18, 0.42),
+        BiomeKind::GoldenSavanna => (-0.38, -0.12, 0.58),
+        BiomeKind::SakuraGrove => (-0.26, -0.12, 0.56),
+        BiomeKind::PineValley => (-0.25, -0.10, 0.54),
     };
 
     if elevation < water_th {
-        if elevation < water_th - 0.2 {
+        if elevation < water_th - 0.20 && !near_settlement {
             TileType::DeepWater
         } else {
             TileType::Water
@@ -257,7 +404,13 @@ pub fn sample_base_tile_for_mode(
         TileType::Stone
     } else {
         let dirt_noise = perlin.get([nx * 2.5, ny * 2.5 + 100.0]);
-        if dirt_noise > 0.42 {
+        let dirt_th = match biome {
+            BiomeKind::RedCanyon => 0.05,
+            BiomeKind::GoldenSavanna => 0.26,
+            BiomeKind::EmeraldSwamp => 0.28,
+            _ => 0.42,
+        };
+        if dirt_noise > dirt_th {
             TileType::Dirt
         } else {
             TileType::Grass
@@ -679,6 +832,7 @@ pub fn generate_infinite_chunk_for_mode(
 
             let tile_id = tiles[(ly * INF_CHUNK_SIZE + lx) as usize];
             let tile = TileType::from_i32(tile_id);
+            let biome = sample_biome_at(seed, terrain_type, wx, wy);
             let roll: f32 = rng.gen();
             let id = format!("ent_{}_{}", wx, wy);
             if removed_ids.contains(&id) {
@@ -686,9 +840,24 @@ pub fn generate_infinite_chunk_for_mode(
             }
 
             if tile == TileType::Stone {
-                if roll < 0.09 {
+                let iron_chance = match biome {
+                    BiomeKind::RedCanyon => 0.17,
+                    BiomeKind::BambooHighlands => 0.13,
+                    _ => 0.09,
+                };
+                if roll < iron_chance {
                     entities.push(EntityInstance { entity_id: id, definition_id: "rock.iron.vein".into(), x: wx, y: wy, state: "normal".into(), persistent: false });
-                } else if roll < 0.16 {
+                } else if roll < iron_chance + 0.08 {
+                    entities.push(EntityInstance { entity_id: id, definition_id: "rock.boulder.granite_medium".into(), x: wx, y: wy, state: "normal".into(), persistent: false });
+                }
+                continue;
+            }
+
+            // Desert & Coastal sandy beaches/islands have unique boulders & hidden treasure chests!
+            if tile == TileType::Sand {
+                if roll < 0.012 && matches!(biome, BiomeKind::CoastalArchipelago | BiomeKind::SunlitDesert) {
+                    entities.push(EntityInstance { entity_id: id, definition_id: "structure.chest.treasure".into(), x: wx, y: wy, state: "closed".into(), persistent: true });
+                } else if roll < 0.038 && biome == BiomeKind::SunlitDesert {
                     entities.push(EntityInstance { entity_id: id, definition_id: "rock.boulder.granite_medium".into(), x: wx, y: wy, state: "normal".into(), persistent: false });
                 }
                 continue;
@@ -698,30 +867,40 @@ pub fn generate_infinite_chunk_for_mode(
                 continue;
             }
 
-            if roll < 0.015 && sample_base_tile_for_mode(seed, terrain_type, structure_type, wx + 1, wy) == TileType::Grass {
-                let def = if rng.gen_bool(0.6) { "vegetation.tree.giant_oak" } else { "vegetation.tree.giant_pine" };
+            // Biome-specific signature flora, trees, resources & exploration rewards!
+            if roll < 0.016 && sample_base_tile_for_mode(seed, terrain_type, structure_type, wx + 1, wy) == TileType::Grass {
+                let def = match biome {
+                    BiomeKind::PineValley | BiomeKind::BambooHighlands => "vegetation.tree.giant_pine",
+                    _ => if rng.gen_bool(0.55) { "vegetation.tree.giant_oak" } else { "vegetation.tree.giant_pine" },
+                };
                 entities.push(EntityInstance { entity_id: id, definition_id: def.into(), x: wx, y: wy, state: "normal".into(), persistent: false });
-            } else if roll < 0.075 {
+            } else if roll < 0.078 {
                 let tr: f32 = rng.gen();
-                let def = if tr < 0.30 { "vegetation.tree.oak" }
-                    else if tr < 0.55 { "vegetation.tree.pine.large" }
-                    else if tr < 0.72 { "vegetation.tree.cherry" }
-                    else if tr < 0.87 { "vegetation.tree.maple" }
-                    else { "vegetation.tree.apple" };
+                let def = match biome {
+                    BiomeKind::SakuraGrove => if tr < 0.72 { "vegetation.tree.cherry" } else { "vegetation.tree.apple" },
+                    BiomeKind::PineValley => if tr < 0.65 { "vegetation.tree.pine.large" } else if tr < 0.85 { "vegetation.tree.oak" } else { "vegetation.tree.maple" },
+                    BiomeKind::BambooHighlands => if tr < 0.62 { "vegetation.tree.maple" } else { "vegetation.tree.pine.large" },
+                    BiomeKind::GoldenSavanna => if tr < 0.50 { "vegetation.tree.apple" } else { "vegetation.tree.oak" },
+                    BiomeKind::EmeraldSwamp => if tr < 0.58 { "vegetation.tree.oak" } else { "vegetation.tree.pine.large" },
+                    BiomeKind::RedCanyon => if tr < 0.50 { "vegetation.tree.maple" } else { "vegetation.tree.oak" },
+                    _ => if tr < 0.40 { "vegetation.tree.oak" } else if tr < 0.70 { "vegetation.tree.cherry" } else { "vegetation.tree.apple" },
+                };
                 entities.push(EntityInstance { entity_id: id, definition_id: def.into(), x: wx, y: wy, state: "normal".into(), persistent: false });
-            } else if roll < 0.095 {
-                entities.push(EntityInstance { entity_id: id, definition_id: "vegetation.bush.berry".into(), x: wx, y: wy, state: "normal".into(), persistent: false });
-            } else if roll < 0.145 {
-                entities.push(EntityInstance { entity_id: id, definition_id: "vegetation.flower.patch".into(), x: wx, y: wy, state: "normal".into(), persistent: false });
-            } else if roll < 0.185 {
+            } else if roll < 0.105 {
+                let def = if biome == BiomeKind::EmeraldSwamp { "vegetation.mushroom.patch" } else { "vegetation.bush.berry" };
+                entities.push(EntityInstance { entity_id: id, definition_id: def.into(), x: wx, y: wy, state: "normal".into(), persistent: false });
+            } else if roll < 0.158 {
+                let def = if biome == BiomeKind::SakuraGrove { "vegetation.flower.patch" } else if biome == BiomeKind::BambooHighlands { "vegetation.fern.tuft" } else { "vegetation.flower.patch" };
+                entities.push(EntityInstance { entity_id: id, definition_id: def.into(), x: wx, y: wy, state: "normal".into(), persistent: false });
+            } else if roll < 0.195 {
                 entities.push(EntityInstance { entity_id: id, definition_id: "vegetation.fern.tuft".into(), x: wx, y: wy, state: "normal".into(), persistent: false });
-            } else if roll < 0.205 {
-                entities.push(EntityInstance { entity_id: id, definition_id: "vegetation.mushroom.patch".into(), x: wx, y: wy, state: "normal".into(), persistent: false });
             } else if roll < 0.218 {
+                entities.push(EntityInstance { entity_id: id, definition_id: "vegetation.mushroom.patch".into(), x: wx, y: wy, state: "normal".into(), persistent: false });
+            } else if roll < 0.230 {
                 entities.push(EntityInstance { entity_id: id, definition_id: "vegetation.stump.mossy".into(), x: wx, y: wy, state: "normal".into(), persistent: false });
-            } else if roll < 0.238 {
+            } else if roll < 0.248 {
                 entities.push(EntityInstance { entity_id: id, definition_id: "rock.boulder.granite_medium".into(), x: wx, y: wy, state: "normal".into(), persistent: false });
-            } else if roll < 0.244 {
+            } else if roll < 0.255 {
                 entities.push(EntityInstance { entity_id: id, definition_id: "structure.chest.treasure".into(), x: wx, y: wy, state: "closed".into(), persistent: true });
             }
         }
@@ -801,5 +980,26 @@ mod tests {
         assert_eq!(sample_base_tile_for_mode(42, "Forest", "None", 0, 0), TileType::Grass);
         let c = generate_infinite_chunk_for_mode(42, "Forest", "None", 0, 0, &HashMap::new(), &HashSet::new(), &[]);
         assert!(c.entities.iter().all(|e| !e.definition_id.contains("structure.house.")));
+    }
+
+    #[test]
+    fn test_mixed_8_biomes_and_ocean_negative_prompt() {
+        let mut found = HashSet::new();
+        for x in (-600..=600).step_by(24) {
+            for y in (-600..=600).step_by(24) {
+                found.insert(sample_biome_at(77, "Mixed", x, y));
+            }
+        }
+        assert_eq!(found.len(), 8, "Expected all 8 biomes in Mixed mode, found: {:?}", found);
+
+        for x in -14..=14 {
+            for y in -14..=14 {
+                assert_ne!(
+                    sample_base_tile_for_mode(77, "Mixed", "Village", x, y),
+                    TileType::DeepWater,
+                    "Ocean must NEVER generate inside the village sanctuary!"
+                );
+            }
+        }
     }
 }

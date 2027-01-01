@@ -1469,7 +1469,7 @@ export class MineScene extends Phaser.Scene {
             }
             const len = Math.hypot(mx, my);
             const moveSpeed = isMobileDevice()
-                ? (MobileControls.isSprinting() ? 168 : 114)
+                ? (MobileControls.isSprinting() ? 138 : 82)
                 : this.PLAYER_SPEED;
             const stepX = (mx / len) * moveSpeed * dt;
             const stepY = (my / len) * moveSpeed * dt;
