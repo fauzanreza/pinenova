@@ -669,15 +669,39 @@ export class GameUI {
     font-family: monospace;
 }
 
-/* Minecraft-Bedrock-style Compact Mobile HUD Overrides (keeps center view wide open!) */
+/* Minecraft-Bedrock-style Compact Collapsible Mobile HUD Overrides (keeps center view wide open!) */
+.pn-hud-expand-btn {
+    display: none;
+}
 #pinenova-hud.pn-mobile-hud .pn-top-left {
     top: 6px;
     left: 6px;
-    padding: 4px 7px;
-    min-width: 178px;
-    max-width: 245px;
-    background: rgba(42, 26, 15, 0.72);
+    padding: 5px 8px;
+    min-width: 174px;
+    max-width: 248px;
+    background: rgba(56, 34, 18, 0.80);
     border-width: 2px;
+}
+#pinenova-hud.pn-mobile-hud .pn-hud-expand-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 18px;
+    padding: 0;
+    margin-left: 4px;
+    border-radius: 4px;
+    background: rgba(120, 74, 34, 0.85);
+    border: 1.5px solid #d4a359;
+    color: #fde68a;
+    font-size: 13px;
+    font-weight: 800;
+    cursor: pointer;
+}
+#pinenova-hud.pn-mobile-hud .pn-top-left:not(.pn-hud-expanded) .pn-gold-row,
+#pinenova-hud.pn-mobile-hud .pn-top-left:not(.pn-hud-expanded) #pn-civic-row,
+#pinenova-hud.pn-mobile-hud .pn-top-left:not(.pn-hud-expanded) #pn-coords {
+    display: none !important;
 }
 #pinenova-hud.pn-mobile-hud .pn-bar-row {
     gap: 5px;
@@ -687,15 +711,16 @@ export class GameUI {
     height: 10px;
 }
 #pinenova-hud.pn-mobile-hud .pn-meta {
-    font-size: 10px;
+    font-size: 10.5px;
     margin-top: 2px;
+    align-items: center;
 }
 #pinenova-hud.pn-mobile-hud .pn-minimap-wrap {
     top: 6px;
     right: 6px;
     padding: 3px;
-    background: rgba(24, 26, 34, 0.65);
-    border: 2px solid rgba(255, 255, 255, 0.28);
+    background: linear-gradient(180deg, rgba(92, 58, 33, 0.82) 0%, rgba(56, 34, 18, 0.88) 100%);
+    border: 2px solid #c99a5b;
 }
 #pinenova-hud.pn-mobile-hud #pn-minimap {
     width: 72px !important;
@@ -1135,7 +1160,10 @@ export class GameUI {
     </div>
     <div class="pn-meta">
         <div id="pn-time">Hari 1 • 07:00</div>
-        <div id="pn-coords">(0, 0)</div>
+        <div style="display:flex;align-items:center;gap:4px;">
+            <div id="pn-coords">(0, 0)</div>
+            <button id="pn-hud-expand-btn" class="pn-hud-expand-btn" title="Tampilkan / Sembunyikan Info Lengkap">⋮</button>
+        </div>
     </div>
     <div class="pn-gold-row">
         <span id="pn-gold" class="pn-gold-val">🪙 120 G</span>
@@ -1238,6 +1266,15 @@ export class GameUI {
         this.hungerText = this.root.querySelector('#pn-hunger-val')!;
         this.timeEl = this.root.querySelector('#pn-time')!;
         this.coordsEl = this.root.querySelector('#pn-coords')!;
+        const topLeftPanel = this.root.querySelector('.pn-top-left') as HTMLDivElement | null;
+        const expandHudBtn = this.root.querySelector('#pn-hud-expand-btn') as HTMLButtonElement | null;
+        if (topLeftPanel && expandHudBtn) {
+            expandHudBtn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                const expanded = topLeftPanel.classList.toggle('pn-hud-expanded');
+                expandHudBtn.textContent = expanded ? '✕' : '⋮';
+            });
+        }
         this.goldEl = this.root.querySelector('#pn-gold')!;
         this.weatherEl = this.root.querySelector('#pn-weather')!;
         this.minimapCanvas = this.root.querySelector('#pn-minimap')!;

@@ -247,6 +247,26 @@ export class WorldScene extends Phaser.Scene {
                     }
                 }
                 if (isMobileDevice()) {
+                    // Direct finger tap on a Horse, Motorbike, or Car mounts it immediately!
+                    const nearbyEntsTap = this.entityChunks.getNearbyEntities(aimX, aimY);
+                    const tappedVehicleEnt = nearbyEntsTap.find(
+                        (e) =>
+                            Math.abs(e.x - aimX) <= 1 &&
+                            Math.abs(e.y - aimY) <= 1 &&
+                            e.definition_id.includes('prop.vehicle_')
+                    );
+                    const tappedHorseNpc = this.latestNpcs.find(
+                        (n) =>
+                            !n.is_indoors &&
+                            n.sprite_key === 'animal_horse' &&
+                            Math.abs(n.x - aimX) <= 1 &&
+                            Math.abs(n.y - aimY) <= 1
+                    );
+                    if (tappedVehicleEnt || tappedHorseNpc) {
+                        void this.handleToggleMountVehicle();
+                        return;
+                    }
+
                     const tappedFriendlyNpc = this.latestNpcs.find(
                         (n) =>
                             !n.is_indoors &&
@@ -1064,12 +1084,97 @@ export class WorldScene extends Phaser.Scene {
         }
     }
 
+    /** Smart mobile auto-target for the [Alat] button: prioritizes facing tile, then scans 3×3 around player! */
+    private handleMobileSmartTool() {
+        const { x: px, y: py } = this.latestPlayerPos;
+        const equipped = this.ui.getEquippedItem();
+        const eqId = equipped?.item_id || '';
+        const eqCat = equipped?.category || '';
+
+        const facing = this.getFacingTile();
+        const candidates: Array<{ x: number; y: number }> = [
+            { x: facing.tx, y: facing.ty },
+            { x: px, y: py - 1 },
+            { x: px, y: py + 1 },
+            { x: px - 1, y: py },
+            { x: px + 1, y: py },
+            { x: px - 1, y: py - 1 },
+            { x: px + 1, y: py - 1 },
+            { x: px - 1, y: py + 1 },
+            { x: px + 1, y: py + 1 },
+        ];
+
+        const nearbyEnts = this.entityChunks.getNearbyEntities(px, py);
+        const matchesTool = (tx: number, ty: number): boolean => {
+            const tileId = this.tileRenderer.getTileAt(tx, ty);
+            const ent = nearbyEnts.find(
+                (e) => (e.x === tx && e.y === ty) || (e.definition_id.includes('giant') && e.x + 1 === tx && e.y === ty)
+            );
+            const hostile = this.latestNpcs.find(
+                (n) => !n.is_indoors && (n.definition_id.includes('slime') || n.definition_id.includes('wolf')) && n.x === tx && n.y === ty
+            );
+            if (hostile) return true;
+            if (ent && ((ent.definition_id.includes('crop') && ent.state.includes('2')) || ent.definition_id.includes('bush') || ent.definition_id.includes('flower') || ent.definition_id.includes('mushroom') || ent.definition_id.includes('chest'))) {
+                return true;
+            }
+            if (eqId.includes('axe') && !eqId.includes('pickaxe')) {
+                return !!(ent && (ent.definition_id.includes('tree') || ent.definition_id.includes('stump')));
+            }
+            if (eqId.includes('pickaxe')) {
+                return !!(ent && (ent.definition_id.includes('rock') || ent.definition_id.includes('boulder') || ent.definition_id.includes('iron'))) || tileId === 3;
+            }
+            if (eqId === 'watering_can') {
+                return !!(ent && ent.definition_id.includes('crop') && !ent.state.includes('wet') && !ent.state.includes('2'));
+            }
+            if (eqId === 'fertilizer') {
+                return !!(ent && ent.definition_id.includes('crop') && !ent.state.includes('2'));
+            }
+            if (eqCat === 'seed') {
+                return !ent && tileId === 4;
+            }
+            if (eqId === 'wood_hoe') {
+                return !ent && tileId === 0;
+            }
+            if (eqId === 'fishing_rod') {
+                return tileId === 1 || tileId === 5;
+            }
+            return false;
+        };
+
+        for (const c of candidates) {
+            if (matchesTool(c.x, c.y)) {
+                this.handleLeftClickAction(c.x, c.y);
+                return;
+            }
+        }
+        this.handleLeftClickAction(facing.tx, facing.ty);
+    }
+
     private bindMobileWorldControls() {
         MobileControls.setContext('world', {
-            onPrimaryAction: () => this.handleLeftClickAction(),
-            onSecondaryAction: () => this.handleRightClickAction(),
+            onPrimaryAction: () => this.handleMobileSmartTool(),
+            onSecondaryAction: () => {
+                // If already mounted or right beside a horse/vehicle, mount/dismount smoothly!
+                if (this.currentMountedVehicle) {
+                    void this.handleToggleMountVehicle();
+                    return;
+                }
+                const { x: px, y: py } = this.latestPlayerPos;
+                const nearHorse = this.latestNpcs.find(
+                    (n) => !n.is_indoors && n.sprite_key === 'animal_horse' && Math.abs(n.x - px) <= 1 && Math.abs(n.y - py) <= 1
+                );
+                const nearVeh = this.entityChunks.getNearbyEntities(px, py).find(
+                    (e) => e.definition_id.includes('prop.vehicle_') && Math.abs(e.x - px) <= 1 && Math.abs(e.y - py) <= 1
+                );
+                if (nearHorse || nearVeh) {
+                    void this.handleToggleMountVehicle();
+                    return;
+                }
+                this.handleRightClickAction();
+            },
             onOpenBag: () => this.ui.toggleMenu(),
             onToggleMap: () => this.ui.toggleFullMap(),
+            onToggleMount: () => void this.handleToggleMountVehicle(),
             onPause: () => {
                 if (this.ui.isModalOpen()) {
                     this.ui.closeModal();
@@ -2068,9 +2173,10 @@ export class WorldScene extends Phaser.Scene {
                 if (this.ui.isMiniMenuOpen()) {
                     this.ui.closeMiniNpcMenu();
                 }
+                const baseFootDelay = isMobileDevice() ? 220 : this.MOVE_DELAY;
                 const stepDelay = this.currentMountedVehicle?.effective_move_delay_ms
-                    ? Math.max(42, Math.min(210, this.currentMountedVehicle.effective_move_delay_ms))
-                    : this.MOVE_DELAY;
+                    ? Math.max(isMobileDevice() ? 72 : 42, Math.min(230, this.currentMountedVehicle.effective_move_delay_ms * (isMobileDevice() ? 1.25 : 1.0)))
+                    : baseFootDelay;
                 this.moveCooldown = stepDelay;
                 // Soft fading footprints on sand, tilled soil, winter snow, or wet grass during rain!
                 const curTile = this.tileRenderer.getTileAt(this.latestPlayerPos.x, this.latestPlayerPos.y);

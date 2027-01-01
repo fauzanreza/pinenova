@@ -1,7 +1,13 @@
 import * as Phaser from 'phaser';
 import { TauriBridge } from '../utils/TauriBridge';
 import { getUiScale, setUiScale } from '../ui/GameUI';
-import { getMobileControlStyle, isMobileDevice, toggleMobileControlStyle } from '../utils/Platform';
+import {
+    getMobileControlScale,
+    getMobileControlStyle,
+    isMobileDevice,
+    setMobileControlScale,
+    toggleMobileControlStyle,
+} from '../utils/Platform';
 import { SoundFX } from '../utils/SoundFX';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 
@@ -80,8 +86,8 @@ export class PauseMenuScene extends Phaser.Scene {
 
     private applyPauseFit(w: number, h: number) {
         if (!this.rootContainer) return;
-        const fit = Math.min(1.0, (h - 16) / 640, (w - 24) / 560);
-        this.rootContainer.setScale(Math.max(0.45, fit));
+        const fit = Math.min(1.0, (h - 16) / 720, (w - 24) / 560);
+        this.rootContainer.setScale(Math.max(0.42, fit));
     }
 
     private handleResize(gameSize: Phaser.Structs.Size) {
@@ -262,16 +268,37 @@ export class PauseMenuScene extends Phaser.Scene {
 
         const mobCtrlLabel = () =>
             `Kontrol HP: ${getMobileControlStyle() === 'joystick' ? '🕹️ Joystick' : '✚ Panah (D-Pad)'}`;
-        const mobCtrlBtn = this.add.text(0, 282, mobCtrlLabel(), {
-            fontSize: '16px', fontFamily: 'monospace', color: '#7dd3fc', backgroundColor: '#1e293b', padding: { x: 14, y: 7 }
+        const mobCtrlBtn = this.add.text(0, 276, mobCtrlLabel(), {
+            fontSize: '15px', fontFamily: 'monospace', color: '#fde68a', backgroundColor: '#5c3a21', padding: { x: 12, y: 6 }
         }).setOrigin(0.5).setInteractive({ useHandCursor: true });
         mobCtrlBtn.on('pointerdown', () => {
             toggleMobileControlStyle();
             mobCtrlBtn.setText(mobCtrlLabel());
         });
 
-        const closeBtn = this.add.text(0, 332, '[ Back ]', {
-            fontSize: '20px', fontFamily: 'monospace', color: '#ff4444', backgroundColor: '#333333', padding: { x: 20, y: 10 }
+        const padScaleLabel = this.add.text(0, 314, 'Ukuran Kontrol HP:', {
+            fontSize: '15px', fontFamily: 'monospace', color: '#cccccc'
+        }).setOrigin(0.5);
+        const padScaleVal = this.add.text(0, 344, `${Math.round(getMobileControlScale() * 100)}%`, {
+            fontSize: '18px', fontFamily: 'monospace', color: '#ffd35c', backgroundColor: '#222222', padding: { x: 10, y: 4 }
+        }).setOrigin(0.5);
+        const padMinus = this.add.text(-80, 344, ' [ - ] ', {
+            fontSize: '18px', fontFamily: 'monospace', color: '#fff', backgroundColor: '#553322', padding: { x: 6, y: 4 }
+        }).setOrigin(0.5).setInteractive({ useHandCursor: true });
+        const padPlus = this.add.text(80, 344, ' [ + ] ', {
+            fontSize: '18px', fontFamily: 'monospace', color: '#fff', backgroundColor: '#226633', padding: { x: 6, y: 4 }
+        }).setOrigin(0.5).setInteractive({ useHandCursor: true });
+        padMinus.on('pointerdown', () => {
+            const next = setMobileControlScale(getMobileControlScale() - 0.1);
+            padScaleVal.setText(`${Math.round(next * 100)}%`);
+        });
+        padPlus.on('pointerdown', () => {
+            const next = setMobileControlScale(getMobileControlScale() + 0.1);
+            padScaleVal.setText(`${Math.round(next * 100)}%`);
+        });
+
+        const closeBtn = this.add.text(0, 392, '[ Back ]', {
+            fontSize: '20px', fontFamily: 'monospace', color: '#ff4444', backgroundColor: '#333333', padding: { x: 20, y: 8 }
         }).setOrigin(0.5).setInteractive({ useHandCursor: true });
 
         closeBtn.on('pointerdown', () => {
@@ -279,20 +306,31 @@ export class PauseMenuScene extends Phaser.Scene {
             this.isSubMenuOpen = false;
         });
 
-        // Expand the background to fit the new setting
-        bg.setSize(420, 610);
-        title.setY(-225);
-        fsBtn.setY(-145);
-        zoomLabel.setY(-85);
-        zoomText.setY(-55);
-        sliderTrack.setY(-20);
-        sliderHandle.setY(-20);
-        rdLabel.setY(45);
-        rdText.setY(75);
-        rdTrack.setY(110);
-        rdHandle.setY(110);
+        // Expand background cleanly (rootContainer auto-fits on Android!)
+        bg.setSize(420, 680);
+        bg.setY(40);
+        title.setY(-265);
+        fsBtn.setY(-195);
+        zoomLabel.setY(-135);
+        zoomText.setY(-105);
+        sliderTrack.setY(-70);
+        sliderHandle.setY(-70);
+        rdLabel.setY(-5);
+        rdText.setY(25);
+        rdTrack.setY(60);
+        rdHandle.setY(60);
+        guiLabel.setY(125);
+        guiValText.setY(160);
+        guiMinus.setY(160);
+        guiPlus.setY(160);
+        mobCtrlBtn.setY(218);
+        padScaleLabel.setY(258);
+        padScaleVal.setY(288);
+        padMinus.setY(288);
+        padPlus.setY(288);
+        closeBtn.setY(344);
 
-        overlay.add([bg, title, fsBtn, zoomLabel, zoomText, sliderTrack, sliderHandle, rdLabel, rdText, rdTrack, rdHandle, guiLabel, guiValText, guiMinus, guiPlus, mobCtrlBtn, closeBtn]);
+        overlay.add([bg, title, fsBtn, zoomLabel, zoomText, sliderTrack, sliderHandle, rdLabel, rdText, rdTrack, rdHandle, guiLabel, guiValText, guiMinus, guiPlus, mobCtrlBtn, padScaleLabel, padScaleVal, padMinus, padPlus, closeBtn]);
     }
 
     private async quitGame() {

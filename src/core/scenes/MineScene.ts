@@ -1468,8 +1468,9 @@ export class MineScene extends Phaser.Scene {
                 this.facingDir = my > 0 ? 'south' : 'north';
             }
             const len = Math.hypot(mx, my);
-            const stepX = (mx / len) * this.PLAYER_SPEED * dt;
-            const stepY = (my / len) * this.PLAYER_SPEED * dt;
+            const moveSpeed = isMobileDevice() ? 114 : this.PLAYER_SPEED;
+            const stepX = (mx / len) * moveSpeed * dt;
+            const stepY = (my / len) * moveSpeed * dt;
 
             if (this.canStandAt(this.playerX + stepX, this.playerY)) {
                 this.playerX += stepX;
