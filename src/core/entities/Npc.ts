@@ -501,7 +501,20 @@ export class Npc {
 
         if (this.isAnimal) {
             this.syncAnimalProduceBadge(state);
-            const targetScale = state.is_baby_animal ? 0.68 : 1.0;
+            const isBird = state.sprite_key === 'animal_bird';
+            const isFlying = isBird && state.eco_state === 'flying';
+
+            // 4 Distinct vibrant bird species tints (Bluebird, Red Robin, Golden Canary, Snow Dove)
+            if (isBird && !this.sprite.isTinted) {
+                let h = 0;
+                for (let i = 0; i < state.entity_id.length; i++) h = (h * 31 + state.entity_id.charCodeAt(i)) | 0;
+                const variant = Math.abs(h) % 4;
+                if (variant === 1) this.sprite.setTint(0xff9b8a);      // Red-breast Robin
+                else if (variant === 2) this.sprite.setTint(0xffe67a); // Golden Canary
+                else if (variant === 3) this.sprite.setTint(0xf4f8ff); // Village White Dove
+            }
+
+            const targetScale = state.is_baby_animal ? 0.68 : isFlying ? 0.86 : 1.0;
             if (Math.abs(this.sprite.scaleX - targetScale) > 0.01) {
                 this.sprite.setScale(targetScale);
                 this.syncAttachments();
@@ -509,6 +522,20 @@ export class Npc {
             if (this.isHorse) this.sprite.setFlipX(false);
             else if (state.direction === 'west') this.sprite.setFlipX(true);
             else if (state.direction === 'east') this.sprite.setFlipX(false);
+
+            // Lift flying birds smoothly high into the sky (over house roofs & trees!)
+            if (isBird) {
+                const wantLift = isFlying ? -68 : 0;
+                const curLift = (this.sprite.getData('birdLift') as number) || 0;
+                const nextLift = curLift + (wantLift - curLift) * 0.14;
+                this.sprite.setData('birdLift', nextLift);
+                if (isFlying) {
+                    this.sprite.setDepth(9400);
+                    this.sprite.anims.timeScale = 1.9;
+                } else {
+                    this.sprite.anims.timeScale = 1.0;
+                }
+            }
 
             // Living Wildlife Micro-Expressions: sleep Zzz, alert '?', gentle graze bob, glowing wisp pulse!
             if (state.eco_state === 'sleep' && Math.random() < 0.025) {
@@ -554,8 +581,9 @@ export class Npc {
         this.targetGridX = state.x;
         this.targetGridY = state.y;
 
+        const birdLift = (this.sprite.getData('birdLift') as number) || 0;
         const targetPx = state.x * this.tileSize + this.tileSize / 2;
-        const targetPy = state.y * this.tileSize + this.tileSize;
+        const targetPy = state.y * this.tileSize + this.tileSize + birdLift;
 
         if (this.idleTimer) {
             this.idleTimer.remove(false);

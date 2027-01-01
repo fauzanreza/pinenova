@@ -201,10 +201,14 @@ pub fn sample_base_tile_for_mode(
     x: i32,
     y: i32,
 ) -> TileType {
-    let flat_ground = if terrain_type.eq_ignore_ascii_case("desert") || terrain_type.eq_ignore_ascii_case("sunlitdesert") {
-        TileType::Sand
-    } else {
-        TileType::Grass
+    let flat_ground = match terrain_type.to_lowercase().as_str() {
+        "desert" | "sunlitdesert" => TileType::Sand,
+        "sakuragrove" | "sakura" => TileType::SakuraGrass,
+        "bamboohighlands" | "bamboo" => TileType::BambooGrass,
+        "goldensavanna" | "savanna" => TileType::SavannaGrass,
+        "redcanyon" | "canyon" => TileType::RedClay,
+        "emeraldswamp" | "swamp" => TileType::SwampMud,
+        _ => TileType::Grass,
     };
     let mode_low = structure_type.to_lowercase();
 
@@ -380,16 +384,16 @@ pub fn sample_base_tile_for_mode(
         }
     }
 
-    // 4b. Biome-specific elevation & ground thresholds
+    // 4b. Biome-specific elevation, ground turf & 2.5D mesa/cliff escarpments!
     let (water_th, sand_th, stone_th) = match biome {
-        BiomeKind::SunlitDesert => (-0.52, 0.72, 0.76),
-        BiomeKind::RedCanyon => (-0.42, -0.24, 0.24),
-        BiomeKind::EmeraldSwamp => (-0.06, -0.02, 0.66),
-        BiomeKind::CoastalArchipelago => (-0.12, 0.18, 0.62),
-        BiomeKind::BambooHighlands => (-0.30, -0.18, 0.42),
-        BiomeKind::GoldenSavanna => (-0.38, -0.12, 0.58),
-        BiomeKind::SakuraGrove => (-0.26, -0.12, 0.56),
-        BiomeKind::PineValley => (-0.25, -0.10, 0.54),
+        BiomeKind::SunlitDesert => (-0.52, 0.70, 0.72),
+        BiomeKind::RedCanyon => (-0.44, -0.32, 0.22),
+        BiomeKind::EmeraldSwamp => (-0.05, -0.02, 0.68),
+        BiomeKind::CoastalArchipelago => (-0.12, 0.20, 0.62),
+        BiomeKind::BambooHighlands => (-0.30, -0.20, 0.36),
+        BiomeKind::GoldenSavanna => (-0.40, -0.18, 0.56),
+        BiomeKind::SakuraGrove => (-0.26, -0.14, 0.56),
+        BiomeKind::PineValley => (-0.25, -0.10, 0.52),
     };
 
     if elevation < water_th {
@@ -401,19 +405,33 @@ pub fn sample_base_tile_for_mode(
     } else if elevation < sand_th {
         TileType::Sand
     } else if elevation > stone_th {
-        TileType::Stone
+        // Red Canyon & Sunlit Desert form dramatic jutting terracotta mesas (RedCliff)!
+        if matches!(biome, BiomeKind::RedCanyon | BiomeKind::SunlitDesert) {
+            TileType::RedCliff
+        } else {
+            TileType::Stone
+        }
     } else {
         let dirt_noise = perlin.get([nx * 2.5, ny * 2.5 + 100.0]);
         let dirt_th = match biome {
-            BiomeKind::RedCanyon => 0.05,
-            BiomeKind::GoldenSavanna => 0.26,
-            BiomeKind::EmeraldSwamp => 0.28,
-            _ => 0.42,
+            BiomeKind::RedCanyon => 0.52,
+            BiomeKind::GoldenSavanna => 0.32,
+            BiomeKind::EmeraldSwamp => 0.55,
+            _ => 0.44,
         };
         if dirt_noise > dirt_th {
             TileType::Dirt
         } else {
-            TileType::Grass
+            match biome {
+                BiomeKind::PineValley => TileType::Grass,
+                BiomeKind::SakuraGrove => TileType::SakuraGrass,
+                BiomeKind::BambooHighlands => TileType::BambooGrass,
+                BiomeKind::GoldenSavanna => TileType::SavannaGrass,
+                BiomeKind::SunlitDesert => TileType::Sand,
+                BiomeKind::RedCanyon => TileType::RedClay,
+                BiomeKind::EmeraldSwamp => TileType::SwampMud,
+                BiomeKind::CoastalArchipelago => TileType::Grass,
+            }
         }
     }
 }
@@ -825,8 +843,30 @@ pub fn generate_infinite_chunk_for_mode(
         for lx in 0..INF_CHUNK_SIZE {
             let wx = start_x + lx;
             let wy = start_y + ly;
-            // Negative-Prompt Exclusion Zone: keep settlements/ranch/city free of blocking trees/boulders!
+            // Negative-Prompt Exclusion Zone: keep settlements/ranch/city doors & main roads clear!
+            // On the outer overgrown edges of Grandpa's old farmyard, scatter light Stardew-style weeds/bushes/stumps for the player to clear!
             if is_in_any_village_yard(seed, structure_type, wx, wy) {
+                let is_outer_farm = !structure_type.eq_ignore_ascii_case("city")
+                    && !structure_type.eq_ignore_ascii_case("none")
+                    && (wx >= -10 && wx <= -3 && wy >= 2 && wy <= 6);
+                if is_outer_farm {
+                    let tile_id = tiles[(ly * INF_CHUNK_SIZE + lx) as usize];
+                    let id = format!("ent_{}_{}", wx, wy);
+                    if tile_id == TileType::Grass as i32 && !removed_ids.contains(&id) {
+                        let r: f32 = rng.gen();
+                        if r < 0.16 {
+                            entities.push(EntityInstance { entity_id: id, definition_id: "vegetation.fern.tuft".into(), x: wx, y: wy, state: "normal".into(), persistent: false });
+                        } else if r < 0.26 {
+                            entities.push(EntityInstance { entity_id: id, definition_id: "vegetation.flower.patch".into(), x: wx, y: wy, state: "normal".into(), persistent: false });
+                        } else if r < 0.34 {
+                            entities.push(EntityInstance { entity_id: id, definition_id: "vegetation.stump.mossy".into(), x: wx, y: wy, state: "normal".into(), persistent: false });
+                        } else if r < 0.40 {
+                            entities.push(EntityInstance { entity_id: id, definition_id: "rock.boulder.granite_medium".into(), x: wx, y: wy, state: "normal".into(), persistent: false });
+                        } else if r < 0.47 {
+                            entities.push(EntityInstance { entity_id: id, definition_id: "vegetation.bush.berry".into(), x: wx, y: wy, state: "normal".into(), persistent: false });
+                        }
+                    }
+                }
                 continue;
             }
 
@@ -839,9 +879,9 @@ pub fn generate_infinite_chunk_for_mode(
                 continue;
             }
 
-            if tile == TileType::Stone {
+            if tile == TileType::Stone || tile == TileType::RedCliff {
                 let iron_chance = match biome {
-                    BiomeKind::RedCanyon => 0.17,
+                    BiomeKind::RedCanyon => 0.19,
                     BiomeKind::BambooHighlands => 0.13,
                     _ => 0.09,
                 };
@@ -853,54 +893,97 @@ pub fn generate_infinite_chunk_for_mode(
                 continue;
             }
 
-            // Desert & Coastal sandy beaches/islands have unique boulders & hidden treasure chests!
+            // Desert & Coastal sandy beaches/islands have Saguaro Cacti, boulders & hidden treasure chests!
             if tile == TileType::Sand {
-                if roll < 0.012 && matches!(biome, BiomeKind::CoastalArchipelago | BiomeKind::SunlitDesert) {
+                if roll < 0.015 && matches!(biome, BiomeKind::CoastalArchipelago | BiomeKind::SunlitDesert) {
                     entities.push(EntityInstance { entity_id: id, definition_id: "structure.chest.treasure".into(), x: wx, y: wy, state: "closed".into(), persistent: true });
-                } else if roll < 0.038 && biome == BiomeKind::SunlitDesert {
+                } else if roll < 0.095 && biome == BiomeKind::SunlitDesert {
+                    entities.push(EntityInstance { entity_id: id, definition_id: "vegetation.cactus.desert".into(), x: wx, y: wy, state: "normal".into(), persistent: false });
+                } else if roll < 0.145 && biome == BiomeKind::SunlitDesert {
+                    entities.push(EntityInstance { entity_id: id, definition_id: "rock.boulder.granite_medium".into(), x: wx, y: wy, state: "normal".into(), persistent: false });
+                } else if roll < 0.065 && biome == BiomeKind::CoastalArchipelago {
+                    entities.push(EntityInstance { entity_id: id, definition_id: "vegetation.bush.berry".into(), x: wx, y: wy, state: "normal".into(), persistent: false });
+                }
+                continue;
+            }
+
+            // Red Canyon clay floor: rich boulders, iron veins, sparse hardy desert trees & hidden chests!
+            if tile == TileType::RedClay {
+                if roll < 0.075 {
+                    entities.push(EntityInstance { entity_id: id, definition_id: "rock.boulder.granite_medium".into(), x: wx, y: wy, state: "normal".into(), persistent: false });
+                } else if roll < 0.125 {
+                    entities.push(EntityInstance { entity_id: id, definition_id: "rock.iron.vein".into(), x: wx, y: wy, state: "normal".into(), persistent: false });
+                } else if roll < 0.165 {
+                    entities.push(EntityInstance { entity_id: id, definition_id: "vegetation.cactus.desert".into(), x: wx, y: wy, state: "normal".into(), persistent: false });
+                } else if roll < 0.195 {
+                    entities.push(EntityInstance { entity_id: id, definition_id: "vegetation.tree.maple".into(), x: wx, y: wy, state: "normal".into(), persistent: false });
+                } else if roll < 0.208 {
+                    entities.push(EntityInstance { entity_id: id, definition_id: "structure.chest.treasure".into(), x: wx, y: wy, state: "closed".into(), persistent: true });
+                }
+                continue;
+            }
+
+            if !matches!(
+                tile,
+                TileType::Grass
+                    | TileType::SakuraGrass
+                    | TileType::BambooGrass
+                    | TileType::SavannaGrass
+                    | TileType::SwampMud
+            ) {
+                continue;
+            }
+
+            // Bamboo Highlands: dense towering Minecraft-style segmented Bamboo groves + Asian flora!
+            if biome == BiomeKind::BambooHighlands {
+                if roll < 0.24 {
+                    let h_roll: f32 = rng.gen();
+                    let tall_state = if h_roll < 0.34 { "tall_3" } else if h_roll < 0.72 { "tall_4" } else { "tall_5" };
+                    entities.push(EntityInstance { entity_id: id, definition_id: "vegetation.bamboo.stalk".into(), x: wx, y: wy, state: tall_state.into(), persistent: false });
+                } else if roll < 0.29 {
+                    let def = if rng.gen_bool(0.55) { "vegetation.tree.maple" } else { "vegetation.tree.cherry" };
+                    entities.push(EntityInstance { entity_id: id, definition_id: def.into(), x: wx, y: wy, state: "normal".into(), persistent: false });
+                } else if roll < 0.38 {
+                    entities.push(EntityInstance { entity_id: id, definition_id: "vegetation.fern.tuft".into(), x: wx, y: wy, state: "normal".into(), persistent: false });
+                } else if roll < 0.43 {
+                    entities.push(EntityInstance { entity_id: id, definition_id: "vegetation.mushroom.patch".into(), x: wx, y: wy, state: "normal".into(), persistent: false });
+                } else if roll < 0.47 {
                     entities.push(EntityInstance { entity_id: id, definition_id: "rock.boulder.granite_medium".into(), x: wx, y: wy, state: "normal".into(), persistent: false });
                 }
                 continue;
             }
 
-            if tile != TileType::Grass {
-                continue;
-            }
-
-            // Biome-specific signature flora, trees, resources & exploration rewards!
-            if roll < 0.016 && sample_base_tile_for_mode(seed, terrain_type, structure_type, wx + 1, wy) == TileType::Grass {
+            // Lush Stardew-style wild density across all other biomes (~44% organic coverage!)
+            if roll < 0.028 && sample_base_tile_for_mode(seed, terrain_type, structure_type, wx + 1, wy) == tile {
                 let def = match biome {
-                    BiomeKind::PineValley | BiomeKind::BambooHighlands => "vegetation.tree.giant_pine",
+                    BiomeKind::PineValley => "vegetation.tree.giant_pine",
                     _ => if rng.gen_bool(0.55) { "vegetation.tree.giant_oak" } else { "vegetation.tree.giant_pine" },
                 };
                 entities.push(EntityInstance { entity_id: id, definition_id: def.into(), x: wx, y: wy, state: "normal".into(), persistent: false });
-            } else if roll < 0.078 {
+            } else if roll < 0.145 {
                 let tr: f32 = rng.gen();
                 let def = match biome {
-                    BiomeKind::SakuraGrove => if tr < 0.72 { "vegetation.tree.cherry" } else { "vegetation.tree.apple" },
+                    BiomeKind::SakuraGrove => if tr < 0.78 { "vegetation.tree.cherry" } else { "vegetation.tree.apple" },
                     BiomeKind::PineValley => if tr < 0.65 { "vegetation.tree.pine.large" } else if tr < 0.85 { "vegetation.tree.oak" } else { "vegetation.tree.maple" },
-                    BiomeKind::BambooHighlands => if tr < 0.62 { "vegetation.tree.maple" } else { "vegetation.tree.pine.large" },
-                    BiomeKind::GoldenSavanna => if tr < 0.50 { "vegetation.tree.apple" } else { "vegetation.tree.oak" },
-                    BiomeKind::EmeraldSwamp => if tr < 0.58 { "vegetation.tree.oak" } else { "vegetation.tree.pine.large" },
-                    BiomeKind::RedCanyon => if tr < 0.50 { "vegetation.tree.maple" } else { "vegetation.tree.oak" },
+                    BiomeKind::GoldenSavanna => if tr < 0.55 { "vegetation.tree.apple" } else { "vegetation.tree.oak" },
+                    BiomeKind::EmeraldSwamp => if tr < 0.62 { "vegetation.tree.oak" } else { "vegetation.tree.pine.large" },
                     _ => if tr < 0.40 { "vegetation.tree.oak" } else if tr < 0.70 { "vegetation.tree.cherry" } else { "vegetation.tree.apple" },
                 };
                 entities.push(EntityInstance { entity_id: id, definition_id: def.into(), x: wx, y: wy, state: "normal".into(), persistent: false });
-            } else if roll < 0.105 {
-                let def = if biome == BiomeKind::EmeraldSwamp { "vegetation.mushroom.patch" } else { "vegetation.bush.berry" };
+            } else if roll < 0.215 {
+                let def = if biome == BiomeKind::EmeraldSwamp { "vegetation.swamp.lotus" } else { "vegetation.bush.berry" };
                 entities.push(EntityInstance { entity_id: id, definition_id: def.into(), x: wx, y: wy, state: "normal".into(), persistent: false });
-            } else if roll < 0.158 {
-                let def = if biome == BiomeKind::SakuraGrove { "vegetation.flower.patch" } else if biome == BiomeKind::BambooHighlands { "vegetation.fern.tuft" } else { "vegetation.flower.patch" };
-                entities.push(EntityInstance { entity_id: id, definition_id: def.into(), x: wx, y: wy, state: "normal".into(), persistent: false });
-            } else if roll < 0.195 {
+            } else if roll < 0.305 {
+                entities.push(EntityInstance { entity_id: id, definition_id: "vegetation.flower.patch".into(), x: wx, y: wy, state: "normal".into(), persistent: false });
+            } else if roll < 0.375 {
                 entities.push(EntityInstance { entity_id: id, definition_id: "vegetation.fern.tuft".into(), x: wx, y: wy, state: "normal".into(), persistent: false });
-            } else if roll < 0.218 {
+            } else if roll < 0.415 {
                 entities.push(EntityInstance { entity_id: id, definition_id: "vegetation.mushroom.patch".into(), x: wx, y: wy, state: "normal".into(), persistent: false });
-            } else if roll < 0.230 {
+            } else if roll < 0.440 {
                 entities.push(EntityInstance { entity_id: id, definition_id: "vegetation.stump.mossy".into(), x: wx, y: wy, state: "normal".into(), persistent: false });
-            } else if roll < 0.248 {
+            } else if roll < 0.465 {
                 entities.push(EntityInstance { entity_id: id, definition_id: "rock.boulder.granite_medium".into(), x: wx, y: wy, state: "normal".into(), persistent: false });
-            } else if roll < 0.255 {
+            } else if roll < 0.474 {
                 entities.push(EntityInstance { entity_id: id, definition_id: "structure.chest.treasure".into(), x: wx, y: wy, state: "closed".into(), persistent: true });
             }
         }

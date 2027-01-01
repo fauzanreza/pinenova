@@ -922,8 +922,8 @@ pub fn use_equipped_item(
             let ex = target_ent.x;
             let ey = target_ent.y;
 
-            // Chop trees or stumps with Axe (O(1) delta!)
-            if def_id.contains("tree") || def_id.contains("stump") {
+            // Chop trees, stumps, tall bamboo stalks, or desert cacti with Axe (O(1) delta!)
+            if def_id.contains("tree") || def_id.contains("stump") || def_id.contains("bamboo") || def_id.contains("cactus") {
                 if item_id == "wood_axe" || item_id == "stone_axe" {
                     remove_ent(&ent_id, ex, ey);
                     let is_giant = def_id.contains("giant");
@@ -1268,7 +1268,7 @@ pub fn use_equipped_item(
 
     // 1.5. Pickaxe -> Mine Mountains directly in Overworld (requires Stone+ Pickaxe; can uncover a Cave Entrance!)
     if item_id.contains("pickaxe") {
-        if state.get_tile_at(target_x, target_y) == TileType::Stone {
+        if matches!(state.get_tile_at(target_x, target_y), TileType::Stone | TileType::RedCliff) {
             if item_id == "wood_pickaxe" && !is_creative {
                 return make_result(
                     false,
@@ -1342,9 +1342,9 @@ pub fn use_equipped_item(
 
     // 2. Hoe -> till Grass into Dirt farmland (O(1) tile delta! Supports clicked tile OR tile under feet on keyboard)
     if item_id == "wood_hoe" {
-        let till_target = if state.get_tile_at(target_x, target_y) == TileType::Grass {
+        let till_target = if state.get_tile_at(target_x, target_y).is_tillable() {
             Some((target_x, target_y))
-        } else if !is_mouse_aim && state.get_tile_at(px, py) == TileType::Grass {
+        } else if !is_mouse_aim && state.get_tile_at(px, py).is_tillable() {
             Some((px, py))
         } else {
             None
@@ -1562,7 +1562,7 @@ pub fn dig_mine_shaft(
     };
 
     let tile = state.get_tile_at(tx, ty);
-    let can_dig = tile.is_walkable() || tile == TileType::Stone;
+    let can_dig = tile.is_walkable() || matches!(tile, TileType::Stone | TileType::RedCliff);
     if !can_dig {
         return make_result(
             false,
@@ -1593,7 +1593,7 @@ pub fn dig_mine_shaft(
         );
     }
 
-    if tile == TileType::Stone {
+    if matches!(tile, TileType::Stone | TileType::RedCliff) {
         state.tile_overrides.lock().unwrap().insert((tx, ty), TileType::Dirt as i32);
     }
     let ent_id = format!("mine_shaft_{}_{}", tx, ty);

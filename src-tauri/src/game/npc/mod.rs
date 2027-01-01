@@ -1045,25 +1045,39 @@ impl NpcData {
             return;
         }
 
+        let mut heading_home = false;
         if !self.is_animal && !self.following_player {
             let is_player_spouse = self.spouse_id.as_deref() == Some("player");
-            // Married spouse stays home evenings & mornings (respecting their real career hours!)
-            let is_sleep_time = if is_player_spouse {
+            // Natural staggered bedtime: Children 18:30, Elders 19:00, Spouses 18:30, Adults 19:30–19:55!
+            let id_stagger = (self.entity_id.bytes().fold(0u32, |a, b| a.wrapping_add(b as u32)) % 5) as f32 * 0.08;
+            let is_sleep_time = if self.age_stage == "child" {
+                current_hour >= 18.5 || current_hour < 7.0
+            } else if is_player_spouse {
                 let is_shopkeeper = self.job.to_lowercase().contains("koperasi");
                 if is_shopkeeper {
                     current_hour >= 18.5 || current_hour < 7.75
                 } else {
                     current_hour >= 18.5 || current_hour < 8.5
                 }
+            } else if self.age_years >= 52 {
+                current_hour >= 19.0 || current_hour < 6.5
             } else {
-                current_hour >= 19.5 || current_hour < 6.5
+                current_hour >= (19.5 + id_stagger) || current_hour < 6.5
             };
             let wants_rain_shelter = self.eco_state == "shelter_home";
             if is_sleep_time || wants_rain_shelter {
+                let door_x = self.home_x;
+                let door_y = self.home_y + 1;
+                let dist_door = (self.x - door_x).abs() + (self.y - door_y).abs();
                 let dist_home = (self.x - self.home_x).abs() + (self.y - self.home_y).abs();
-                if dist_home <= 1 {
+                if dist_door <= 1 || dist_home <= 2 {
+                    self.direction = "north".to_string();
                     self.is_indoors = true;
+                    self.x = self.home_x;
+                    self.y = self.home_y;
                     self.state = "idle".to_string();
+                    self.pause_timer = 0.0;
+                    self.attentive_timer = 0.0;
                     self.current_activity = if wants_rain_shelter && !is_sleep_time {
                         format!("Berteduh dari hujan di dalam {}", self.home_name)
                     } else if is_player_spouse {
@@ -1073,9 +1087,12 @@ impl NpcData {
                     };
                     return;
                 } else {
+                    heading_home = true;
                     self.is_indoors = false;
-                    self.target_x = self.home_x;
-                    self.target_y = self.home_y;
+                    self.target_x = door_x;
+                    self.target_y = door_y;
+                    self.pause_timer = 0.0;
+                    self.attentive_timer = 0.0;
                     self.current_activity = if wants_rain_shelter && !is_sleep_time {
                         format!("Cepat-cepat pulang berteduh ke {}", self.home_name)
                     } else {
@@ -1083,12 +1100,43 @@ impl NpcData {
                     };
                 }
             } else if self.is_indoors {
-                // Morning wakeup or rain cleared: step back outside!
+                // Morning wakeup or rain cleared: step back out onto their front doorstep!
                 self.is_indoors = false;
+                self.x = self.home_x;
+                self.y = self.home_y + 1;
+                self.direction = "south".to_string();
                 self.current_activity = format!("Keluar dari {}", self.home_name);
             }
         } else {
             self.is_indoors = false;
+        }
+
+        // Living Sky-Soaring Bird AI: Perch briefly on the ground (6-12s), then take off & fly high into the sky!
+        let is_flying_bird = self.is_animal && self.animal_species() == "bird" && self.eco_state == "flying";
+        if self.is_animal && self.animal_species() == "bird" {
+            let mut rng = rand::thread_rng();
+            if self.eco_state == "flying" {
+                let d_target = (self.target_x - self.x).abs() + (self.target_y - self.y).abs();
+                if d_target <= 1 || dist_to_player > 36 {
+                    // Land gently in a distant grove or perch again
+                    self.eco_state = "perched".to_string();
+                    self.pause_timer = rng.gen_range(2.5..5.5);
+                } else {
+                    self.pause_timer = 0.0;
+                }
+            } else {
+                // Startle & take off into the sky if player approaches within 2 tiles, or naturally every ~8-12s!
+                if dist_to_player <= 2 || rng.gen_bool((dt as f64) * 0.11) {
+                    self.eco_state = "flying".to_string();
+                    let angle = rng.gen_range(0.0..(std::f32::consts::TAU));
+                    let fly_dist = rng.gen_range(22.0..34.0);
+                    let max_c = WORLD_BORDER - 2;
+                    self.target_x = (self.x + (angle.cos() * fly_dist) as i32).clamp(-max_c, max_c);
+                    self.target_y = (self.y + (angle.sin() * fly_dist) as i32).clamp(-max_c, max_c);
+                    self.pause_timer = 0.0;
+                    self.move_timer = 0.0;
+                }
+            }
         }
 
         // Smart O(1) Animal Ecosystem AI: Flee when attacked, Temptation/Herding when player holds feed, Love & Produce cycle!
@@ -1139,9 +1187,8 @@ impl NpcData {
         }
 
         // Smart Player-Aware Social AI: Natural Attentive Pause!
-        // When the player walks within 3 tiles, the NPC politely stops, faces the player, and observes
-        // patiently (7.5-10s normally, up to 15s while picking a chat topic!) before resuming their schedule.
-        if !self.is_animal {
+        // Skip stopping when the villager is hurrying home for bedtime/rain so they visibly walk into their door!
+        if !self.is_animal && !heading_home {
             if self.attentive_cooldown > 0.0 {
                 self.attentive_cooldown = (self.attentive_cooldown - dt).max(0.0);
             }
@@ -1280,7 +1327,7 @@ impl NpcData {
         }
 
         let max_coord = WORLD_BORDER - 2;
-        if !self.schedule.is_empty() {
+        if !heading_home && !self.schedule.is_empty() {
             let mut best_idx = 0;
             for (i, entry) in self.schedule.iter().enumerate() {
                 if current_hour >= entry.hour {
@@ -1296,7 +1343,7 @@ impl NpcData {
             }
         }
 
-        if self.pause_timer > 0.0 {
+        if self.pause_timer > 0.0 && !heading_home && !is_flying_bird {
             self.pause_timer -= dt;
             self.state = "idle".to_string();
             if self.pause_timer <= 0.0 {
@@ -1315,8 +1362,12 @@ impl NpcData {
         if self.move_timer > 0.0 {
             return;
         }
-        self.move_timer = if self.flee_timer > 0.0 {
+        self.move_timer = if is_flying_bird {
+            0.14
+        } else if self.flee_timer > 0.0 {
             0.22
+        } else if heading_home {
+            0.28
         } else if self.age_stage == "child" || self.is_baby_animal {
             0.36
         } else {
@@ -1339,11 +1390,20 @@ impl NpcData {
             else if dx < 0 { candidates.push((-1, 0, "west")); }
             if dy > 0 { candidates.push((0, 1, "south")); }
             else if dy < 0 { candidates.push((0, -1, "north")); }
+            if heading_home {
+                // Allow sidestepping cleanly around fences/house corners on the way to the front door!
+                candidates.push((0, 1, "south"));
+                candidates.push((0, -1, "north"));
+            }
         } else {
             if dy > 0 { candidates.push((0, 1, "south")); }
             else if dy < 0 { candidates.push((0, -1, "north")); }
             if dx > 0 { candidates.push((1, 0, "east")); }
             else if dx < 0 { candidates.push((-1, 0, "west")); }
+            if heading_home {
+                candidates.push((1, 0, "east"));
+                candidates.push((-1, 0, "west"));
+            }
         }
 
         let mut moved = false;
@@ -1353,11 +1413,13 @@ impl NpcData {
             if !infinite::is_within_world_bounds(nx, ny, world_w, world_h) {
                 continue;
             }
-            if !infinite::sample_base_tile_for_mode(seed, terrain_type, structure_type, nx, ny).is_walkable() {
-                continue;
-            }
-            if (nx, ny) == player_pos || other_positions.contains(&(nx, ny)) || blocked_tiles.contains(&(nx, ny)) {
-                continue;
+            if !is_flying_bird {
+                if !infinite::sample_base_tile_for_mode(seed, terrain_type, structure_type, nx, ny).is_walkable() {
+                    continue;
+                }
+                if (nx, ny) == player_pos || other_positions.contains(&(nx, ny)) || blocked_tiles.contains(&(nx, ny)) {
+                    continue;
+                }
             }
             self.x = nx;
             self.y = ny;
@@ -1370,7 +1432,7 @@ impl NpcData {
         if !moved {
             let mut rng = rand::thread_rng();
             self.state = "idle".to_string();
-            self.pause_timer = rng.gen_range(1.0..2.5);
+            self.pause_timer = if heading_home { 0.25 } else { rng.gen_range(1.0..2.5) };
         }
     }
 }

@@ -751,6 +751,11 @@ export class WorldScene extends Phaser.Scene {
 
     /** Left Click / Space: chop, mine, harvest, till, plant, or swing tool (with Stardew mouse-tile targeting!). */
     private handleLeftClickAction(aimX?: number, aimY?: number) {
+        const eqId = this.ui.getEquippedItem()?.item_id || '';
+        if (eqId === 'boat_raft' || eqId === 'horse_saddle' || eqId === 'motorbike_key' || eqId === 'car_key') {
+            void this.handleToggleMountVehicle();
+            return;
+        }
         TauriBridge.useEquippedItem(aimX, aimY)
             .then((res) => {
                 if (aimX !== undefined && aimY !== undefined && (aimX !== this.latestPlayerPos.x || aimY !== this.latestPlayerPos.y)) {
@@ -1091,6 +1096,12 @@ export class WorldScene extends Phaser.Scene {
         const eqId = equipped?.item_id || '';
         const eqCat = equipped?.category || '';
 
+        // If holding Boat/Raft, Saddle, or Vehicle Key, pressing the Tool button immediately mounts/launches it!
+        if (eqId === 'boat_raft' || eqId === 'horse_saddle' || eqId === 'motorbike_key' || eqId === 'car_key') {
+            void this.handleToggleMountVehicle();
+            return;
+        }
+
         const facing = this.getFacingTile();
         const candidates: Array<{ x: number; y: number }> = [
             { x: facing.tx, y: facing.ty },
@@ -1118,10 +1129,10 @@ export class WorldScene extends Phaser.Scene {
                 return true;
             }
             if (eqId.includes('axe') && !eqId.includes('pickaxe')) {
-                return !!(ent && (ent.definition_id.includes('tree') || ent.definition_id.includes('stump')));
+                return !!(ent && (ent.definition_id.includes('tree') || ent.definition_id.includes('stump') || ent.definition_id.includes('bamboo') || ent.definition_id.includes('cactus')));
             }
             if (eqId.includes('pickaxe')) {
-                return !!(ent && (ent.definition_id.includes('rock') || ent.definition_id.includes('boulder') || ent.definition_id.includes('iron'))) || tileId === 3;
+                return !!(ent && (ent.definition_id.includes('rock') || ent.definition_id.includes('boulder') || ent.definition_id.includes('iron'))) || tileId === 3 || tileId === 16;
             }
             if (eqId === 'watering_can') {
                 return !!(ent && ent.definition_id.includes('crop') && !ent.state.includes('wet') && !ent.state.includes('2'));
@@ -1133,7 +1144,7 @@ export class WorldScene extends Phaser.Scene {
                 return !ent && tileId === 4;
             }
             if (eqId === 'wood_hoe') {
-                return !ent && tileId === 0;
+                return !ent && (tileId === 0 || (tileId >= 11 && tileId <= 15));
             }
             if (eqId === 'fishing_rod') {
                 return tileId === 1 || tileId === 5;
@@ -1166,7 +1177,14 @@ export class WorldScene extends Phaser.Scene {
                 const nearVeh = this.entityChunks.getNearbyEntities(px, py).find(
                     (e) => e.definition_id.includes('prop.vehicle_') && Math.abs(e.x - px) <= 1 && Math.abs(e.y - py) <= 1
                 );
-                if (nearHorse || nearVeh) {
+                const nearWater = [
+                    [0, -1], [0, 1], [-1, 0], [1, 0],
+                ].some(([dx, dy]) => {
+                    const tid = this.tileRenderer.getTileAt(px + dx, py + dy);
+                    return tid === 1 || tid === 5;
+                });
+                const equippedId = this.ui.getEquippedItem()?.item_id || '';
+                if (nearHorse || nearVeh || equippedId === 'boat_raft' || (nearWater && !this.latestNpcs.some((n) => !n.is_indoors && Math.abs(n.x - px) <= 2 && Math.abs(n.y - py) <= 2))) {
                     void this.handleToggleMountVehicle();
                     return;
                 }

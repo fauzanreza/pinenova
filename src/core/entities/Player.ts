@@ -481,12 +481,12 @@ export class Player {
         this.destPxY = targetPy;
         this.isGliding = true;
         // Scale grace window with current step duration so slow walking NEVER flickers to idle between tiles!
-        this.idleGraceMs = Math.max(150, this.stepDurationMs * 0.92);
+        this.idleGraceMs = Math.max(180, this.stepDurationMs * 1.05);
 
         if (!this.mountedKind) {
             const animKey = this.getWalkAnimKey(direction);
-            // Adjust stride animation cadence smoothly between relaxed Walk and brisk Run!
-            const targetTimeScale = Phaser.Math.Clamp(155 / Math.max(95, this.stepDurationMs), 0.72, 1.48);
+            // Match leg stride cadence cleanly to slow Stardew walking (down to 0.42x) vs brisk running (up to 1.48x)!
+            const targetTimeScale = Phaser.Math.Clamp(155 / Math.max(95, this.stepDurationMs), 0.42, 1.48);
             this.sprite.anims.timeScale = targetTimeScale;
             if (this.sprite.anims.currentAnim?.key !== animKey || !this.sprite.anims.isPlaying) {
                 this.sprite.play(animKey, true);

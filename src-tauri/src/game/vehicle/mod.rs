@@ -47,8 +47,8 @@ pub fn get_profile(kind: &str) -> Option<&'static VehicleProfile> {
 
 pub fn tile_key(tile: TileType) -> &'static str {
     match tile {
-        TileType::Grass => "grass",
-        TileType::Dirt => "dirt",
+        TileType::Grass | TileType::SakuraGrass | TileType::BambooGrass | TileType::SavannaGrass => "grass",
+        TileType::Dirt | TileType::RedClay | TileType::SwampMud => "dirt",
         TileType::Sand => "sand",
         TileType::Road => "road",
         TileType::Asphalt => "asphalt",

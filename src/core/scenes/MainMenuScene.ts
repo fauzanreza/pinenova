@@ -117,7 +117,7 @@ export class MainMenuScene extends Phaser.Scene {
 
         // Subtle studio & version badge at bottom-right
         this.versionText = this.add
-            .text(w - 14, h - 10, "v1.2.0  •  Zan's Studio", {
+            .text(w - 14, h - 10, "v1.2.1  •  Zan's Studio", {
                 fontSize: '12px',
                 fontFamily: '"Pixelify Sans", monospace',
                 color: '#fff5e0',
@@ -237,21 +237,24 @@ export class MainMenuScene extends Phaser.Scene {
     }
 
     private spawnLivingAtmosphere(w: number, h: number) {
+        // Normalize cloud & bird visual scale identically across Desktop & Android aspect ratios!
+        const vpScale = Math.max(0.75, Math.min(1.65, h / 600));
+
         // 5 drifting clouds across the mountain peaks
         const cloudDefs = [
-            { xFrac: 0.12, yFrac: 0.10, scale: 2.3, alpha: 0.52, speed: 9 },
-            { xFrac: 0.45, yFrac: 0.16, scale: 1.7, alpha: 0.44, speed: 6.5 },
-            { xFrac: 0.78, yFrac: 0.08, scale: 2.7, alpha: 0.50, speed: 11 },
-            { xFrac: 0.28, yFrac: 0.24, scale: 1.4, alpha: 0.36, speed: 5.5 },
-            { xFrac: 0.92, yFrac: 0.20, scale: 2.0, alpha: 0.42, speed: 8 },
+            { xFrac: 0.12, yFrac: 0.10, scale: 2.3, alpha: 0.56, speed: 9 },
+            { xFrac: 0.45, yFrac: 0.16, scale: 1.8, alpha: 0.48, speed: 6.5 },
+            { xFrac: 0.78, yFrac: 0.08, scale: 2.7, alpha: 0.54, speed: 11 },
+            { xFrac: 0.28, yFrac: 0.24, scale: 1.5, alpha: 0.40, speed: 5.5 },
+            { xFrac: 0.92, yFrac: 0.20, scale: 2.1, alpha: 0.46, speed: 8 },
         ];
         for (const cd of cloudDefs) {
             const sp = this.add
                 .image(w * cd.xFrac, h * cd.yFrac, 'menu_cloud')
-                .setScale(cd.scale)
+                .setScale(cd.scale * vpScale)
                 .setAlpha(cd.alpha)
                 .setDepth(4);
-            this.clouds.push({ sprite: sp, speed: cd.speed, yFrac: cd.yFrac });
+            this.clouds.push({ sprite: sp, speed: cd.speed * vpScale, yFrac: cd.yFrac });
         }
 
         // 5 peaceful gliding valley birds
@@ -259,12 +262,12 @@ export class MainMenuScene extends Phaser.Scene {
             const yFrac = 0.09 + i * 0.045;
             const sp = this.add
                 .image(w * (0.15 + i * 0.18), h * yFrac, i % 2 === 0 ? 'menu_bird_up' : 'menu_bird_down')
-                .setScale(1.15 + (i % 3) * 0.22)
-                .setAlpha(0.62)
+                .setScale((1.2 + (i % 3) * 0.24) * vpScale)
+                .setAlpha(0.66)
                 .setDepth(6);
             this.birds.push({
                 sprite: sp,
-                speed: 24 + i * 5.5,
+                speed: (24 + i * 5.5) * vpScale,
                 baseYFrac: yFrac,
                 phase: i * 1.4,
                 flapTimer: (i * 0.09) % 0.24,
@@ -272,16 +275,16 @@ export class MainMenuScene extends Phaser.Scene {
             });
         }
 
-        // 14 subtle sunlit golden pollen motes drifting softly upward
-        for (let i = 0; i < 14; i++) {
-            const radius = 1.4 + (i % 3) * 0.7;
+        // 16 subtle sunlit golden pollen motes drifting softly upward
+        for (let i = 0; i < 16; i++) {
+            const radius = (1.5 + (i % 3) * 0.7) * vpScale;
             const dot = this.add
-                .circle(Math.random() * w, Math.random() * h, radius, i % 2 === 0 ? 0xfff3b0 : 0xffffff, 0.4)
+                .circle(Math.random() * w, Math.random() * h, radius, i % 2 === 0 ? 0xfff3b0 : 0xffffff, 0.42)
                 .setDepth(8);
             this.motes.push({
                 sprite: dot,
-                vx: 4 + Math.random() * 8,
-                vy: -(6 + Math.random() * 10),
+                vx: (4 + Math.random() * 8) * vpScale,
+                vy: -(6 + Math.random() * 10) * vpScale,
                 phase: Math.random() * Math.PI * 2,
             });
         }

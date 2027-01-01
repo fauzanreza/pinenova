@@ -16,24 +16,45 @@ pub enum TileType {
     Wall = 8,
     Asphalt = 9,
     Sidewalk = 10,
+    SakuraGrass = 11,
+    BambooGrass = 12,
+    SavannaGrass = 13,
+    RedClay = 14,
+    SwampMud = 15,
+    RedCliff = 16,
 }
 
 impl TileType {
     /// Whether this tile type blocks walking movement.
     pub fn is_walkable(&self) -> bool {
         match self {
-            TileType::Grass => true,
-            TileType::Sand => true,
-            TileType::Dirt => true,
-            TileType::Road => true,
-            TileType::Floor => true,
-            TileType::Asphalt => true,
-            TileType::Sidewalk => true,
-            TileType::Stone => false,
-            TileType::Water => false,
-            TileType::DeepWater => false,
-            TileType::Wall => false,
+            TileType::Grass
+            | TileType::Sand
+            | TileType::Dirt
+            | TileType::Road
+            | TileType::Floor
+            | TileType::Asphalt
+            | TileType::Sidewalk
+            | TileType::SakuraGrass
+            | TileType::BambooGrass
+            | TileType::SavannaGrass
+            | TileType::RedClay
+            | TileType::SwampMud => true,
+            TileType::Stone | TileType::RedCliff | TileType::Water | TileType::DeepWater | TileType::Wall => false,
         }
+    }
+
+    /// Whether a Hoe can till this natural biome turf into farmland Dirt.
+    pub fn is_tillable(&self) -> bool {
+        matches!(
+            self,
+            TileType::Grass
+                | TileType::SakuraGrass
+                | TileType::BambooGrass
+                | TileType::SavannaGrass
+                | TileType::RedClay
+                | TileType::SwampMud
+        )
     }
 
     pub fn from_i32(val: i32) -> Self {
@@ -49,6 +70,12 @@ impl TileType {
             8 => TileType::Wall,
             9 => TileType::Asphalt,
             10 => TileType::Sidewalk,
+            11 => TileType::SakuraGrass,
+            12 => TileType::BambooGrass,
+            13 => TileType::SavannaGrass,
+            14 => TileType::RedClay,
+            15 => TileType::SwampMud,
+            16 => TileType::RedCliff,
             _ => TileType::Grass,
         }
     }

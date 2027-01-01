@@ -2,7 +2,108 @@ import * as Phaser from 'phaser';
 import { DepthManager } from '../rendering/DepthManager';
 import { EntityData } from '../utils/TauriBridge';
 
+function ensureBiomeFloraTextures(scene: Phaser.Scene) {
+    if (scene.textures.exists('bamboo_tall_3')) return;
+
+    const makeTex = (key: string, w: number, h: number, fn: (ctx: CanvasRenderingContext2D) => void) => {
+        const ct = scene.textures.createCanvas(key, w, h);
+        if (!ct) return;
+        const ctx = ct.getContext();
+        ctx.imageSmoothingEnabled = false;
+        fn(ctx);
+        ct.refresh();
+    };
+    const px = (ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, c: string) => {
+        ctx.fillStyle = c;
+        ctx.fillRect(x * 2, y * 2, w * 2, h * 2);
+    };
+
+    // Minecraft-style tall stacked segmented Bamboo stalks (3, 4, and 5 culm segments high!)
+    const drawStalk = (ctx: CanvasRenderingContext2D, ox: number, baseY: number, segs: number, leafSeed: number) => {
+        // Soft ground shadow
+        px(ctx, ox - 2, baseY - 1, 6, 2, 'rgba(18, 46, 24, 0.36)');
+        for (let s = 0; s < segs; s++) {
+            const sy = baseY - (s + 1) * 8;
+            // Outer dark bamboo silhouette
+            px(ctx, ox - 1, sy, 4, 8, '#174520');
+            // Sunlit left & rich jade right culm body
+            px(ctx, ox, sy + 1, 1, 6, '#7ce058');
+            px(ctx, ox + 1, sy + 1, 1, 6, '#3ea847');
+            // Bright horizontal bamboo node ring
+            px(ctx, ox - 1, sy, 4, 1, '#b8f285');
+            px(ctx, ox, sy + 7, 2, 1, '#277030');
+
+            // Fluttering Asian bamboo leaf sprays on upper segments
+            if (s >= 1) {
+                const dir = (s + leafSeed) % 2 === 0 ? 1 : -1;
+                if (dir > 0) {
+                    px(ctx, ox + 2, sy + 2, 4, 1, '#297a34');
+                    px(ctx, ox + 3, sy + 1, 4, 1, '#68cc52');
+                    px(ctx, ox + 4, sy + 3, 3, 1, '#4db546');
+                } else {
+                    px(ctx, ox - 4, sy + 2, 4, 1, '#297a34');
+                    px(ctx, ox - 5, sy + 1, 4, 1, '#68cc52');
+                    px(ctx, ox - 5, sy + 3, 3, 1, '#4db546');
+                }
+            }
+        }
+        // Crown leaf fan at top
+        const topY = baseY - segs * 8;
+        px(ctx, ox - 3, topY - 2, 8, 2, '#5cc94c');
+        px(ctx, ox - 2, topY - 3, 6, 1, '#9be876');
+    };
+
+    makeTex('bamboo_tall_3', 32, 64, (ctx) => {
+        drawStalk(ctx, 7, 31, 3, 0);
+        drawStalk(ctx, 11, 30, 2, 1);
+    });
+    makeTex('bamboo_tall_4', 32, 80, (ctx) => {
+        drawStalk(ctx, 6, 39, 4, 1);
+        drawStalk(ctx, 10, 38, 3, 0);
+    });
+    makeTex('bamboo_tall_5', 32, 96, (ctx) => {
+        drawStalk(ctx, 7, 47, 5, 0);
+        drawStalk(ctx, 11, 46, 4, 1);
+        drawStalk(ctx, 4, 46, 3, 1);
+    });
+
+    // Desert Saguaro Cactus (with ridges & warm pink desert blossom on top!)
+    makeTex('cactus_desert', 32, 48, (ctx) => {
+        px(ctx, 5, 22, 6, 2, 'rgba(72, 48, 20, 0.35)');
+        // Main stem outline & body
+        px(ctx, 6, 5, 4, 18, '#164526');
+        px(ctx, 7, 6, 2, 16, '#399e52');
+        px(ctx, 7, 6, 1, 16, '#62c76e');
+        // Left arm
+        px(ctx, 3, 10, 3, 6, '#164526');
+        px(ctx, 4, 11, 2, 4, '#399e52');
+        px(ctx, 4, 11, 1, 3, '#62c76e');
+        // Right arm
+        px(ctx, 10, 8, 3, 6, '#164526');
+        px(ctx, 10, 9, 2, 4, '#399e52');
+        // Tiny pink desert cactus flower on crown
+        px(ctx, 7, 4, 2, 1, '#ff9ec2');
+        px(ctx, 7, 3, 1, 1, '#ffe394');
+    });
+
+    // Asian Swamp Lotus & Reeds
+    makeTex('swamp_lotus', 32, 32, (ctx) => {
+        px(ctx, 3, 10, 10, 4, '#245e32');
+        px(ctx, 4, 9, 8, 4, '#3b8c48');
+        px(ctx, 6, 8, 4, 2, '#ff9ec2');
+        px(ctx, 7, 7, 2, 2, '#ffd9e8');
+        px(ctx, 7, 8, 2, 1, '#ffe066');
+    });
+}
+
 function resolveEntityTexture(definitionId: string, state: string): string {
+    if (definitionId.includes('bamboo')) {
+        if (state.includes('5')) return 'bamboo_tall_5';
+        if (state.includes('4')) return 'bamboo_tall_4';
+        return 'bamboo_tall_3';
+    }
+    if (definitionId.includes('cactus')) return 'cactus_desert';
+    if (definitionId.includes('lotus')) return 'swamp_lotus';
     if (definitionId.includes('giant_oak')) return 'tree_giant_oak';
     if (definitionId.includes('giant_pine')) return 'tree_giant_pine';
     if (definitionId.includes('cherry')) return 'tree_cherry';
@@ -62,7 +163,7 @@ function resolveEntityTexture(definitionId: string, state: string): string {
 }
 
 function isWalkthroughTexture(key: string): boolean {
-    return key === 'flower_patch' || key === 'fern_tuft' || key === 'mushroom_patch' || key === 'mine_shaft' || key.startsWith('crop_');
+    return key === 'flower_patch' || key === 'fern_tuft' || key === 'mushroom_patch' || key === 'swamp_lotus' || key === 'mine_shaft' || key.startsWith('crop_');
 }
 
 /**
@@ -80,6 +181,7 @@ export class WorldObject {
     private playerNear = false;
 
     constructor(scene: Phaser.Scene, data: EntityData, tileSize: number) {
+        ensureBiomeFloraTextures(scene);
         this.entityId = data.entity_id;
         this.gridX = data.x;
         this.gridY = data.y;

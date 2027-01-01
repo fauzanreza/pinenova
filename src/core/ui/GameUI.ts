@@ -1959,8 +1959,14 @@ export class GameUI {
         6: '#c4a272', // Road
         7: '#b6804e', // Floor
         8: '#a8483a', // Wall
-        9: '#3a3e46', // City Asphalt
+        9: '#3a3e46',  // City Asphalt
         10: '#cbd5e1', // City Sidewalk
+        11: '#7cd95b', // Sakura Meadow
+        12: '#2e7d46', // Bamboo Highlands
+        13: '#c4a64b', // Golden Savanna
+        14: '#c45b35', // Red Canyon Clay
+        15: '#4d4a32', // Emerald Swamp Mud
+        16: '#a8421d', // Red Canyon Mesa Cliff
     };
 
     /** Registers a streamed 16x16 chunk into the sparse infinite minimap cache! */
