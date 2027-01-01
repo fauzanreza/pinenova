@@ -18,11 +18,29 @@ export interface MobileActionCallbacks {
     onMineBomb?: () => void;
 }
 
+/** Crisp monochrome SVG icons styled to match Pinenova's earthy wood-and-parchment theme (Minecraft Bedrock minimalism). */
+const ICONS = {
+    pause: `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1" fill="currentColor"/><rect x="14" y="5" width="4" height="14" rx="1" fill="currentColor"/></svg>`,
+    bag: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 7V6a4 4 0 0 1 8 0v1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><rect x="5" y="7" width="14" height="13" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M5 12h14M10 12v2.5h4V12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+    map: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6.5L9.5 4.5L14.5 6.5L20 4.5V17.5L14.5 19.5L9.5 17.5L4 19.5V6.5Z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/><path d="M9.5 4.5V17.5M14.5 6.5V19.5" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>`,
+    horse: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5l2 2-1.5 2.5L19 13v6h-2.2v-4.2h-5.6V19H9v-5.5l-2.5 1.2L5 12.8l3.2-2.6L11 9.5l3.5-3.5L17 5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/><circle cx="15.8" cy="7.5" r="0.9" fill="currentColor"/></svg>`,
+    torch: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5c2.2 2.2 3.2 4 3.2 5.6a3.2 3.2 0 1 1-6.4 0c0-1.6 1-3.4 3.2-5.6z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/><path d="M10.2 13h3.6l-.8 7.5h-2l-.8-7.5z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/></svg>`,
+    bomb: `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="14" r="6" fill="none" stroke="currentColor" stroke-width="2"/><path d="M14.8 9.2l2.4-2.4M17 4.5l1.5 1M19.5 7l1 .8" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>`,
+    tool: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5c2.2.8 4 2.6 4.8 4.8l-2 1.2c-.6-1.4-1.8-2.6-3.2-3.2l.4-2.8z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/><path d="M14.6 9.4L5.8 18.2a1.3 1.3 0 0 0 1.8 1.8l8.8-8.8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M13 6.2l3.8 3.8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>`,
+    interact: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6.5A2.5 2.5 0 0 1 7.5 4h9A2.5 2.5 0 0 1 19 6.5v6A2.5 2.5 0 0 1 16.5 15H11l-4 3.5V15h-.5A2.5 2.5 0 0 1 5 12.5v-6z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/><circle cx="9.5" cy="9.5" r="1.1" fill="currentColor"/><circle cx="12" cy="9.5" r="1.1" fill="currentColor"/><circle cx="14.5" cy="9.5" r="1.1" fill="currentColor"/></svg>`,
+    ladder: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4v16M16 4v16M8 8h8M8 12h8M8 16h8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>`,
+    door: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 20V5a1.5 1.5 0 0 1 1.5-1.5h7A1.5 1.5 0 0 1 16 5v15M4 20h16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/><circle cx="13" cy="12" r="1.1" fill="currentColor"/></svg>`,
+    up: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7l6.5 8.5h-13L12 7z" fill="currentColor"/></svg>`,
+    down: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 17l-6.5-8.5h13L12 17z" fill="currentColor"/></svg>`,
+    left: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 12l8.5-6.5v13L7 12z" fill="currentColor"/></svg>`,
+    right: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 12l-8.5 6.5v-13L17 12z" fill="currentColor"/></svg>`,
+};
+
 /**
- * MobileControls — Cozy Wood-and-Gold Pinenova-themed multi-touch controller for Android/iOS.
- * - Matches the exact warm wooden HUD, minimap, and hotbar theme.
- * - Adjustable controller scale (`75%`–`165%`, default `125%` = +25% larger & comfortable!).
- * - Switchable Joystick ↔ 4-Way D-Pad inside Settings.
+ * MobileControls — Ultra-clean, minimalist Minecraft Bedrock-inspired touch controls for Android/iOS.
+ * - Pure icon-only monochrome SVG glyphs matched to Pinenova's warm wood-and-parchment palette.
+ * - Translucent semi-transparent silhouettes so the HD-2D world stays open and unobstructed.
+ * - Adjustable controller scale (`75%`–`165%`, default `125%`) + Joystick ↔ D-Pad switch in Settings.
  * - Zero overhead on Desktop (never mounts unless `isMobileDevice()` is true).
  */
 export class MobileControls {
@@ -106,10 +124,9 @@ export class MobileControls {
     -webkit-user-select: none;
     touch-action: none;
     display: none;
-    font-family: "Pixelify Sans", monospace;
 }
 
-/* Unified Pinenova Cozy Wood-and-Gold Top-Center Utility Bar */
+/* Minimalist Translucent Top-Center Utility Bar (Minecraft Bedrock Style) */
 .pn-mob-top-bar {
     position: fixed;
     top: max(6px, env(safe-area-inset-top, 6px));
@@ -117,35 +134,39 @@ export class MobileControls {
     transform: translateX(-50%);
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 5px;
     pointer-events: none;
 }
 .pn-mob-top-btn {
     pointer-events: auto;
-    height: 32px;
-    min-width: 36px;
-    padding: 0 9px;
-    border-radius: 7px;
-    background: linear-gradient(180deg, rgba(92, 58, 33, 0.78) 0%, rgba(56, 34, 18, 0.84) 100%);
-    border: 2px solid #c99a5b;
-    box-shadow: 0 3px 10px rgba(0,0,0,0.42), inset 0 1px 0 rgba(255, 227, 155, 0.35);
-    color: #fff5e6;
-    font-family: "Pixelify Sans", monospace;
-    font-size: 13px;
-    font-weight: 700;
+    width: 34px;
+    height: 30px;
+    padding: 0;
+    border-radius: 6px;
+    background: rgba(44, 29, 17, 0.44);
+    border: 1.5px solid rgba(226, 195, 146, 0.42);
+    backdrop-filter: blur(2px);
+    -webkit-backdrop-filter: blur(2px);
+    color: rgba(248, 237, 218, 0.86);
     display: flex;
     align-items: center;
     justify-content: center;
-    gap: 4px;
     touch-action: none;
+    transition: background 0.08s ease, border-color 0.08s ease, transform 0.08s ease;
+}
+.pn-mob-top-btn svg {
+    width: 17px;
+    height: 17px;
+    filter: drop-shadow(0 1px 1px rgba(0,0,0,0.45));
 }
 .pn-mob-top-btn:active {
-    background: linear-gradient(180deg, rgba(146, 94, 48, 0.92) 0%, rgba(92, 58, 33, 0.94) 100%);
-    border-color: #fde68a;
-    transform: scale(0.94);
+    background: rgba(112, 74, 40, 0.76);
+    border-color: rgba(253, 230, 138, 0.88);
+    color: #fff8e7;
+    transform: scale(0.93);
 }
 
-/* Bottom-Left Cozy Wood-and-Gold Movement Pad (scalable from Settings!) */
+/* Bottom-Left Translucent Movement Pad (scalable from Settings!) */
 .pn-mob-left {
     position: fixed;
     left: max(14px, env(safe-area-inset-left, 14px));
@@ -159,22 +180,23 @@ export class MobileControls {
     width: 112px;
     height: 112px;
     border-radius: 50%;
-    background: radial-gradient(circle, rgba(92, 58, 33, 0.44) 0%, rgba(42, 24, 12, 0.72) 100%);
-    border: 2.5px solid rgba(212, 163, 89, 0.78);
-    box-shadow: 0 6px 18px rgba(0,0,0,0.45), inset 0 0 12px rgba(24, 12, 6, 0.45);
+    background: rgba(44, 29, 17, 0.32);
+    border: 1.5px solid rgba(226, 195, 146, 0.42);
+    backdrop-filter: blur(1.5px);
+    -webkit-backdrop-filter: blur(1.5px);
     touch-action: none;
 }
 .pn-joy-knob {
     position: absolute;
     left: 50%;
     top: 50%;
-    width: 44px;
-    height: 44px;
+    width: 42px;
+    height: 42px;
     border-radius: 50%;
     transform: translate(-50%, -50%);
-    background: radial-gradient(circle at 35% 30%, #fef08a 0%, #c98a3c 68%, #6e3f19 100%);
-    border: 2.5px solid #2b160a;
-    box-shadow: 0 4px 10px rgba(0,0,0,0.52);
+    background: rgba(245, 232, 208, 0.46);
+    border: 1.5px solid rgba(253, 230, 138, 0.62);
+    box-shadow: 0 2px 6px rgba(0,0,0,0.28);
     pointer-events: none;
 }
 .pn-dpad-grid {
@@ -186,30 +208,36 @@ export class MobileControls {
     touch-action: none;
 }
 .pn-dpad-btn {
-    background: linear-gradient(180deg, rgba(92, 58, 33, 0.74) 0%, rgba(56, 34, 18, 0.82) 100%);
-    border: 2px solid rgba(212, 163, 89, 0.8);
-    border-radius: 8px;
-    color: #fff5e6;
-    font-size: 16px;
+    background: rgba(44, 29, 17, 0.42);
+    border: 1.5px solid rgba(226, 195, 146, 0.40);
+    border-radius: 7px;
+    color: rgba(248, 237, 218, 0.80);
     display: flex;
     align-items: center;
     justify-content: center;
-    box-shadow: 0 3px 8px rgba(0,0,0,0.42), inset 0 1px 0 rgba(255, 227, 155, 0.3);
+    backdrop-filter: blur(1.5px);
+    -webkit-backdrop-filter: blur(1.5px);
     pointer-events: none;
 }
+.pn-dpad-btn svg {
+    width: 18px;
+    height: 18px;
+    filter: drop-shadow(0 1px 1px rgba(0,0,0,0.4));
+}
 .pn-dpad-btn.active {
-    background: linear-gradient(180deg, rgba(180, 118, 48, 0.92) 0%, rgba(120, 72, 28, 0.95) 100%);
-    border-color: #fef08a;
+    background: rgba(126, 84, 44, 0.74);
+    border-color: rgba(253, 230, 138, 0.86);
+    color: #fff8e7;
     transform: scale(0.93);
 }
 .pn-dpad-center {
-    border-radius: 50%;
-    background: rgba(42, 24, 12, 0.56);
-    border: 1.5px solid rgba(212, 163, 89, 0.45);
+    border-radius: 7px;
+    background: rgba(44, 29, 17, 0.22);
+    border: 1px solid rgba(226, 195, 146, 0.22);
     pointer-events: none;
 }
 
-/* Bottom-Right Cozy Wood-and-Gold Action Buttons (scalable from Settings!) */
+/* Bottom-Right Minimalist Icon-Only Action Buttons (scalable from Settings!) */
 .pn-mob-right {
     position: fixed;
     right: max(14px, env(safe-area-inset-right, 14px));
@@ -223,38 +251,42 @@ export class MobileControls {
 .pn-mob-act-btn {
     pointer-events: auto;
     border-radius: 50%;
-    background: linear-gradient(180deg, rgba(98, 62, 34, 0.80) 0%, rgba(56, 34, 18, 0.88) 100%);
-    border: 2.5px solid #d4a359;
-    box-shadow: 0 5px 14px rgba(0,0,0,0.48), inset 0 1.5px 0 rgba(255, 227, 155, 0.42);
-    color: #fff5e6;
-    font-family: "Pixelify Sans", monospace;
-    font-weight: 700;
+    background: rgba(44, 29, 17, 0.46);
+    border: 1.5px solid rgba(226, 195, 146, 0.46);
+    backdrop-filter: blur(2px);
+    -webkit-backdrop-filter: blur(2px);
+    color: rgba(248, 237, 218, 0.88);
     display: flex;
-    flex-direction: column;
     align-items: center;
     justify-content: center;
+    padding: 0;
     touch-action: none;
+    transition: background 0.08s ease, border-color 0.08s ease, transform 0.08s ease;
+}
+.pn-mob-act-btn svg {
+    filter: drop-shadow(0 1px 1.5px rgba(0,0,0,0.45));
 }
 .pn-mob-act-btn:active {
-    background: linear-gradient(180deg, rgba(168, 108, 42, 0.94) 0%, rgba(108, 64, 24, 0.96) 100%);
-    border-color: #fef08a;
+    background: rgba(126, 84, 44, 0.78);
+    border-color: rgba(253, 230, 138, 0.90);
+    color: #fff8e7;
     transform: scale(0.92);
 }
 .pn-mob-act-primary {
-    width: 60px;
-    height: 60px;
-    font-size: 22px;
+    width: 58px;
+    height: 58px;
+}
+.pn-mob-act-primary svg {
+    width: 26px;
+    height: 26px;
 }
 .pn-mob-act-secondary {
-    width: 50px;
-    height: 50px;
-    font-size: 18px;
+    width: 48px;
+    height: 48px;
 }
-.pn-mob-act-lbl {
-    font-size: 8.5px;
-    margin-top: -1px;
-    color: #fde68a;
-    text-shadow: 1px 1px 0 #1c0f06;
+.pn-mob-act-secondary svg {
+    width: 21px;
+    height: 21px;
 }
         `;
         document.head.appendChild(this.styleEl);
@@ -281,9 +313,9 @@ export class MobileControls {
         this.dpadWrap = document.createElement('div');
         this.dpadWrap.className = 'pn-dpad-grid';
         this.dpadWrap.innerHTML = `
-            <div></div><div class="pn-dpad-btn" data-dir="north">▲</div><div></div>
-            <div class="pn-dpad-btn" data-dir="west">◀</div><div class="pn-dpad-center"></div><div class="pn-dpad-btn" data-dir="east">▶</div>
-            <div></div><div class="pn-dpad-btn" data-dir="south">▼</div><div></div>
+            <div></div><div class="pn-dpad-btn" data-dir="north">${ICONS.up}</div><div></div>
+            <div class="pn-dpad-btn" data-dir="west">${ICONS.left}</div><div class="pn-dpad-center"></div><div class="pn-dpad-btn" data-dir="east">${ICONS.right}</div>
+            <div></div><div class="pn-dpad-btn" data-dir="south">${ICONS.down}</div><div></div>
         `;
         this.leftWrap.appendChild(this.dpadWrap);
 
@@ -331,10 +363,11 @@ export class MobileControls {
         MobileControls.activeDirs.clear();
     }
 
-    private mkTopBtn(label: string, fn: () => void): HTMLButtonElement {
+    private mkTopBtn(svgIcon: string, ariaLabel: string, fn: () => void): HTMLButtonElement {
         const b = document.createElement('button');
         b.className = 'pn-mob-top-btn';
-        b.textContent = label;
+        b.setAttribute('aria-label', ariaLabel);
+        b.innerHTML = svgIcon;
         b.addEventListener('pointerdown', (e) => {
             e.preventDefault();
             e.stopPropagation();
@@ -352,23 +385,29 @@ export class MobileControls {
         this.topBar.innerHTML = '';
 
         if (this.context === 'mine') {
-            this.topBar.appendChild(this.mkTopBtn('⏸', () => this.callbacks?.onPause?.()));
-            this.topBar.appendChild(this.mkTopBtn('🎒', () => this.callbacks?.onOpenBag?.()));
-            this.topBar.appendChild(this.mkTopBtn('🔥', () => this.callbacks?.onMineTorch?.()));
-            this.topBar.appendChild(this.mkTopBtn('💣', () => this.callbacks?.onMineBomb?.()));
-            this.primaryBtn.innerHTML = '<span>⛏️</span><span class="pn-mob-act-lbl">Gali</span>';
-            this.secondaryBtn.innerHTML = '<span>🕳️</span><span class="pn-mob-act-lbl">Turun</span>';
+            this.topBar.appendChild(this.mkTopBtn(ICONS.pause, 'Pause', () => this.callbacks?.onPause?.()));
+            this.topBar.appendChild(this.mkTopBtn(ICONS.bag, 'Bag', () => this.callbacks?.onOpenBag?.()));
+            this.topBar.appendChild(this.mkTopBtn(ICONS.torch, 'Torch', () => this.callbacks?.onMineTorch?.()));
+            this.topBar.appendChild(this.mkTopBtn(ICONS.bomb, 'Bomb', () => this.callbacks?.onMineBomb?.()));
+            this.primaryBtn.innerHTML = ICONS.tool;
+            this.primaryBtn.setAttribute('aria-label', 'Mine');
+            this.secondaryBtn.innerHTML = ICONS.ladder;
+            this.secondaryBtn.setAttribute('aria-label', 'Descend');
         } else if (this.context === 'interior') {
             // Keep top-center completely clear so house title is never overlapped!
-            this.primaryBtn.innerHTML = '<span>💬</span><span class="pn-mob-act-lbl">Aksi</span>';
-            this.secondaryBtn.innerHTML = '<span>🚪</span><span class="pn-mob-act-lbl">Keluar</span>';
+            this.primaryBtn.innerHTML = ICONS.interact;
+            this.primaryBtn.setAttribute('aria-label', 'Interact');
+            this.secondaryBtn.innerHTML = ICONS.door;
+            this.secondaryBtn.setAttribute('aria-label', 'Exit');
         } else {
-            this.topBar.appendChild(this.mkTopBtn('⏸', () => this.callbacks?.onPause?.()));
-            this.topBar.appendChild(this.mkTopBtn('🎒', () => this.callbacks?.onOpenBag?.()));
-            this.topBar.appendChild(this.mkTopBtn('🗺️', () => this.callbacks?.onToggleMap?.()));
-            this.topBar.appendChild(this.mkTopBtn('🐎', () => this.callbacks?.onToggleMount?.()));
-            this.primaryBtn.innerHTML = '<span>⛏️</span><span class="pn-mob-act-lbl">Alat</span>';
-            this.secondaryBtn.innerHTML = '<span>💬</span><span class="pn-mob-act-lbl">Aksi</span>';
+            this.topBar.appendChild(this.mkTopBtn(ICONS.pause, 'Pause', () => this.callbacks?.onPause?.()));
+            this.topBar.appendChild(this.mkTopBtn(ICONS.bag, 'Bag', () => this.callbacks?.onOpenBag?.()));
+            this.topBar.appendChild(this.mkTopBtn(ICONS.map, 'Map', () => this.callbacks?.onToggleMap?.()));
+            this.topBar.appendChild(this.mkTopBtn(ICONS.horse, 'Mount', () => this.callbacks?.onToggleMount?.()));
+            this.primaryBtn.innerHTML = ICONS.tool;
+            this.primaryBtn.setAttribute('aria-label', 'Use Tool');
+            this.secondaryBtn.innerHTML = ICONS.interact;
+            this.secondaryBtn.setAttribute('aria-label', 'Interact');
         }
     }
 

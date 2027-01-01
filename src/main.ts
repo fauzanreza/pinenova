@@ -1,5 +1,6 @@
 import * as Phaser from 'phaser';
 import { BootScene } from './core/scenes/BootScene';
+import { SplashScene } from './core/scenes/SplashScene';
 import { MainMenuScene } from './core/scenes/MainMenuScene';
 import { CreateWorldScene } from './core/scenes/CreateWorldScene';
 import { LoadWorldScene } from './core/scenes/LoadWorldScene';
@@ -29,7 +30,7 @@ const config: Phaser.Types.Core.GameConfig = {
     height: 600,
     parent: 'game-container',
     backgroundColor: '#111111',
-    scene: [BootScene, MainMenuScene, LoadWorldScene, CreateWorldScene, PreloadScene, IntroScene, WorldScene, InteriorScene, MineScene, WeddingScene, RomanceScene, PauseMenuScene],
+    scene: [BootScene, SplashScene, MainMenuScene, LoadWorldScene, CreateWorldScene, PreloadScene, IntroScene, WorldScene, InteriorScene, MineScene, WeddingScene, RomanceScene, PauseMenuScene],
     physics: {
         default: 'arcade',
         arcade: {

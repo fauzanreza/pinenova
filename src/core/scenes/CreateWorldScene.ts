@@ -1,6 +1,7 @@
 import * as Phaser from 'phaser';
 import { TauriBridge } from '../utils/TauriBridge';
 import { SoundFX } from '../utils/SoundFX';
+import { CozyMenuUI } from '../ui/CozyMenuUI';
 
 export class CreateWorldScene extends Phaser.Scene {
     private worldName: string = 'New World';
@@ -66,17 +67,13 @@ export class CreateWorldScene extends Phaser.Scene {
         const w = this.cameras.main.width;
         const h = this.cameras.main.height;
 
-        this.bgImage = this.add.image(w / 2, h / 2, 'menu_bg').setScrollFactor(0).setTint(0xcccccc);
+        this.bgImage = this.add.image(w / 2, h / 2, 'menu_bg').setScrollFactor(0).setTint(0xf2eadf);
         this.rootContainer = this.add.container(w / 2, h / 2);
 
-        const panelGraphics = this.add.graphics();
-        panelGraphics.fillStyle(0x000000, 0.80);
-        panelGraphics.fillRoundedRect(-320, -286, 640, 572, 20);
+        const panelGraphics = CozyMenuUI.createWoodPanel(this, 0, 0, 650, 580, { style: 'walnut', radius: 16 });
         this.rootContainer.add(panelGraphics);
 
-        const title = this.add.text(0, -254, 'CREATE NEW WORLD', {
-            fontSize: '34px', fontFamily: '"Pixelify Sans", monospace', color: '#44ff44', fontStyle: 'bold'
-        }).setOrigin(0.5);
+        const title = CozyMenuUI.createSectionHeader(this, 0, -250, 'CREATE NEW WORLD', 360, '26px');
 
         this.errorText = this.add.text(0, -220, '', {
             fontSize: '15px', fontFamily: '"Pixelify Sans", monospace', color: '#ff4444'
@@ -174,47 +171,55 @@ export class CreateWorldScene extends Phaser.Scene {
         this.structureText.on('pointerdown', nextStruct);
 
         // 5. Cancel & Generate Buttons (always 100% visible!)
-        const cancelBtn = this.add.text(-115, 222, 'Cancel', {
-            fontSize: '24px', fontFamily: 'monospace', color: '#ff4444', backgroundColor: '#333333', padding: { x: 24, y: 10 }
-        }).setOrigin(0.5).setInteractive({ useHandCursor: true });
-        cancelBtn.on('pointerdown', () => {
-            if (!this.isCustomSizeOverlayActive) this.scene.start('MainMenuScene');
+        const cancelHandle = CozyMenuUI.createButton(this, -125, 224, 'Cancel', {
+            width: 190,
+            height: 46,
+            fontSize: '21px',
+            variant: 'crimson',
+            onClick: () => {
+                if (!this.isCustomSizeOverlayActive) this.scene.start('MainMenuScene');
+            },
         });
+        const cancelBtn = cancelHandle.container;
 
-        const genBtn = this.add.text(115, 222, 'Generate', {
-            fontSize: '24px', fontFamily: 'monospace', color: '#ffffff', backgroundColor: '#22aa22', padding: { x: 24, y: 10 }
-        }).setOrigin(0.5).setInteractive({ useHandCursor: true });
+        let isGenerating = false;
+        const genHandle = CozyMenuUI.createButton(this, 125, 224, 'Generate', {
+            width: 210,
+            height: 46,
+            fontSize: '22px',
+            variant: 'pine',
+            onClick: async () => {
+                if (this.isCustomSizeOverlayActive || isGenerating) return;
+                if (this.worldName.trim().length === 0) {
+                    this.errorText.setText('Please enter a valid world name!');
+                    return;
+                }
+                if (this.sizes[this.sizeIndex].isCustom && this.sizes[this.sizeIndex].label === 'Custom (Click to set)') {
+                    this.errorText.setText('Please configure your custom size first!');
+                    return;
+                }
+                isGenerating = true;
+                this.errorText.setText('');
+                genHandle.setLabel('Generating...');
 
-        genBtn.on('pointerdown', async () => {
-            if (this.isCustomSizeOverlayActive) return;
-            if (this.worldName.trim().length === 0) {
-                this.errorText.setText('Please enter a valid world name!');
-                return;
-            }
-            if (this.sizes[this.sizeIndex].isCustom && this.sizes[this.sizeIndex].label === 'Custom (Click to set)') {
-                this.errorText.setText('Please configure your custom size first!');
-                return;
-            }
-            this.errorText.setText('');
-            genBtn.setText('Generating...');
-            genBtn.setStyle({ backgroundColor: '#555555' });
-
-            try {
-                const s = this.sizes[this.sizeIndex];
-                const t = this.terrains[this.terrainIndex];
-                const st = this.structures[this.structureIndex].id;
-                const gm = this.modes[this.modeIndex].id;
-                await TauriBridge.createWorld(this.worldName.trim(), s.w, s.h, t, st, gm);
-                this.registry.set('playIntro', true);
-                this.registry.set('introStructureType', st);
-                this.scene.start('PreloadScene');
-            } catch (err) {
-                console.error('Failed to create world:', err);
-                this.errorText.setText('Error: ' + err);
-                genBtn.setText('Generate');
-                genBtn.setStyle({ backgroundColor: '#22aa22' });
-            }
+                try {
+                    const s = this.sizes[this.sizeIndex];
+                    const t = this.terrains[this.terrainIndex];
+                    const st = this.structures[this.structureIndex].id;
+                    const gm = this.modes[this.modeIndex].id;
+                    await TauriBridge.createWorld(this.worldName.trim(), s.w, s.h, t, st, gm);
+                    this.registry.set('playIntro', true);
+                    this.registry.set('introStructureType', st);
+                    this.scene.start('PreloadScene');
+                } catch (err) {
+                    console.error('Failed to create world:', err);
+                    this.errorText.setText('Error: ' + err);
+                    genHandle.setLabel('Generate');
+                    isGenerating = false;
+                }
+            },
         });
+        const genBtn = genHandle.container;
 
         // Custom Size Overlay (inside rootContainer so it scales cleanly too!)
         const customOverlay = this.add.container(0, 0).setVisible(false).setDepth(100);

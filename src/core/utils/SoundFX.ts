@@ -465,4 +465,13 @@ export class SoundFX {
             this.tone(wf, wf * 1.18, 0.09, 'sine', 0.010, 0);
         }
     }
+
+    /** Warm 16-bit cozy chime for the Zan's Studio intro splash screen. */
+    static playStudioJingle() {
+        // Gentle C5 -> E5 -> G5 -> C6 music-box arpeggio with warm hall reverb
+        this.tone(523.25, 523.25, 0.24, 'triangle', 0.09, 0.0, 0, 0.55);
+        this.tone(659.25, 659.25, 0.26, 'triangle', 0.09, 0.11, 0, 0.6);
+        this.tone(783.99, 783.99, 0.30, 'triangle', 0.09, 0.22, 0, 0.65);
+        this.tone(1046.5, 1046.5, 0.52, 'sine', 0.08, 0.34, 0, 0.8);
+    }
 }

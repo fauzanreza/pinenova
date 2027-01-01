@@ -1,6 +1,7 @@
 import * as Phaser from 'phaser';
 import { TauriBridge, WorldMetadata } from '../utils/TauriBridge';
 import { SoundFX } from '../utils/SoundFX';
+import { CozyMenuUI, CozyButtonVariant } from '../ui/CozyMenuUI';
 import bgImg from '../../assets/backgrounds/background.jpeg';
 
 export class LoadWorldScene extends Phaser.Scene {
@@ -20,28 +21,9 @@ export class LoadWorldScene extends Phaser.Scene {
         super({ key: 'LoadWorldScene' });
     }
 
-    private createButton(x: number, y: number, text: string, bgColor: number, textColor: string, width: number, height: number, fontSize: string, onClick: () => void): Phaser.GameObjects.Container {
-        const btnContainer = this.add.container(x, y);
-        
-        const bgGraphics = this.add.graphics();
-        bgGraphics.fillStyle(bgColor, 1.0);
-        bgGraphics.fillRoundedRect(-width/2, -height/2, width, height, height * 0.25);
-        
-        const bgInput = this.add.rectangle(0, 0, width, height, 0x000000, 0).setInteractive({ useHandCursor: true });
-        bgInput.on('pointerdown', (ptr: Phaser.Input.Pointer) => {
-            ptr.event.stopPropagation();
-            onClick();
-        });
-        
-        bgInput.on('pointerover', () => { bgGraphics.alpha = 0.8; });
-        bgInput.on('pointerout', () => { bgGraphics.alpha = 1.0; });
-
-        const btnText = this.add.text(0, 0, text, {
-            fontSize, fontFamily: '"Pixelify Sans", monospace', color: textColor, fontStyle: 'bold'
-        }).setOrigin(0.5);
-
-        btnContainer.add([bgGraphics, bgInput, btnText]);
-        return btnContainer;
+    private createButton(x: number, y: number, text: string, _bgColor: number, textColor: string, width: number, height: number, fontSize: string, onClick: () => void): Phaser.GameObjects.Container {
+        const variant: CozyButtonVariant = textColor === '#ff4444' ? 'crimson' : 'wood';
+        return CozyMenuUI.createButton(this, x, y, text, { width, height, fontSize, variant, onClick }).container;
     }
 
     preload() {
@@ -63,9 +45,7 @@ export class LoadWorldScene extends Phaser.Scene {
         this.rootContainer = this.add.container(cx, cy);
         this.applyLoadFit(this.cameras.main.width, this.cameras.main.height);
 
-        const title = this.add.text(0, -220, 'LOAD WORLD', {
-            fontSize: '48px', fontFamily: '"Pixelify Sans", monospace', color: '#ffffff', fontStyle: 'bold'
-        }).setOrigin(0.5);
+        const title = CozyMenuUI.createSectionHeader(this, 0, -220, 'LOAD WORLD', 320, '28px');
 
         this.worldsContainer = this.add.container(0, -120);
         
@@ -115,9 +95,7 @@ export class LoadWorldScene extends Phaser.Scene {
             
             let y = 0;
             for (const world of this.worlds) {
-                const bgGraphics = this.add.graphics();
-                bgGraphics.fillStyle(0x111111, 0.7);
-                bgGraphics.fillRoundedRect(-325, y - 45, 650, 90, 25);
+                const bgGraphics = CozyMenuUI.createWoodPanel(this, 0, y, 656, 88, { style: 'walnut', radius: 14, alpha: 0.92 });
                 
                 const bg = this.add.rectangle(0, y, 650, 90, 0x000000, 0).setInteractive({ useHandCursor: true });
                 const nameText = this.add.text(-290, y - 20, world.name, {
