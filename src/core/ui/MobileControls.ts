@@ -2,10 +2,9 @@ import {
     getMobileControlStyle,
     isMobileDevice,
     onMobileSettingsChange,
-    toggleMobileControlStyle,
 } from '../utils/Platform';
 
-export type MobileSceneContext = 'world' | 'mine' | 'hidden';
+export type MobileSceneContext = 'world' | 'mine' | 'interior' | 'hidden';
 
 export interface MobileActionCallbacks {
     onPrimaryAction: () => void;
@@ -18,29 +17,25 @@ export interface MobileActionCallbacks {
 }
 
 /**
- * MobileControls — Auto-detected, multi-touch ergonomic controller for Android / iOS.
- * - Supports instant switching between Virtual Analog Joystick and 4-Way D-Pad (persisted).
- * - Multi-touch safe: walk with left thumb while tapping objects/NPCs or action buttons with right thumb!
+ * MobileControls — Minimalist Minecraft-Bedrock-style translucent gray touch GUI for Android/iOS.
+ * - Top-Center compact translucent gray bar: Pause [⏸], Tas [🎒], Peta [🗺️] (or Obor/Bom in Mine).
+ * - Bottom-Left clean translucent Joystick OR 4-Way D-Pad (switched inside Settings!).
+ * - Bottom-Right compact translucent Action buttons (Primary + Secondary).
  * - Zero overhead on Desktop (never mounts unless `isMobileDevice()` is true).
  */
 export class MobileControls {
-    /** Live directional input read by WorldScene & MineScene in O(1) */
     public static activeDirs: Set<'north' | 'south' | 'east' | 'west'> = new Set();
-    /** True while player is holding the Primary Action button (enables continuous mining!) */
     public static holdingPrimary: boolean = false;
 
     private static instance: MobileControls | null = null;
     private root!: HTMLDivElement;
     private styleEl!: HTMLStyleElement;
+    private topBar!: HTMLDivElement;
     private joyWrap!: HTMLDivElement;
     private joyKnob!: HTMLDivElement;
     private dpadWrap!: HTMLDivElement;
-    private switchBtn!: HTMLButtonElement;
-    private rightCluster!: HTMLDivElement;
     private primaryBtn!: HTMLButtonElement;
     private secondaryBtn!: HTMLButtonElement;
-    private extraBtnA!: HTMLButtonElement;
-    private extraBtnB!: HTMLButtonElement;
 
     private context: MobileSceneContext = 'hidden';
     private callbacks: MobileActionCallbacks | null = null;
@@ -109,160 +104,143 @@ export class MobileControls {
     display: none;
     font-family: "Pixelify Sans", monospace;
 }
-.pn-mob-left {
+
+/* Minecraft-Bedrock-style Top-Center Translucent Gray Bar */
+.pn-mob-top-bar {
     position: fixed;
-    left: max(14px, env(safe-area-inset-left, 14px));
-    bottom: max(16px, env(safe-area-inset-bottom, 16px));
+    top: max(6px, env(safe-area-inset-top, 6px));
+    left: 50%;
+    transform: translateX(-50%);
     display: flex;
-    flex-direction: column;
     align-items: center;
-    gap: 8px;
+    gap: 6px;
     pointer-events: none;
 }
-.pn-mob-switch {
+.pn-mob-top-btn {
     pointer-events: auto;
-    background: rgba(42, 26, 15, 0.78);
-    border: 2px solid #d4a359;
-    border-radius: 999px;
-    color: #fde68a;
+    height: 30px;
+    min-width: 34px;
+    padding: 0 9px;
+    border-radius: 6px;
+    background: rgba(34, 38, 46, 0.52);
+    border: 1.5px solid rgba(255, 255, 255, 0.28);
+    color: rgba(255, 255, 255, 0.92);
     font-family: "Pixelify Sans", monospace;
-    font-size: 11px;
+    font-size: 13px;
     font-weight: 700;
-    padding: 3px 10px;
-    box-shadow: 0 3px 10px rgba(0,0,0,0.45);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
     touch-action: none;
 }
-.pn-mob-switch:active { transform: scale(0.94); }
+.pn-mob-top-btn:active {
+    background: rgba(255, 255, 255, 0.28);
+    transform: scale(0.94);
+}
 
-/* Virtual Analog Joystick */
+/* Bottom-Left Minimal Translucent Movement Pad */
+.pn-mob-left {
+    position: fixed;
+    left: max(12px, env(safe-area-inset-left, 12px));
+    bottom: max(12px, env(safe-area-inset-bottom, 12px));
+    pointer-events: none;
+}
 .pn-joy-base {
     pointer-events: auto;
     position: relative;
-    width: 122px;
-    height: 122px;
+    width: 104px;
+    height: 104px;
     border-radius: 50%;
-    background: radial-gradient(circle, rgba(58, 36, 20, 0.42) 0%, rgba(28, 17, 10, 0.68) 100%);
-    border: 2.5px solid rgba(234, 179, 8, 0.62);
-    box-shadow: 0 6px 20px rgba(0,0,0,0.48), inset 0 0 14px rgba(0,0,0,0.35);
+    background: rgba(34, 38, 46, 0.36);
+    border: 2px solid rgba(255, 255, 255, 0.28);
     touch-action: none;
 }
 .pn-joy-knob {
     position: absolute;
     left: 50%;
     top: 50%;
-    width: 48px;
-    height: 48px;
+    width: 40px;
+    height: 40px;
     border-radius: 50%;
     transform: translate(-50%, -50%);
-    background: radial-gradient(circle at 35% 30%, #fef08a 0%, #d97706 68%, #78350f 100%);
-    border: 2.5px solid #2b160a;
-    box-shadow: 0 4px 12px rgba(0,0,0,0.55);
+    background: rgba(226, 232, 240, 0.62);
+    border: 2px solid rgba(255, 255, 255, 0.45);
     pointer-events: none;
 }
-
-/* Classic 4-Way D-Pad */
 .pn-dpad-grid {
     pointer-events: auto;
     display: grid;
-    grid-template-columns: repeat(3, 44px);
-    grid-template-rows: repeat(3, 44px);
+    grid-template-columns: repeat(3, 38px);
+    grid-template-rows: repeat(3, 38px);
     gap: 3px;
     touch-action: none;
 }
 .pn-dpad-btn {
-    background: rgba(42, 26, 15, 0.72);
-    border: 2px solid rgba(234, 179, 8, 0.65);
-    border-radius: 10px;
-    color: #fef3c7;
-    font-size: 18px;
+    background: rgba(34, 38, 46, 0.46);
+    border: 1.5px solid rgba(255, 255, 255, 0.30);
+    border-radius: 7px;
+    color: rgba(255, 255, 255, 0.88);
+    font-size: 15px;
     display: flex;
     align-items: center;
     justify-content: center;
-    box-shadow: 0 4px 10px rgba(0,0,0,0.42);
     pointer-events: none;
 }
 .pn-dpad-btn.active {
-    background: rgba(217, 119, 6, 0.85);
-    border-color: #fef08a;
+    background: rgba(255, 255, 255, 0.32);
+    border-color: rgba(255, 255, 255, 0.72);
     transform: scale(0.93);
 }
 .pn-dpad-center {
     border-radius: 50%;
-    background: rgba(28, 17, 10, 0.52);
-    border: 2px solid rgba(212, 163, 89, 0.35);
+    background: rgba(34, 38, 46, 0.26);
+    border: 1px solid rgba(255, 255, 255, 0.16);
     pointer-events: none;
 }
 
-/* Right Action Cluster */
+/* Bottom-Right Minimal Translucent Gray Action Buttons */
 .pn-mob-right {
     position: fixed;
-    right: max(14px, env(safe-area-inset-right, 14px));
-    bottom: max(16px, env(safe-area-inset-bottom, 16px));
-    display: flex;
-    flex-direction: column;
-    align-items: flex-end;
-    gap: 10px;
-    pointer-events: none;
-}
-.pn-mob-mini-row {
-    display: flex;
-    gap: 7px;
-    pointer-events: none;
-}
-.pn-mob-mini-btn {
-    pointer-events: auto;
-    width: 40px;
-    height: 40px;
-    border-radius: 11px;
-    background: rgba(34, 22, 14, 0.78);
-    border: 2px solid #d4a359;
-    color: #fef3c7;
-    font-size: 17px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    box-shadow: 0 4px 12px rgba(0,0,0,0.45);
-    touch-action: none;
-}
-.pn-mob-mini-btn:active { transform: scale(0.92); background: rgba(180, 83, 9, 0.85); }
-
-.pn-mob-act-row {
+    right: max(12px, env(safe-area-inset-right, 12px));
+    bottom: max(14px, env(safe-area-inset-bottom, 14px));
     display: flex;
     align-items: flex-end;
-    gap: 10px;
+    gap: 8px;
     pointer-events: none;
 }
 .pn-mob-act-btn {
     pointer-events: auto;
     border-radius: 50%;
-    border: 2.5px solid #fef08a;
-    color: #fff;
+    background: rgba(34, 38, 46, 0.48);
+    border: 2px solid rgba(255, 255, 255, 0.34);
+    color: rgba(255, 255, 255, 0.94);
     font-family: "Pixelify Sans", monospace;
     font-weight: 700;
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    box-shadow: 0 6px 16px rgba(0,0,0,0.52);
     touch-action: none;
 }
-.pn-mob-act-btn:active { transform: scale(0.92); }
+.pn-mob-act-btn:active {
+    background: rgba(255, 255, 255, 0.28);
+    transform: scale(0.92);
+}
 .pn-mob-act-primary {
-    width: 68px;
-    height: 68px;
-    font-size: 24px;
-    background: radial-gradient(circle at 30% 25%, #f59e0b 0%, #b45309 80%);
+    width: 58px;
+    height: 58px;
+    font-size: 21px;
 }
 .pn-mob-act-secondary {
-    width: 56px;
-    height: 56px;
-    font-size: 20px;
-    background: radial-gradient(circle at 30% 25%, #38bdf8 0%, #0369a1 85%);
+    width: 48px;
+    height: 48px;
+    font-size: 18px;
 }
 .pn-mob-act-lbl {
-    font-size: 9px;
-    margin-top: -2px;
-    text-shadow: 1px 1px 0 #000;
+    font-size: 8.5px;
+    margin-top: -1px;
+    opacity: 0.9;
 }
         `;
         document.head.appendChild(this.styleEl);
@@ -272,18 +250,14 @@ export class MobileControls {
         this.root = document.createElement('div');
         this.root.id = 'pn-mobile-root';
 
-        // Left side: Switch pill + Joystick / D-Pad
+        // Top-Center Minecraft-style translucent gray bar
+        this.topBar = document.createElement('div');
+        this.topBar.className = 'pn-mob-top-bar';
+        this.root.appendChild(this.topBar);
+
+        // Bottom-Left: Joystick / D-Pad (clean, no clutter!)
         const left = document.createElement('div');
         left.className = 'pn-mob-left';
-
-        this.switchBtn = document.createElement('button');
-        this.switchBtn.className = 'pn-mob-switch';
-        this.switchBtn.addEventListener('pointerdown', (e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            toggleMobileControlStyle();
-        });
-        left.appendChild(this.switchBtn);
 
         this.joyWrap = document.createElement('div');
         this.joyWrap.className = 'pn-joy-base';
@@ -301,53 +275,12 @@ export class MobileControls {
         `;
         left.appendChild(this.dpadWrap);
 
-        // Right side: Mini utilities + Primary & Secondary action buttons
-        this.rightCluster = document.createElement('div');
-        this.rightCluster.className = 'pn-mob-right';
-
-        const miniRow = document.createElement('div');
-        miniRow.className = 'pn-mob-mini-row';
-
-        this.extraBtnA = document.createElement('button');
-        this.extraBtnA.className = 'pn-mob-mini-btn';
-        this.extraBtnA.textContent = '🗺️';
-        this.extraBtnA.addEventListener('pointerdown', (e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            if (this.context === 'mine') this.callbacks?.onMineTorch?.();
-            else this.callbacks?.onToggleMap?.();
-        });
-
-        this.extraBtnB = document.createElement('button');
-        this.extraBtnB.className = 'pn-mob-mini-btn';
-        this.extraBtnB.textContent = '🎒';
-        this.extraBtnB.addEventListener('pointerdown', (e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            if (this.context === 'mine') this.callbacks?.onMineBomb?.();
-            else this.callbacks?.onOpenBag?.();
-        });
-
-        const pauseBtn = document.createElement('button');
-        pauseBtn.className = 'pn-mob-mini-btn';
-        pauseBtn.textContent = '⏸';
-        pauseBtn.addEventListener('pointerdown', (e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            this.callbacks?.onPause?.();
-        });
-
-        miniRow.appendChild(this.extraBtnA);
-        miniRow.appendChild(this.extraBtnB);
-        miniRow.appendChild(pauseBtn);
-        this.rightCluster.appendChild(miniRow);
-
-        const actRow = document.createElement('div');
-        actRow.className = 'pn-mob-act-row';
+        // Bottom-Right: Compact translucent gray action buttons
+        const right = document.createElement('div');
+        right.className = 'pn-mob-right';
 
         this.secondaryBtn = document.createElement('button');
         this.secondaryBtn.className = 'pn-mob-act-btn pn-mob-act-secondary';
-        this.secondaryBtn.innerHTML = '<span>💬</span><span class="pn-mob-act-lbl">Aksi</span>';
         this.secondaryBtn.addEventListener('pointerdown', (e) => {
             e.preventDefault();
             e.stopPropagation();
@@ -356,7 +289,6 @@ export class MobileControls {
 
         this.primaryBtn = document.createElement('button');
         this.primaryBtn.className = 'pn-mob-act-btn pn-mob-act-primary';
-        this.primaryBtn.innerHTML = '<span>⛏️</span><span class="pn-mob-act-lbl">Alat</span>';
         this.primaryBtn.addEventListener('pointerdown', (e) => {
             e.preventDefault();
             e.stopPropagation();
@@ -370,12 +302,11 @@ export class MobileControls {
         this.primaryBtn.addEventListener('pointercancel', releasePrimary);
         this.primaryBtn.addEventListener('pointerleave', releasePrimary);
 
-        actRow.appendChild(this.secondaryBtn);
-        actRow.appendChild(this.primaryBtn);
-        this.rightCluster.appendChild(actRow);
+        right.appendChild(this.secondaryBtn);
+        right.appendChild(this.primaryBtn);
 
         this.root.appendChild(left);
-        this.root.appendChild(this.rightCluster);
+        this.root.appendChild(right);
         document.body.appendChild(this.root);
     }
 
@@ -383,8 +314,19 @@ export class MobileControls {
         const style = getMobileControlStyle();
         this.joyWrap.style.display = style === 'joystick' ? 'block' : 'none';
         this.dpadWrap.style.display = style === 'dpad' ? 'grid' : 'none';
-        this.switchBtn.textContent = style === 'joystick' ? '🕹️ Joystick ⇄' : '✚ Panah ⇄';
         MobileControls.activeDirs.clear();
+    }
+
+    private mkTopBtn(label: string, fn: () => void): HTMLButtonElement {
+        const b = document.createElement('button');
+        b.className = 'pn-mob-top-btn';
+        b.textContent = label;
+        b.addEventListener('pointerdown', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            fn();
+        });
+        return b;
     }
 
     private syncContextUI() {
@@ -393,22 +335,31 @@ export class MobileControls {
             return;
         }
         this.root.style.display = 'block';
+        this.topBar.innerHTML = '';
+
         if (this.context === 'mine') {
+            this.topBar.appendChild(this.mkTopBtn('⏸', () => this.callbacks?.onPause?.()));
+            this.topBar.appendChild(this.mkTopBtn('🎒', () => this.callbacks?.onOpenBag?.()));
+            this.topBar.appendChild(this.mkTopBtn('🔥', () => this.callbacks?.onMineTorch?.()));
+            this.topBar.appendChild(this.mkTopBtn('💣', () => this.callbacks?.onMineBomb?.()));
             this.primaryBtn.innerHTML = '<span>⛏️</span><span class="pn-mob-act-lbl">Gali</span>';
             this.secondaryBtn.innerHTML = '<span>🕳️</span><span class="pn-mob-act-lbl">Turun</span>';
-            this.extraBtnA.textContent = '🔥';
-            this.extraBtnB.textContent = '💣';
+        } else if (this.context === 'interior') {
+            this.topBar.appendChild(this.mkTopBtn('🚪 Keluar', () => this.callbacks?.onPause?.()));
+            this.primaryBtn.innerHTML = '<span>💬</span><span class="pn-mob-act-lbl">Aksi</span>';
+            this.secondaryBtn.innerHTML = '<span>🚪</span><span class="pn-mob-act-lbl">Keluar</span>';
         } else {
+            this.topBar.appendChild(this.mkTopBtn('⏸', () => this.callbacks?.onPause?.()));
+            this.topBar.appendChild(this.mkTopBtn('🎒', () => this.callbacks?.onOpenBag?.()));
+            this.topBar.appendChild(this.mkTopBtn('🗺️', () => this.callbacks?.onToggleMap?.()));
             this.primaryBtn.innerHTML = '<span>⛏️</span><span class="pn-mob-act-lbl">Alat</span>';
-            this.secondaryBtn.innerHTML = '<span>💬</span><span class="pn-mob-act-lbl">Interaksi</span>';
-            this.extraBtnA.textContent = '🗺️';
-            this.extraBtnB.textContent = '🎒';
+            this.secondaryBtn.innerHTML = '<span>💬</span><span class="pn-mob-act-lbl">Aksi</span>';
         }
     }
 
     private bindJoystick() {
-        const maxR = 42;
-        const deadZone = 13;
+        const maxR = 36;
+        const deadZone = 11;
 
         const updateFromEvent = (e: PointerEvent) => {
             const rect = this.joyWrap.getBoundingClientRect();
@@ -442,11 +393,7 @@ export class MobileControls {
             e.preventDefault();
             e.stopPropagation();
             this.joyPointerId = e.pointerId;
-            try {
-                this.joyWrap.setPointerCapture(e.pointerId);
-            } catch {
-                // ignore
-            }
+            try { this.joyWrap.setPointerCapture(e.pointerId); } catch {}
             updateFromEvent(e);
         });
         this.joyWrap.addEventListener('pointermove', (e) => {
@@ -468,7 +415,7 @@ export class MobileControls {
             const rx = e.clientX - rect.left - rect.width / 2;
             const ry = e.clientY - rect.top - rect.height / 2;
             MobileControls.activeDirs.clear();
-            if (Math.hypot(rx, ry) >= 12) {
+            if (Math.hypot(rx, ry) >= 10) {
                 if (Math.abs(rx) > Math.abs(ry) * 1.45) {
                     MobileControls.activeDirs.add(rx > 0 ? 'east' : 'west');
                 } else if (Math.abs(ry) > Math.abs(rx) * 1.45) {
@@ -494,11 +441,7 @@ export class MobileControls {
             e.preventDefault();
             e.stopPropagation();
             this.dpadPointerId = e.pointerId;
-            try {
-                this.dpadWrap.setPointerCapture(e.pointerId);
-            } catch {
-                // ignore
-            }
+            try { this.dpadWrap.setPointerCapture(e.pointerId); } catch {}
             updateDpad(e);
         });
         this.dpadWrap.addEventListener('pointermove', (e) => {

@@ -1,7 +1,7 @@
 import * as Phaser from 'phaser';
 import { TauriBridge } from '../utils/TauriBridge';
 import { getUiScale, setUiScale } from '../ui/GameUI';
-import { getMobileControlStyle, toggleMobileControlStyle } from '../utils/Platform';
+import { getMobileControlStyle, isMobileDevice, toggleMobileControlStyle } from '../utils/Platform';
 import { SoundFX } from '../utils/SoundFX';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 
@@ -150,7 +150,7 @@ export class PauseMenuScene extends Phaser.Scene {
             fontSize: '18px', fontFamily: 'monospace', color: '#aaaaaa'
         }).setOrigin(0.5);
 
-        let currentZoom = this.registry.get('cameraZoom') || 2.0;
+        let currentZoom = this.registry.get('cameraZoom') || (isMobileDevice() ? 1.5 : 2.0);
         const zoomText = this.add.text(0, 50, `${Math.round(currentZoom * 100)}%`, {
             fontSize: '20px', fontFamily: 'monospace', color: '#44ff44', backgroundColor: '#222222', padding: { x: 10, y: 5 }
         }).setOrigin(0.5).setInteractive({ useHandCursor: true });

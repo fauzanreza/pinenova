@@ -1,6 +1,6 @@
 {
   "productName": "Pinenova",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "identifier": "com.pinenova.game",
   "build": {
     "beforeDevCommand": "npm run dev",

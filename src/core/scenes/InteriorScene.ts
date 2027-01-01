@@ -2,6 +2,8 @@ import * as Phaser from 'phaser';
 import { getSelectedSkinId } from '../ui/SkinMenuUI';
 import { NpcState, PlacedBuilding, TauriBridge } from '../utils/TauriBridge';
 import { SoundFX } from '../utils/SoundFX';
+import { MobileControls } from '../ui/MobileControls';
+import { isMobileDevice } from '../utils/Platform';
 
 /**
  * InteriorScene — Stardew Valley / Terraria TARDIS Interior Scene!
@@ -199,14 +201,45 @@ export class InteriorScene extends Phaser.Scene {
             12
         ).setOrigin(0.5, 0.92).setDepth(this.gridY * 10);
 
-        this.cameras.main.centerOn(0, 0);
-        this.cameras.main.setZoom(this.roomW > 12 ? 2.0 : 2.5);
+        const applyInteriorZoom = (w: number, h: number) => {
+            const baseZoom = isMobileDevice() ? 1.5 : this.roomW > 12 ? 2.0 : 2.5;
+            const fitH = (h - 44) / (roomPxH + 28);
+            const fitW = (w - 44) / (roomPxW + 28);
+            this.cameras.main.setZoom(Math.max(0.85, Math.min(baseZoom, fitH, fitW)));
+            this.cameras.main.centerOn(0, 0);
+        };
+        applyInteriorZoom(this.cameras.main.width, this.cameras.main.height);
         this.cameras.main.roundPixels = true;
 
+        const onResize = (gs: Phaser.Structs.Size) => applyInteriorZoom(gs.width, gs.height);
+        this.scale.on('resize', onResize);
+
         this.createDomHints();
+        if (isMobileDevice() && this.hintBox) {
+            this.hintBox.style.display = 'none';
+        }
         if (this.customBuilding) {
             this.createDecorBar();
         }
+
+        // Keep Mobile Controls active inside houses (walk, interact, and exit cleanly!)
+        const bindInteriorMobile = () => {
+            MobileControls.setContext('interior', {
+                onPrimaryAction: () => this.handleInteract(),
+                onSecondaryAction: () => this.exitToOverworld(),
+                onPause: () => {
+                    if (this.indoorMenuEl) this.closeIndoorNpcMenu();
+                    else this.exitToOverworld();
+                },
+            });
+        };
+        bindInteriorMobile();
+
+        exitMat.setInteractive({ useHandCursor: true });
+        exitMat.on('pointerdown', (ptr: Phaser.Input.Pointer) => {
+            ptr.event.stopPropagation();
+            this.exitToOverworld();
+        });
 
         this.input.mouse?.disableContextMenu();
         this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
@@ -248,6 +281,7 @@ export class InteriorScene extends Phaser.Scene {
         });
 
         this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+            this.scale.off('resize', onResize);
             if (this.toastTimer !== null) window.clearTimeout(this.toastTimer);
             this.closeIndoorNpcMenu();
             this.hintBox?.remove();
@@ -832,10 +866,10 @@ export class InteriorScene extends Phaser.Scene {
         let dx = 0;
         let dy = 0;
         let dir = '';
-        if (this.moveKeys.w.isDown || this.moveKeys.up.isDown) { dy = -1; dir = 'north'; }
-        else if (this.moveKeys.s.isDown || this.moveKeys.down.isDown) { dy = 1; dir = 'south'; }
-        else if (this.moveKeys.a.isDown || this.moveKeys.left.isDown) { dx = -1; dir = 'west'; }
-        else if (this.moveKeys.d.isDown || this.moveKeys.right.isDown) { dx = 1; dir = 'east'; }
+        if (this.moveKeys.w.isDown || this.moveKeys.up.isDown || MobileControls.activeDirs.has('north')) { dy = -1; dir = 'north'; }
+        else if (this.moveKeys.s.isDown || this.moveKeys.down.isDown || MobileControls.activeDirs.has('south')) { dy = 1; dir = 'south'; }
+        else if (this.moveKeys.a.isDown || this.moveKeys.left.isDown || MobileControls.activeDirs.has('west')) { dx = -1; dir = 'west'; }
+        else if (this.moveKeys.d.isDown || this.moveKeys.right.isDown || MobileControls.activeDirs.has('east')) { dx = 1; dir = 'east'; }
 
         if (!dir) return;
 

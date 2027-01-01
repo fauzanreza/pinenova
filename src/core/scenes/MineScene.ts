@@ -210,7 +210,7 @@ export class MineScene extends Phaser.Scene {
             .setBlendMode(Phaser.BlendModes.ADD)
             .setDepth(820);
 
-        this.cameras.main.setZoom(2.0);
+        this.cameras.main.setZoom(isMobileDevice() ? 1.5 : 2.0);
         this.cameras.main.roundPixels = true;
         this.cameras.main.startFollow(this.playerSprite, true, 0.18, 0.18);
 
@@ -403,14 +403,21 @@ export class MineScene extends Phaser.Scene {
     private createMineHud() {
         this.barEl = document.createElement('div');
         this.barEl.id = 'pn-mine-bar';
-        this.barEl.style.cssText = `
-            position:fixed; top:12px; left:50%; transform:translateX(-50%); z-index:740;
-            background:linear-gradient(180deg,#251e34 0%,#130f1e 100%);
-            border:2px solid #94a3b8; border-radius:9px; padding:6px 12px;
-            font-family:"Pixelify Sans",monospace; color:#f8fafc;
-            display:flex; align-items:center; gap:8px; flex-wrap:wrap; justify-content:center;
-            box-shadow:0 8px 24px rgba(0,0,0,0.72);
-        `;
+        this.barEl.style.cssText = isMobileDevice()
+            ? `
+                position:fixed; top:42px; left:50%; transform:translateX(-50%); z-index:700;
+                background:rgba(24,26,34,0.68); border:1.5px solid rgba(255,255,255,0.25);
+                border-radius:7px; padding:3px 8px; font-family:"Pixelify Sans",monospace; color:#f8fafc;
+                display:flex; align-items:center; gap:6px;
+            `
+            : `
+                position:fixed; top:12px; left:50%; transform:translateX(-50%); z-index:740;
+                background:linear-gradient(180deg,#251e34 0%,#130f1e 100%);
+                border:2px solid #94a3b8; border-radius:9px; padding:6px 12px;
+                font-family:"Pixelify Sans",monospace; color:#f8fafc;
+                display:flex; align-items:center; gap:8px; flex-wrap:wrap; justify-content:center;
+                box-shadow:0 8px 24px rgba(0,0,0,0.72);
+            `;
         const mkBtn = (label: string, bg: string, title: string, fn: () => void) => {
             const b = document.createElement('button');
             b.textContent = label;
@@ -444,10 +451,14 @@ export class MineScene extends Phaser.Scene {
         });
         this.barEl.appendChild(this.elevatorSelect);
 
-        this.barEl.appendChild(mkBtn('🕳️ Gali Turun [G/Klik Kanan]', '#0284c7', 'Gali lubang tangga turun ke lantai berikutnya di posisimu', () => this.digStaircaseDown()));
-        this.barEl.appendChild(mkBtn('🔥 Obor [T]', '#c2410c', 'Pasang Obor untuk menerangi gua', () => this.placeCaveTorch()));
-        this.barEl.appendChild(mkBtn('💣 Bom [B]', '#b91c1c', 'Jatuhkan Bom Tambang (ledakan 3×3)', () => this.dropMiningBomb()));
-        this.barEl.appendChild(mkBtn('🪜 Permukaan [ESC]', '#475569', 'Kembali ke permukaan', () => this.exitToSurface()));
+        if (!isMobileDevice()) {
+            this.barEl.appendChild(mkBtn('🕳️ Gali Turun [G/Klik Kanan]', '#0284c7', 'Gali lubang tangga turun ke lantai berikutnya di posisimu', () => this.digStaircaseDown()));
+            this.barEl.appendChild(mkBtn('🔥 Obor [T]', '#c2410c', 'Pasang Obor untuk menerangi gua', () => this.placeCaveTorch()));
+            this.barEl.appendChild(mkBtn('💣 Bom [B]', '#b91c1c', 'Jatuhkan Bom Tambang (ledakan 3×3)', () => this.dropMiningBomb()));
+            this.barEl.appendChild(mkBtn('🪜 Permukaan [ESC]', '#475569', 'Kembali ke permukaan', () => this.exitToSurface()));
+        } else {
+            this.barEl.appendChild(mkBtn('🪜 Keluar', '#475569', 'Kembali ke permukaan', () => this.exitToSurface()));
+        }
         document.body.appendChild(this.barEl);
 
         this.toastEl = document.createElement('div');

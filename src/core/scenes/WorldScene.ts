@@ -158,7 +158,7 @@ export class WorldScene extends Phaser.Scene {
             );
         }
 
-        const savedZoom = this.registry.get('cameraZoom') || 2.0;
+        const savedZoom = this.registry.get('cameraZoom') || (isMobileDevice() ? 1.5 : 2.0);
         this.cameras.main.setZoom(savedZoom);
 
         // Disable browser right-click context menu

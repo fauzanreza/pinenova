@@ -318,6 +318,7 @@ export class GameUI {
 
         this.root = document.createElement('div');
         this.root.id = 'pinenova-hud';
+        if (isMobileDevice()) this.root.classList.add('pn-mobile-hud');
         (this.root.style as any).zoom = String(getUiScale());
         this.root.innerHTML = this.buildMarkup();
         document.body.appendChild(this.root);
@@ -666,6 +667,57 @@ export class GameUI {
     color: #fff;
     text-shadow: 1px 1px 0 #000, -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000;
     font-family: monospace;
+}
+
+/* Minecraft-Bedrock-style Compact Mobile HUD Overrides (keeps center view wide open!) */
+#pinenova-hud.pn-mobile-hud .pn-top-left {
+    top: 6px;
+    left: 6px;
+    padding: 4px 7px;
+    min-width: 178px;
+    max-width: 245px;
+    background: rgba(42, 26, 15, 0.72);
+    border-width: 2px;
+}
+#pinenova-hud.pn-mobile-hud .pn-bar-row {
+    gap: 5px;
+    margin-bottom: 3px;
+}
+#pinenova-hud.pn-mobile-hud .pn-bar-bg {
+    height: 10px;
+}
+#pinenova-hud.pn-mobile-hud .pn-meta {
+    font-size: 10px;
+    margin-top: 2px;
+}
+#pinenova-hud.pn-mobile-hud .pn-minimap-wrap {
+    top: 6px;
+    right: 6px;
+    padding: 3px;
+    background: rgba(24, 26, 34, 0.65);
+    border: 2px solid rgba(255, 255, 255, 0.28);
+}
+#pinenova-hud.pn-mobile-hud #pn-minimap {
+    width: 72px !important;
+    height: 72px !important;
+}
+#pinenova-hud.pn-mobile-hud .pn-minimap-lbl {
+    display: none !important;
+}
+#pinenova-hud.pn-mobile-hud #pn-action-hints {
+    display: none !important;
+}
+#pinenova-hud.pn-mobile-hud .pn-bottom {
+    bottom: 6px;
+}
+#pinenova-hud.pn-mobile-hud .pn-equipped-label {
+    font-size: 11px;
+    padding: 1px 8px;
+    margin-bottom: 2px;
+}
+#pinenova-hud.pn-mobile-hud .pn-modal {
+    max-width: 96vw;
+    max-height: 92vh;
 }
 .pn-inv-section-title {
     font-size: 11px;
@@ -1336,8 +1388,8 @@ export class GameUI {
             }
         };
 
-        window.addEventListener('mousemove', this.boundItemDragMove);
-        window.addEventListener('mouseup', this.boundItemDragUp);
+        window.addEventListener('pointermove', this.boundItemDragMove);
+        window.addEventListener('pointerup', this.boundItemDragUp);
         window.addEventListener('contextmenu', this.boundItemDragCancel);
         this.root.querySelector('#pn-btn-sleep')!.addEventListener('click', async () => {
             try {
@@ -3067,7 +3119,7 @@ export class GameUI {
         for (let i = 9; i < 27; i++) {
             const el = this.renderSlot(this.inventory[i] || null, i, false);
             el.dataset.slotIdx = String(i);
-            el.addEventListener('mousedown', (e) => this.handleSlotMouseDown(e, i));
+            el.addEventListener('pointerdown', (e) => this.handleSlotMouseDown(e, i));
             bagGrid.appendChild(el);
         }
         this.modalInvBody.appendChild(bagGrid);
@@ -3082,7 +3134,7 @@ export class GameUI {
         for (let i = 0; i < 9; i++) {
             const el = this.renderSlot(this.inventory[i] || null, i, true);
             el.dataset.slotIdx = String(i);
-            el.addEventListener('mousedown', (e) => this.handleSlotMouseDown(e, i));
+            el.addEventListener('pointerdown', (e) => this.handleSlotMouseDown(e, i));
             hotGrid.appendChild(el);
         }
         this.modalInvBody.appendChild(hotGrid);
@@ -3234,8 +3286,8 @@ export class GameUI {
     destroy() {
         if (this.toastTimer !== null) window.clearTimeout(this.toastTimer);
         if (this.boundMapKeyDown) window.removeEventListener('keydown', this.boundMapKeyDown);
-        if (this.boundItemDragMove) window.removeEventListener('mousemove', this.boundItemDragMove);
-        if (this.boundItemDragUp) window.removeEventListener('mouseup', this.boundItemDragUp);
+        if (this.boundItemDragMove) window.removeEventListener('pointermove', this.boundItemDragMove);
+        if (this.boundItemDragUp) window.removeEventListener('pointerup', this.boundItemDragUp);
         if (this.boundItemDragCancel) window.removeEventListener('contextmenu', this.boundItemDragCancel);
         if (this.dragGhostEl) this.dragGhostEl.remove();
         this.root.remove();
