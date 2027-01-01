@@ -61,6 +61,7 @@ export class LoadWorldScene extends Phaser.Scene {
         this.bgImage.setTint(0xcccccc);
 
         this.rootContainer = this.add.container(cx, cy);
+        this.applyLoadFit(this.cameras.main.width, this.cameras.main.height);
 
         const title = this.add.text(0, -220, 'LOAD WORLD', {
             fontSize: '48px', fontFamily: '"Pixelify Sans", monospace', color: '#ffffff', fontStyle: 'bold'
@@ -86,9 +87,16 @@ export class LoadWorldScene extends Phaser.Scene {
         });
     }
 
+    private applyLoadFit(w: number, h: number) {
+        if (!this.rootContainer) return;
+        const fit = Math.min(1.0, (h - 20) / 620, (w - 24) / 760);
+        this.rootContainer.setScale(Math.max(0.45, fit));
+    }
+
     private handleResize(gameSize: Phaser.Structs.Size) {
         if (this.rootContainer) {
             this.rootContainer.setPosition(gameSize.width / 2, gameSize.height / 2);
+            this.applyLoadFit(gameSize.width, gameSize.height);
         }
         if (this.bgImage) {
             this.bgImage.setPosition(gameSize.width / 2, gameSize.height / 2);

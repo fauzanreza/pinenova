@@ -22,6 +22,7 @@ export class PauseMenuScene extends Phaser.Scene {
         const cy = this.cameras.main.height / 2;
 
         this.rootContainer = this.add.container(cx, cy);
+        this.applyPauseFit(this.cameras.main.width, this.cameras.main.height);
 
         // Semi-transparent background overlay (fills the entire screen, so we don't put it in container)
         const bg = this.add.rectangle(0, 0, this.cameras.main.width * 2, this.cameras.main.height * 2, 0x000000, 0.7)
@@ -77,9 +78,16 @@ export class PauseMenuScene extends Phaser.Scene {
         });
     }
 
+    private applyPauseFit(w: number, h: number) {
+        if (!this.rootContainer) return;
+        const fit = Math.min(1.0, (h - 16) / 640, (w - 24) / 560);
+        this.rootContainer.setScale(Math.max(0.45, fit));
+    }
+
     private handleResize(gameSize: Phaser.Structs.Size) {
         if (this.rootContainer) {
             this.rootContainer.setPosition(gameSize.width / 2, gameSize.height / 2);
+            this.applyPauseFit(gameSize.width, gameSize.height);
         }
     }
 

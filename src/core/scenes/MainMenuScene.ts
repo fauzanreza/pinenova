@@ -3,6 +3,8 @@ import { getCurrentWindow } from '@tauri-apps/api/window';
 import { ModMenuUI } from '../ui/ModMenuUI';
 import { SkinMenuUI } from '../ui/SkinMenuUI';
 import { getUiScale, setUiScale } from '../ui/GameUI';
+import { TauriBridge } from '../utils/TauriBridge';
+import { getMobileControlStyle, isMobileDevice, toggleMobileControlStyle } from '../utils/Platform';
 import { SoundFX } from '../utils/SoundFX';
 import bgImg from '../../assets/backgrounds/background.jpeg';
 import tittleImg from '../../assets/decorations/tittle_main.png';
@@ -74,11 +76,12 @@ export class MainMenuScene extends Phaser.Scene {
         this.bgImage.setTint(0xcccccc); // Brighter tint
 
         this.rootContainer = this.add.container(cx, cy);
+        this.applyMenuFit(this.cameras.main.width, this.cameras.main.height);
 
-        const title = this.add.image(0, -200, 'tittle_img');
+        const title = this.add.image(0, -215, 'tittle_img');
         // Scale title image if it's too large
-        if (title.width > 500) {
-            title.setScale(500 / title.width);
+        if (title.width > 460) {
+            title.setScale(460 / title.width);
         }
 
         this.rootContainer.add([title]);
@@ -88,9 +91,16 @@ export class MainMenuScene extends Phaser.Scene {
         this.createMainMenu();
     }
 
+    private applyMenuFit(w: number, h: number) {
+        if (!this.rootContainer) return;
+        const fit = Math.min(1.0, (h - 20) / 630, (w - 24) / 720);
+        this.rootContainer.setScale(Math.max(0.45, fit));
+    }
+
     private handleResize(gameSize: Phaser.Structs.Size) {
         if (this.rootContainer) {
             this.rootContainer.setPosition(gameSize.width / 2, gameSize.height / 2);
+            this.applyMenuFit(gameSize.width, gameSize.height);
         }
         if (this.bgImage) {
             this.bgImage.setPosition(gameSize.width / 2, gameSize.height / 2);
@@ -156,9 +166,13 @@ export class MainMenuScene extends Phaser.Scene {
         const exitBtn = this.createButton(0, y, 'Exit Game', 0x8f6f4a, '#fff5e6', 360, 50, '28px', async () => {
             if (this.isOverlayActive) return;
             try {
-                getCurrentWindow().close();
-            } catch (e) {
-                console.error("Failed to exit:", e);
+                await TauriBridge.exitApp();
+            } catch {
+                try {
+                    await getCurrentWindow().close();
+                } catch (e) {
+                    console.error("Failed to exit:", e);
+                }
             }
         });
 
@@ -183,23 +197,30 @@ export class MainMenuScene extends Phaser.Scene {
         }).setOrigin(0.5);
 
         let isFullscreen = false;
-        try {
-            isFullscreen = await getCurrentWindow().isFullscreen();
-        } catch (e) {
-            console.warn(e);
+        if (!isMobileDevice()) {
+            try {
+                isFullscreen = await getCurrentWindow().isFullscreen();
+            } catch (e) {
+                console.warn(e);
+            }
         }
 
-        const fsBtn = this.createButton(0, -100, `Fullscreen: ${isFullscreen ? 'ON' : 'OFF'}`, 0xdddddd, '#222222', 300, 50, '24px', async () => {
-            try {
-                isFullscreen = !isFullscreen;
-                await getCurrentWindow().setFullscreen(isFullscreen);
-                // Update text inside the button container
-                (fsBtn.list[2] as Phaser.GameObjects.Text).setText(`Fullscreen: ${isFullscreen ? 'ON' : 'OFF'}`);
-            } catch (e) {
-                (fsBtn.list[2] as Phaser.GameObjects.Text).setText("Fullscreen: Unsupported");
-                console.error(e);
-            }
-        });
+        const mobLabel = () => `Kontrol HP: ${getMobileControlStyle() === 'joystick' ? '🕹️ Joystick' : '✚ Panah'}`;
+        const fsBtn = isMobileDevice()
+            ? this.createButton(0, -100, mobLabel(), 0x1e293b, '#7dd3fc', 320, 50, '20px', () => {
+                  toggleMobileControlStyle();
+                  (fsBtn.list[2] as Phaser.GameObjects.Text).setText(mobLabel());
+              })
+            : this.createButton(0, -100, `Fullscreen: ${isFullscreen ? 'ON' : 'OFF'}`, 0xdddddd, '#222222', 300, 50, '24px', async () => {
+                  try {
+                      isFullscreen = !isFullscreen;
+                      await getCurrentWindow().setFullscreen(isFullscreen);
+                      (fsBtn.list[2] as Phaser.GameObjects.Text).setText(`Fullscreen: ${isFullscreen ? 'ON' : 'OFF'}`);
+                  } catch (e) {
+                      (fsBtn.list[2] as Phaser.GameObjects.Text).setText("Fullscreen: Unsupported");
+                      console.error(e);
+                  }
+              });
 
         // Zoom Controls
         const zoomLabel = this.add.text(0, -30, 'Camera Zoom', {

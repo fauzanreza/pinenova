@@ -41,6 +41,12 @@ struct GameTickPayload {
     period: game::time::TimePeriod,
 }
 
+/// Clean cross-platform app exit (works on Android, Windows, macOS & Linux).
+#[tauri::command]
+fn exit_app(app: tauri::AppHandle) {
+    app.exit(0);
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     // Generate world seed
@@ -446,6 +452,7 @@ pub fn run() {
             commands::vehicle::toggle_mount_vehicle,
             commands::vehicle::refuel_mounted_vehicle,
             commands::building::fast_travel_home,
+            exit_app,
         ])
         .run(tauri::generate_context!())
         .expect("error while running pinenova");

@@ -677,6 +677,10 @@ export class TauriBridge {
         return invoke('refuel_mounted_vehicle');
     }
 
+    static async exitApp(): Promise<void> {
+        return invoke('exit_app');
+    }
+
     static onGameTick(callback: (payload: GameTickPayload) => void): Promise<() => void> {
         return listen('game_tick', (event: Event<GameTickPayload>) => {
             callback(event.payload);
