@@ -1,5 +1,6 @@
 import { CraftRecipe, InventorySlot, ItemDef, NpcState, QuestDef, ShopOffer, SocialActionResult, StreamedChunk, TauriBridge } from '../utils/TauriBridge';
 import { SoundFX } from '../utils/SoundFX';
+import { isMobileDevice } from '../utils/Platform';
 
 // Import crisp 32x32 pixel-art item icons
 import woodAxeIcon from '../../assets/stardew/items/wood_axe.png';
@@ -181,12 +182,18 @@ const ITEM_ICONS: Record<string, string> = {
 export const STORAGE_UI_SCALE = 'pinenova_ui_scale';
 
 export function getUiScale(): number {
-    const raw = parseFloat(localStorage.getItem(STORAGE_UI_SCALE) || '1.20');
-    return Number.isFinite(raw) ? Math.max(0.85, Math.min(1.6, raw)) : 1.2;
+    const stored = localStorage.getItem(STORAGE_UI_SCALE);
+    if (!stored && isMobileDevice()) {
+        // Ergonomic responsive mobile HUD scale so hotbar sits cleanly between Joystick & Action buttons!
+        const vw = typeof window !== 'undefined' ? window.innerWidth : 840;
+        return Math.max(0.62, Math.min(0.84, vw / 980));
+    }
+    const raw = parseFloat(stored || '1.20');
+    return Number.isFinite(raw) ? Math.max(0.62, Math.min(1.6, raw)) : 1.2;
 }
 
 export function setUiScale(scale: number) {
-    const clamped = Math.max(0.85, Math.min(1.6, Math.round(scale * 20) / 20));
+    const clamped = Math.max(0.62, Math.min(1.6, Math.round(scale * 20) / 20));
     localStorage.setItem(STORAGE_UI_SCALE, String(clamped));
     const hud = document.getElementById('pinenova-hud');
     if (hud) {
@@ -1138,7 +1145,7 @@ export class GameUI {
 <div class="pn-bottom">
     <div id="pn-equipped-name" class="pn-equipped-label">Kapak Kayu</div>
     <div id="pn-hotbar" class="pn-panel pn-hotbar"></div>
-    <div class="pn-hints">WASD: Jalan | 1-9/Scroll: Pilih | Klik Kiri: Alat | Klik Kanan: Ngobrol/Makan | E / •••: Tas & Craft</div>
+    <div class="pn-hints" style="${isMobileDevice() ? 'display:none;' : ''}">WASD: Jalan | 1-9/Scroll: Pilih | Klik Kiri: Alat | Klik Kanan: Ngobrol/Makan | E / •••: Tas & Craft</div>
 </div>
 
 <div id="pn-modal-backdrop" class="pn-modal-backdrop">

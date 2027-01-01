@@ -128,7 +128,7 @@ pub struct ModRegistry {
 static MOD_REGISTRY: OnceLock<RwLock<ModRegistry>> = OnceLock::new();
 
 pub fn mods_dir() -> PathBuf {
-    let mut path = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    let mut path = crate::app_base_dir();
     path.push("mods");
     path
 }

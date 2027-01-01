@@ -1,5 +1,8 @@
+import { isMobileDevice } from '../utils/Platform';
+
 /**
  * CursorManager — Custom Cozy Pixel-Art Mouse Cursors for Pinenova.
+ * Automatically disabled on Android / Mobile touchscreens so finger tapping is clean with zero cursor!
  * Zero-allocation O(1) dirty-checked cursor switching across WebGL canvas & DOM HUD.
  */
 export type WorldCursorKind =
@@ -127,6 +130,7 @@ export class CursorManager {
     static init() {
         if (this.initialized) return;
         this.initialized = true;
+        if (isMobileDevice()) return; // Mobile touchscreens never show a mouse cursor!
 
         const style = document.createElement('style');
         style.id = 'pinenova-custom-cursors';
@@ -144,6 +148,7 @@ export class CursorManager {
     }
 
     static setWorldCursor(kind: WorldCursorKind) {
+        if (isMobileDevice()) return;
         if (!this.initialized) this.init();
         if (kind === this.currentKind) return;
         this.currentKind = kind;

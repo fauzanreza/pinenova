@@ -9,6 +9,8 @@ import { GameUI } from '../ui/GameUI';
 import { getSelectedSkinGender } from '../ui/SkinMenuUI';
 import { BlueprintDesignerUI } from '../ui/BlueprintDesignerUI';
 import { CursorManager, WorldCursorKind } from '../ui/CursorManager';
+import { MobileControls } from '../ui/MobileControls';
+import { isMobileDevice } from '../utils/Platform';
 import { SoundFX } from '../utils/SoundFX';
 import { TauriBridge, WorldData, EntityData, StreamedChunk, GameTickPayload, ActionResult, SocialActionResult } from '../utils/TauriBridge';
 
@@ -200,14 +202,17 @@ export class WorldScene extends Phaser.Scene {
             window.removeEventListener('keydown', onWinKeyDown);
             window.removeEventListener('keyup', onWinKeyUp);
             window.removeEventListener('blur', onWinBlur);
+            MobileControls.setContext('hidden', null);
             this.atmosphere?.destroy();
             this.atmosphere = null;
         });
 
-        // Stardew-Valley-style precision mouse controls (ignore clicks on DOM HUD)
+        this.bindMobileWorldControls();
+
+        // Stardew-Valley-style precision mouse & direct finger-tap controls (ignore clicks on DOM HUD / Mobile Pad)
         this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
             const domTarget = pointer.event?.target as HTMLElement | null;
-            if (domTarget && domTarget.closest && domTarget.closest('#pinenova-hud')) {
+            if (domTarget && domTarget.closest && (domTarget.closest('#pinenova-hud') || domTarget.closest('#pn-mobile-root'))) {
                 return;
             }
             if (this.ui.isMiniMenuOpen()) {
@@ -224,17 +229,36 @@ export class WorldScene extends Phaser.Scene {
             if (pointer.rightButtonDown()) {
                 this.handleRightClickAction(aimX, aimY);
             } else if (pointer.leftButtonDown()) {
-                // Left-clicking directly on Koperasi Desa or Clinic opens it immediately!
+                // Direct finger tap on Mobile (or left-click on Shop/Clinic/Mine Entrance):
+                // Automatically interact with NPCs, peaceful animals, and doors without needing right-click!
                 const clickedBldg = this.findAdjacentHouseDoor(aimX, aimY);
-                if (
-                    clickedBldg &&
-                    (clickedBldg.definition_id.includes('structure.shop.') ||
+                if (clickedBldg) {
+                    const isQuickOpen =
+                        isMobileDevice() ||
+                        clickedBldg.definition_id.includes('structure.shop.') ||
                         clickedBldg.definition_id.includes('city_mart') ||
                         clickedBldg.definition_id.includes('city_cafe') ||
-                        clickedBldg.definition_id.includes('structure.clinic.'))
-                ) {
-                    this.handleRightClickAction(aimX, aimY);
-                    return;
+                        clickedBldg.definition_id.includes('structure.clinic.') ||
+                        clickedBldg.definition_id.includes('mine_entrance') ||
+                        clickedBldg.definition_id.includes('mine_shaft');
+                    if (isQuickOpen) {
+                        this.handleRightClickAction(aimX, aimY);
+                        return;
+                    }
+                }
+                if (isMobileDevice()) {
+                    const tappedFriendlyNpc = this.latestNpcs.find(
+                        (n) =>
+                            !n.is_indoors &&
+                            !n.definition_id.includes('slime') &&
+                            !n.definition_id.includes('wolf') &&
+                            Math.abs(n.x - aimX) <= 1 &&
+                            Math.abs(n.y - aimY) <= 1
+                    );
+                    if (tappedFriendlyNpc) {
+                        this.handleRightClickAction(aimX, aimY);
+                        return;
+                    }
                 }
                 this.handleLeftClickAction(aimX, aimY);
             }
@@ -490,12 +514,14 @@ export class WorldScene extends Phaser.Scene {
                 this.ui.setVisible(true);
                 return;
             }
+            MobileControls.setContext('hidden', null);
             this.ui.setVisible(false);
             TauriBridge.setGameRunning(false).catch(console.error);
         });
         this.events.on(Phaser.Scenes.Events.RESUME, () => {
             this.ui.setVisible(true);
             this.ui.applyUiScale();
+            this.bindMobileWorldControls();
             TauriBridge.setGameRunning(true).catch(console.error);
             this.refreshCustomBuildings();
             this.ui.refreshCivicBadge();
@@ -1038,11 +1064,29 @@ export class WorldScene extends Phaser.Scene {
         }
     }
 
+    private bindMobileWorldControls() {
+        MobileControls.setContext('world', {
+            onPrimaryAction: () => this.handleLeftClickAction(),
+            onSecondaryAction: () => this.handleRightClickAction(),
+            onOpenBag: () => this.ui.toggleMenu(),
+            onToggleMap: () => this.ui.toggleFullMap(),
+            onPause: () => {
+                if (this.ui.isModalOpen()) {
+                    this.ui.closeModal();
+                } else {
+                    this.scene.pause();
+                    this.scene.launch('PauseMenuScene');
+                }
+            },
+        });
+    }
+
     public onExitMineScene() {
         this.mineEntering = false;
         this.mineExitGraceUntil = Date.now() + 1800;
         this.scene.setVisible(true);
         if (this.ui) this.ui.setVisible(true);
+        this.bindMobileWorldControls();
     }
 
     /** Enters the O(1) Infinite-Depth Underground Mine (`MineScene`) via Cave Entrance, Mine Shaft, or [U]! */
@@ -1577,7 +1621,7 @@ export class WorldScene extends Phaser.Scene {
     private updateStardewTileReticle(delta: number) {
         if (!this.tileReticleGfx) return;
 
-        if (this.ui.isModalOpen() || this.blueprintUI) {
+        if (isMobileDevice() || this.ui.isModalOpen() || this.blueprintUI) {
             if (this.lastReticleKey !== 'hidden') {
                 this.tileReticleGfx.clear();
                 this.lastReticleKey = 'hidden';
@@ -2006,17 +2050,19 @@ export class WorldScene extends Phaser.Scene {
             });
         }
 
-        if (this.ui.isBlockingModalOpen() || this.blueprintUI) return;
+        const modalBlocking = this.ui.isBlockingModalOpen() || !!this.blueprintUI;
+        MobileControls.setModalHidden(modalBlocking);
+        if (modalBlocking) return;
         if (performance.now() < this.hitstopUntil) return;
 
         this.moveCooldown = Math.max(0, this.moveCooldown - delta);
         if (this.moveCooldown <= 0) {
             let direction: string | null = null;
 
-            if (this.moveKeys.north_w.isDown || this.moveKeys.north_up.isDown || this.nativeHeldDirs.has('north')) direction = 'north';
-            else if (this.moveKeys.south_s.isDown || this.moveKeys.south_down.isDown || this.nativeHeldDirs.has('south')) direction = 'south';
-            else if (this.moveKeys.east_d.isDown || this.moveKeys.east_right.isDown || this.nativeHeldDirs.has('east')) direction = 'east';
-            else if (this.moveKeys.west_a.isDown || this.moveKeys.west_left.isDown || this.nativeHeldDirs.has('west')) direction = 'west';
+            if (this.moveKeys.north_w.isDown || this.moveKeys.north_up.isDown || this.nativeHeldDirs.has('north') || MobileControls.activeDirs.has('north')) direction = 'north';
+            else if (this.moveKeys.south_s.isDown || this.moveKeys.south_down.isDown || this.nativeHeldDirs.has('south') || MobileControls.activeDirs.has('south')) direction = 'south';
+            else if (this.moveKeys.east_d.isDown || this.moveKeys.east_right.isDown || this.nativeHeldDirs.has('east') || MobileControls.activeDirs.has('east')) direction = 'east';
+            else if (this.moveKeys.west_a.isDown || this.moveKeys.west_left.isDown || this.nativeHeldDirs.has('west') || MobileControls.activeDirs.has('west')) direction = 'west';
 
             if (direction) {
                 if (this.ui.isMiniMenuOpen()) {

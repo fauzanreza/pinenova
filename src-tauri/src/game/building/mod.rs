@@ -180,7 +180,7 @@ pub fn advance_contractor_sites(buildings: &mut [PlacedBuilding]) -> Vec<String>
 }
 
 pub fn blueprints_dir() -> PathBuf {
-    let mut p = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    let mut p = crate::app_base_dir();
     p.push("blueprints");
     p
 }

@@ -19,7 +19,7 @@ fn save_dir() -> PathBuf {
 }
 
 fn dirs_next() -> Option<PathBuf> {
-    std::env::current_dir().ok()
+    Some(crate::app_base_dir())
 }
 
 /// Lists all available worlds (supports both SQLite `world.db` and legacy `world.json`).

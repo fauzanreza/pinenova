@@ -51,12 +51,15 @@ pub fn export_mod_template() -> Result<String, String> {
 #[tauri::command]
 pub fn export_skin_template() -> Result<String, String> {
     const SKIN_TPL_BYTES: &[u8] = include_bytes!("../../../src/assets/stardew/skins/skin_farmer.png");
-    let target_dir = std::env::var("HOME")
-        .ok()
-        .map(|h| std::path::PathBuf::from(h).join("Downloads"))
-        .filter(|p| p.exists())
-        .or_else(|| std::env::current_dir().ok())
-        .unwrap_or_else(|| std::path::PathBuf::from("."));
+    let target_dir = if cfg!(mobile) {
+        crate::app_base_dir()
+    } else {
+        std::env::var("HOME")
+            .ok()
+            .map(|h| std::path::PathBuf::from(h).join("Downloads"))
+            .filter(|p| p.exists())
+            .unwrap_or_else(crate::app_base_dir)
+    };
 
     let file_path = target_dir.join("pinenova_skin_template.png");
     std::fs::write(&file_path, SKIN_TPL_BYTES)
@@ -69,6 +72,13 @@ pub fn export_skin_template() -> Result<String, String> {
 /// Opens a file's parent directory (or folder itself) in the OS file manager (e.g. Nautilus/Dolphin on Linux).
 #[tauri::command]
 pub fn open_folder_path(path: String) -> Result<(), String> {
+    #[cfg(mobile)]
+    {
+        let _ = path;
+        return Err("Membuka folder sistem hanya tersedia di versi Desktop.".to_string());
+    }
+    #[cfg(not(mobile))]
+    {
     let p = std::path::PathBuf::from(&path);
     let dir = if p.is_file() {
         p.parent().unwrap_or(&p).to_path_buf()
@@ -87,6 +97,7 @@ pub fn open_folder_path(path: String) -> Result<(), String> {
         .spawn()
         .map_err(|e| format!("Gagal membuka folder: {}", e))?;
     Ok(())
+    }
 }
 
 #[tauri::command]

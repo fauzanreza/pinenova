@@ -3,6 +3,8 @@ import { LivingAtmosphere } from '../rendering/LivingAtmosphere';
 import { getSelectedSkinId } from '../ui/SkinMenuUI';
 import { InventorySlot, MineFloorData, TauriBridge } from '../utils/TauriBridge';
 import { SoundFX } from '../utils/SoundFX';
+import { MobileControls } from '../ui/MobileControls';
+import { isMobileDevice } from '../utils/Platform';
 
 interface BiomeVisuals {
     floorKey: string;
@@ -214,6 +216,20 @@ export class MineScene extends Phaser.Scene {
 
         this.createMineHud();
         this.setupControls();
+        MobileControls.setContext('mine', {
+            onPrimaryAction: () => this.mineFacingOrSlash(),
+            onSecondaryAction: () => this.digStaircaseDown(),
+            onOpenBag: () => this.getWorldUI()?.toggleMenu(),
+            onMineTorch: () => void this.placeCaveTorch(),
+            onMineBomb: () => void this.dropMiningBomb(),
+            onPause: () => {
+                if (this.isUiModalOpen()) {
+                    this.getWorldUI()?.closeModal();
+                } else {
+                    this.exitToSurface();
+                }
+            },
+        });
 
         // Track live equipped tool + HP from backend ticks (lightweight scalar update only)
         this.unlistenTick = await TauriBridge.onGameTick((payload) => {
@@ -283,7 +299,7 @@ export class MineScene extends Phaser.Scene {
         this.input.on('pointerdown', (ptr: Phaser.Input.Pointer) => {
             if (this.isUiModalOpen()) return;
             const t = ptr.event?.target as HTMLElement | null;
-            if (t && t.closest && (t.closest('#pinenova-hud') || t.closest('#pn-mine-bar'))) return;
+            if (t && t.closest && (t.closest('#pinenova-hud') || t.closest('#pn-mine-bar') || t.closest('#pn-mobile-root'))) return;
             if (ptr.rightButtonDown()) {
                 this.handleRightClickInMine();
             } else {
@@ -827,7 +843,7 @@ export class MineScene extends Phaser.Scene {
     }
 
     private updateReticleBox() {
-        if (!this.hoverCell || !this.floor) {
+        if (!this.hoverCell || !this.floor || isMobileDevice()) {
             this.reticleBox.setVisible(false);
             return;
         }
@@ -1401,17 +1417,22 @@ export class MineScene extends Phaser.Scene {
             if (s.img.y > halfH) s.img.y = -halfH;
         }
 
-        if (this.isTransitioning || this.isUiModalOpen()) return;
+        const modalOpen = this.isUiModalOpen();
+        MobileControls.setModalHidden(modalOpen);
+        if (this.isTransitioning || modalOpen) return;
 
         this.updateMonsters(delta, time);
         this.updateBombs(delta, time);
 
-        // Hold Left-Mouse to continuously mine hovered block!
+        // Hold Left-Mouse OR Mobile Primary Action button to continuously mine!
         this.holdMineCooldown = Math.max(0, this.holdMineCooldown - delta);
         const ptr = this.input.activePointer;
-        if (ptr.isDown && ptr.leftButtonDown() && this.holdMineCooldown <= 0 && this.hoverCell) {
+        if (MobileControls.holdingPrimary && this.holdMineCooldown <= 0) {
+            this.holdMineCooldown = 210;
+            this.mineFacingOrSlash();
+        } else if (ptr.isDown && ptr.leftButtonDown() && this.holdMineCooldown <= 0 && this.hoverCell) {
             const t = ptr.event?.target as HTMLElement | null;
-            if (!t || !t.closest || (!t.closest('#pinenova-hud') && !t.closest('#pn-mine-bar'))) {
+            if (!t || !t.closest || (!t.closest('#pinenova-hud') && !t.closest('#pn-mine-bar') && !t.closest('#pn-mobile-root'))) {
                 const pg = this.playerGrid();
                 if (Math.hypot(this.hoverCell.x - pg.x, this.hoverCell.y - pg.y) <= 1.95) {
                     this.holdMineCooldown = 210;
@@ -1421,13 +1442,13 @@ export class MineScene extends Phaser.Scene {
             }
         }
 
-        // Silky-smooth 60 FPS continuous 8-directional WASD movement with wall sliding!
+        // Silky-smooth 60 FPS continuous 8-directional WASD + Mobile Joystick/D-Pad movement with wall sliding!
         let mx = 0;
         let my = 0;
-        if (this.nativeHeldDirs.has('north') || this.moveKeys?.w?.isDown || this.moveKeys?.up?.isDown) my -= 1;
-        if (this.nativeHeldDirs.has('south') || this.moveKeys?.s?.isDown || this.moveKeys?.down?.isDown) my += 1;
-        if (this.nativeHeldDirs.has('west') || this.moveKeys?.a?.isDown || this.moveKeys?.left?.isDown) mx -= 1;
-        if (this.nativeHeldDirs.has('east') || this.moveKeys?.d?.isDown || this.moveKeys?.right?.isDown) mx += 1;
+        if (this.nativeHeldDirs.has('north') || MobileControls.activeDirs.has('north') || this.moveKeys?.w?.isDown || this.moveKeys?.up?.isDown) my -= 1;
+        if (this.nativeHeldDirs.has('south') || MobileControls.activeDirs.has('south') || this.moveKeys?.s?.isDown || this.moveKeys?.down?.isDown) my += 1;
+        if (this.nativeHeldDirs.has('west') || MobileControls.activeDirs.has('west') || this.moveKeys?.a?.isDown || this.moveKeys?.left?.isDown) mx -= 1;
+        if (this.nativeHeldDirs.has('east') || MobileControls.activeDirs.has('east') || this.moveKeys?.d?.isDown || this.moveKeys?.right?.isDown) mx += 1;
 
         if (mx !== 0 || my !== 0) {
             if (Math.abs(mx) >= Math.abs(my)) {

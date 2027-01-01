@@ -1,4 +1,4 @@
-name: Release Pinenova (Windows, macOS, Linux)
+name: Release Pinenova (Windows, macOS, Linux, Android)
 
 on:
   push:
@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag_name:
-        description: 'Release tag name (e.g. v1.0.5)'
+        description: 'Release tag name (e.g. v1.1.0)'
         required: true
-        default: 'v1.0.5'
+        default: 'v1.1.0'
 
 permissions:
   contents: write
@@ -84,8 +84,9 @@ jobs:
             ## Pinenova Release
 
             Unduh installer sesuai sistem operasimu di bawah ini:
+            - **Android:** `.apk` (`arm64-v8a` — Landscape + Kontrol Sentuh Joystick/Panah otomatis!)
             - **Windows:** `.exe` (NSIS Setup) atau `.msi`
-            - **Apple macOS:** `.dmg` (`aarch64` untuk Apple Silicon M1–M4, `x64` untuk Intel)
+            - **Apple macOS:** `.dmg` (Universal Apple Silicon M1–M4 & Intel)
             - **Linux:** `.deb` (Ubuntu/Debian), `.rpm` (Fedora/RHEL/openSUSE), `.AppImage`, atau portable `.tar.gz`
           releaseDraft: false
           prerelease: false
@@ -114,5 +115,102 @@ jobs:
             fi
             echo "Upload attempt $attempt failed, retrying in 5s..."
             sleep 5
+          done
+          exit 1
+
+  publish-android:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'npm'
+
+      - name: Install Rust stable toolchain (Android arm64)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Setup Android SDK & NDK environment
+        run: |
+          NDK_DIR="${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_HOME:-}}"
+          if [ -z "$NDK_DIR" ] || [ ! -d "$NDK_DIR" ]; then
+            NDK_DIR=$(ls -d "${ANDROID_HOME}/ndk/"* 2>/dev/null | sort -V | tail -n 1 || true)
+          fi
+          echo "ANDROID_HOME=${ANDROID_HOME}" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=${NDK_DIR}" >> "$GITHUB_ENV"
+          echo "NDK_HOME=${NDK_DIR}" >> "$GITHUB_ENV"
+          echo "Using NDK: ${NDK_DIR}"
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Initialize Tauri Android project & lock Landscape orientation
+        run: |
+          npx tauri android init --ci
+          MANIFEST="src-tauri/gen/android/app/src/main/AndroidManifest.xml"
+          if [ -f "$MANIFEST" ] && ! grep -q "screenOrientation" "$MANIFEST"; then
+            sed -i 's/android:name=".MainActivity"/android:name=".MainActivity" android:screenOrientation="sensorLandscape"/' "$MANIFEST"
+          fi
+          cat "$MANIFEST"
+
+      - name: Build Android Release APK (arm64-v8a)
+        run: |
+          npx tauri android build --apk --target aarch64
+
+      - name: Zipalign & Sign Installable Release APK
+        run: |
+          TAG="${{ github.event_name == 'workflow_dispatch' && inputs.tag_name || github.ref_name }}"
+          BUILD_TOOLS=$(ls -d "${ANDROID_HOME}/build-tools/"* | sort -V | tail -n 1)
+          RAW_APK=$(find src-tauri/gen/android/app/build/outputs/apk -name "*.apk" | head -n 1)
+          echo "Found built APK: ${RAW_APK}"
+          test -n "$RAW_APK"
+
+          # Generate release signing key (or use repo secret if configured)
+          keytool -genkeypair -v \
+            -keystore pinenova-release.keystore \
+            -storepass pinenova2026 \
+            -keypass pinenova2026 \
+            -alias pinenova \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=Pinenova, OU=Game, O=Pinenova, L=ID, S=ID, C=ID"
+
+          "${BUILD_TOOLS}/zipalign" -v -p 4 "$RAW_APK" "Pinenova_aligned.apk"
+          "${BUILD_TOOLS}/apksigner" sign \
+            --ks pinenova-release.keystore \
+            --ks-key-alias pinenova \
+            --ks-pass pass:pinenova2026 \
+            --key-pass pass:pinenova2026 \
+            --out "Pinenova_${TAG}_android_arm64.apk" \
+            "Pinenova_aligned.apk"
+          "${BUILD_TOOLS}/apksigner" verify "Pinenova_${TAG}_android_arm64.apk"
+          ls -lh "Pinenova_${TAG}_android_arm64.apk"
+
+      - name: Attach Android APK to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ github.event_name == 'workflow_dispatch' && inputs.tag_name || github.ref_name }}"
+          APK="Pinenova_${TAG}_android_arm64.apk"
+          for attempt in 1 2 3 4 5 6; do
+            if ! gh release view "$TAG" >/dev/null 2>&1; then
+              gh release create "$TAG" --title "Pinenova $TAG" --notes "Pinenova $TAG Release" || true
+            fi
+            if gh release upload "$TAG" "$APK" --clobber; then
+              echo "Uploaded $APK to $TAG"
+              exit 0
+            fi
+            echo "Upload attempt $attempt failed, retrying in 10s..."
+            sleep 10
           done
           exit 1

@@ -1,6 +1,7 @@
 import * as Phaser from 'phaser';
 import { TauriBridge } from '../utils/TauriBridge';
 import { getUiScale, setUiScale } from '../ui/GameUI';
+import { getMobileControlStyle, toggleMobileControlStyle } from '../utils/Platform';
 import { SoundFX } from '../utils/SoundFX';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 
@@ -251,7 +252,17 @@ export class PauseMenuScene extends Phaser.Scene {
             guiValText.setText(`${Math.round(getUiScale() * 100)}%`);
         });
 
-        const closeBtn = this.add.text(0, 285, '[ Back ]', {
+        const mobCtrlLabel = () =>
+            `Kontrol HP: ${getMobileControlStyle() === 'joystick' ? '🕹️ Joystick' : '✚ Panah (D-Pad)'}`;
+        const mobCtrlBtn = this.add.text(0, 282, mobCtrlLabel(), {
+            fontSize: '16px', fontFamily: 'monospace', color: '#7dd3fc', backgroundColor: '#1e293b', padding: { x: 14, y: 7 }
+        }).setOrigin(0.5).setInteractive({ useHandCursor: true });
+        mobCtrlBtn.on('pointerdown', () => {
+            toggleMobileControlStyle();
+            mobCtrlBtn.setText(mobCtrlLabel());
+        });
+
+        const closeBtn = this.add.text(0, 332, '[ Back ]', {
             fontSize: '20px', fontFamily: 'monospace', color: '#ff4444', backgroundColor: '#333333', padding: { x: 20, y: 10 }
         }).setOrigin(0.5).setInteractive({ useHandCursor: true });
 
@@ -261,19 +272,19 @@ export class PauseMenuScene extends Phaser.Scene {
         });
 
         // Expand the background to fit the new setting
-        bg.setSize(420, 560);
-        title.setY(-195);
-        fsBtn.setY(-115);
-        zoomLabel.setY(-55);
-        zoomText.setY(-25);
-        sliderTrack.setY(10);
-        sliderHandle.setY(10);
-        rdLabel.setY(75);
-        rdText.setY(105);
-        rdTrack.setY(140);
-        rdHandle.setY(140);
+        bg.setSize(420, 610);
+        title.setY(-225);
+        fsBtn.setY(-145);
+        zoomLabel.setY(-85);
+        zoomText.setY(-55);
+        sliderTrack.setY(-20);
+        sliderHandle.setY(-20);
+        rdLabel.setY(45);
+        rdText.setY(75);
+        rdTrack.setY(110);
+        rdHandle.setY(110);
 
-        overlay.add([bg, title, fsBtn, zoomLabel, zoomText, sliderTrack, sliderHandle, rdLabel, rdText, rdTrack, rdHandle, guiLabel, guiValText, guiMinus, guiPlus, closeBtn]);
+        overlay.add([bg, title, fsBtn, zoomLabel, zoomText, sliderTrack, sliderHandle, rdLabel, rdText, rdTrack, rdHandle, guiLabel, guiValText, guiMinus, guiPlus, mobCtrlBtn, closeBtn]);
     }
 
     private async quitGame() {

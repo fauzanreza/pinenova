@@ -1,9 +1,13 @@
 [package]
 name = "pinenova"
-version = "1.0.5"
+version = "1.1.0"
 description = "Pinenova - Life Simulation / Management RPG"
 authors = ["Pinenova Team"]
 edition = "2021"
+
+[lib]
+name = "pinenova_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
 tauri-build = { version = "2.0.0-rc", features = [] }
