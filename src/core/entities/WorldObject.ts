@@ -39,6 +39,8 @@ function resolveEntityTexture(definitionId: string, state: string): string {
     if (definitionId.includes('city.fountain')) return 'city_fountain';
     if (definitionId.includes('city.lamp')) return 'city_lamp';
     if (definitionId.includes('structure.clinic.')) return 'clinic_building';
+    if (definitionId.includes('mine_entrance')) return 'mine_entrance';
+    if (definitionId.includes('mine_shaft')) return 'mine_shaft';
     if (definitionId.includes('house.cabin')) return 'house_cabin_straw';
     if (definitionId.includes('shop.koperasi')) return 'shop_koperasi';
     if (definitionId.includes('house.red')) return 'house_red';
@@ -60,7 +62,7 @@ function resolveEntityTexture(definitionId: string, state: string): string {
 }
 
 function isWalkthroughTexture(key: string): boolean {
-    return key === 'flower_patch' || key === 'fern_tuft' || key === 'mushroom_patch' || key.startsWith('crop_');
+    return key === 'flower_patch' || key === 'fern_tuft' || key === 'mushroom_patch' || key === 'mine_shaft' || key.startsWith('crop_');
 }
 
 /**
@@ -89,7 +91,9 @@ export class WorldObject {
         const isBuilding =
             data.definition_id.includes('structure.house.') ||
             data.definition_id.includes('structure.shop.') ||
-            data.definition_id.includes('structure.clinic.');
+            data.definition_id.includes('structure.clinic.') ||
+            data.definition_id.includes('mine_entrance') ||
+            data.definition_id.includes('mine_shaft');
 
         const px = isGiant ? (data.x + 1) * tileSize : data.x * tileSize + tileSize / 2;
         const py = data.y * tileSize + tileSize;
@@ -116,13 +120,14 @@ export class WorldObject {
         // Building nameplate stays HIDDEN by default (shows cleanly ONLY on hover or when player walks close!)
         if (isBuilding && data.state && data.state !== 'normal') {
             const isShop = data.definition_id.includes('structure.shop.');
+            const isMine = data.definition_id.includes('mine_entrance') || data.definition_id.includes('mine_shaft');
             const isTall = data.definition_id.includes('city_tower') || data.definition_id.includes('city_hall');
-            const label = isShop ? `🏪 ${data.state}` : data.state;
-            this.nameplate = scene.add.text(px, py - (isTall ? 156 : 122), label, {
+            const label = isMine ? `⛏️ ${data.state} (Jalan Masuk)` : isShop ? `🏪 ${data.state}` : data.state;
+            this.nameplate = scene.add.text(px, py - (data.definition_id.includes('mine_shaft') ? 38 : isMine ? 66 : isTall ? 156 : 122), label, {
                 fontSize: '12px',
                 fontFamily: '"Pixelify Sans", monospace',
-                color: isShop ? '#fde68a' : '#fff8e7',
-                backgroundColor: isShop ? '#6b2718dd' : '#3a2212cc',
+                color: isMine ? '#7dd3fc' : isShop ? '#fde68a' : '#fff8e7',
+                backgroundColor: isMine ? '#0f172add' : isShop ? '#6b2718dd' : '#3a2212cc',
                 padding: { x: 5, y: 2 },
                 resolution: 4,
             });

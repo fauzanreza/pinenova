@@ -203,6 +203,11 @@ export class TileRenderer {
 
         const worldData = this.scene.registry.get('worldData');
         const isWinter = !!(worldData?.terrain_type && worldData.terrain_type.toLowerCase() === 'winter');
+        const finite = !!(worldData && worldData.width > 0 && worldData.width < 30000000);
+        const minX = finite ? -Math.floor(worldData.width / 2) : -30000000;
+        const maxX = finite ? worldData.width - Math.floor(worldData.width / 2) : 30000000;
+        const minY = finite ? -Math.floor(worldData.height / 2) : -30000000;
+        const maxY = finite ? worldData.height - Math.floor(worldData.height / 2) : 30000000;
         const grassEdgeCol = isWinter ? '#eef6ff' : '#6f9e4c';
         const grassHiCol = isWinter ? '#ffffff' : '#8eb85e';
         const grassShadowCol = isWinter ? 'rgba(186,212,234,0.45)' : 'rgba(66,102,52,0.40)';
@@ -231,6 +236,7 @@ export class TileRenderer {
             for (let lx = 0; lx < this.CHUNK_SIZE; lx++) {
                 const wx = startX + lx;
                 const wy = startY + ly;
+                if (finite && (wx < minX || wx >= maxX || wy < minY || wy >= maxY)) continue;
                 const t = tiles[ly * this.CHUNK_SIZE + lx] ?? 0;
                 const px = lx * ts;
                 const py = ly * ts;

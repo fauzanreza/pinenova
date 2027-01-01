@@ -78,6 +78,17 @@ pub fn mine_break_tile(depth: i32, tile_kind: u8, state: State<'_, GameState>) -
     let mut inv = state.inventory.lock().unwrap();
     let mut rng = rand::thread_rng();
     let (msg, pop) = match tile_kind {
+        1 => {
+            // Carving through inner cavern rock walls (Minecraft / Terraria tunnel digging!)
+            let qty = 1 + (bonus / 2);
+            inventory::add_item(&mut inv, "stone", qty);
+            if rng.gen_bool(0.25) {
+                inventory::add_item(&mut inv, "coal", 1);
+                (format!("⛏️ Gali Dinding Gua: +{} Batu +1 Bara", qty), format!("+{} Batu +1 Bara", qty))
+            } else {
+                (format!("⛏️ Gali Dinding Gua: +{} Batu", qty), format!("+{} Batu", qty))
+            }
+        }
         2 => {
             let qty = 2 + bonus;
             inventory::add_item(&mut inv, "stone", qty);

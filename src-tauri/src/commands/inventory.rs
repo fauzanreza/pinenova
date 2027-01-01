@@ -958,32 +958,75 @@ pub fn use_equipped_item(
                 }
             }
 
-            // Mine iron ore vein or boulder with Pickaxe (O(1) delta!)
+            // Fill/remove a player-dug Mine Shaft when Left-Clicked with a Pickaxe
+            if def_id.contains("mine_shaft") && item_id.contains("pickaxe") {
+                remove_ent(&ent_id, ex, ey);
+                let mut res = make_result(
+                    true,
+                    "⛏️ Lubang Tambang ditutup kembali menjadi tanah rata.",
+                    true,
+                    "mine",
+                    ex,
+                    ey,
+                    item_id,
+                    "Lubang Ditutup",
+                );
+                res.removed_entity_id = Some(ent_id);
+                return res;
+            }
+
+            // Mine iron ore vein or boulder with Pickaxe (O(1) delta + realistic tool tier progression!)
             if def_id.contains("rock") || def_id.contains("boulder") || def_id.contains("iron") {
-                if item_id == "wood_pickaxe" || item_id == "stone_pickaxe" {
-                    remove_ent(&ent_id, ex, ey);
+                if item_id.contains("pickaxe") {
                     let is_iron = def_id.contains("iron");
-                    let stone_qty = if item_id == "stone_pickaxe" { 5 } else { 3 };
+                    if is_iron && item_id == "wood_pickaxe" && !is_creative {
+                        return make_result(
+                            false,
+                            "⛏️ Biji Besi terlalu keras untuk Beliung Kayu! Tambang batu biasa dulu lalu buat Beliung Batu di menu [E].",
+                            false,
+                            "swing",
+                            ex,
+                            ey,
+                            item_id,
+                            "Butuh Beliung Batu!",
+                        );
+                    }
+                    remove_ent(&ent_id, ex, ey);
+                    let pick_tier: i32 = match item_id {
+                        "diamond_pickaxe" => 4,
+                        "gold_pickaxe" => 3,
+                        "iron_pickaxe" => 2,
+                        "stone_pickaxe" => 1,
+                        _ => 0,
+                    };
+                    let stone_qty = 2 + pick_tier;
                     let mut inv = state.inventory.lock().unwrap();
                     inventory::add_item(&mut inv, "stone", stone_qty);
 
                     let mut rng = rand::thread_rng();
+                    let coal_qty = if !is_iron && rng.gen_bool(0.35) { 1 } else { 0 };
                     let iron_qty = if is_iron {
-                        if item_id == "stone_pickaxe" { 3 } else { 2 }
-                    } else if rng.gen_bool(0.45) { 1 } else { 0 };
+                        1 + pick_tier
+                    } else if pick_tier >= 1 && rng.gen_bool(0.35) {
+                        1
+                    } else {
+                        0
+                    };
+                    if coal_qty > 0 {
+                        inventory::add_item(&mut inv, "coal", coal_qty);
+                    }
                     if iron_qty > 0 {
                         inventory::add_item(&mut inv, "iron_ore", iron_qty);
                     }
 
                     let mut player = state.player.lock().unwrap();
-                    player.hunger = (player.hunger - 2.5).max(0.0);
+                    player.hunger = (player.hunger - 2.2).max(0.0);
 
-                    let popup = if iron_qty > 0 {
-                        format!("+{} Batu  +{} Besi", stone_qty, iron_qty)
-                    } else {
-                        format!("+{} Batu", stone_qty)
-                    };
-                    let mut res = make_result(true, format!("Tambang berhasil! {}", popup), true, "mine", ex, ey, item_id, popup);
+                    let mut parts = vec![format!("+{} Batu", stone_qty)];
+                    if coal_qty > 0 { parts.push(format!("+{} Bara", coal_qty)); }
+                    if iron_qty > 0 { parts.push(format!("+{} Besi", iron_qty)); }
+                    let popup = parts.join("  ");
+                    let mut res = make_result(true, format!("⛏️ Tambang berhasil! {}", popup), true, "mine", ex, ey, item_id, popup);
                     res.removed_entity_id = Some(ent_id);
                     return res;
                 } else {
@@ -1223,16 +1266,34 @@ pub fn use_equipped_item(
         }
     }
 
-    // 1.5. Pickaxe -> Mine Mountains directly in Overworld (carves into walkable Dirt + drops Stone, Coal & Iron!)
-    if item_id == "wood_pickaxe" || item_id == "stone_pickaxe" || item_id == "iron_pickaxe" {
+    // 1.5. Pickaxe -> Mine Mountains directly in Overworld (requires Stone+ Pickaxe; can uncover a Cave Entrance!)
+    if item_id.contains("pickaxe") {
         if state.get_tile_at(target_x, target_y) == TileType::Stone {
+            if item_id == "wood_pickaxe" && !is_creative {
+                return make_result(
+                    false,
+                    "⛏️ Tebing Gunung terlalu keras untuk Beliung Kayu! Buat Beliung Batu di menu [E], atau masuk lewat Pintu Gua Tambang di utara desa!",
+                    false,
+                    "swing",
+                    target_x,
+                    target_y,
+                    item_id,
+                    "Butuh Beliung Batu!",
+                );
+            }
             state.tile_overrides.lock().unwrap().insert((target_x, target_y), TileType::Dirt as i32);
             state.invalidate_chunk_at(target_x, target_y);
-            let bonus = if item_id == "iron_pickaxe" { 2 } else if item_id == "stone_pickaxe" { 1 } else { 0 };
+            let bonus: i32 = match item_id {
+                "diamond_pickaxe" => 4,
+                "gold_pickaxe" => 3,
+                "iron_pickaxe" => 2,
+                "stone_pickaxe" => 1,
+                _ => 0,
+            };
             let stone_qty = 3 + bonus;
             let mut rng = rand::thread_rng();
             let coal_qty = if rng.gen_bool(0.55) { 1 + bonus / 2 } else { 0 };
-            let iron_qty = if rng.gen_bool(0.35) { 1 + bonus / 2 } else { 0 };
+            let iron_qty = if rng.gen_bool(0.40) { 1 + bonus / 2 } else { 0 };
             {
                 let mut inv = state.inventory.lock().unwrap();
                 inventory::add_item(&mut inv, "stone", stone_qty);
@@ -1249,7 +1310,7 @@ pub fn use_equipped_item(
             let joined = parts.join(" ");
             let mut res = make_result(
                 true,
-                format!("⛰️ Gunung berhasil ditambang! {} (Tekan [U] untuk menggali masuk ke Gua Bawah Tanah!)", joined),
+                format!("⛰️ Gunung berhasil ditambang & diratakan! {} (Klik Kanan pakai Beliung untuk menggali Lubang Tambang!)", joined),
                 true,
                 "mine",
                 target_x,
@@ -1458,6 +1519,118 @@ pub fn use_equipped_item(
 
     // Still play tool swing animation even when swinging in open air (authentic Stardew/Minecraft feel!)
     make_result(false, "", false, "swing", target_x, target_y, item_id, "")
+}
+
+/// Digs a player-created Mine Shaft (`structure.mine_shaft`) into Grass, Dirt, Sand, or Stone
+/// so players can mine straight down into the underground cavern anywhere they choose (Minecraft style!).
+#[tauri::command]
+pub fn dig_mine_shaft(
+    aim_x: Option<i32>,
+    aim_y: Option<i32>,
+    state: State<'_, GameState>,
+) -> ActionResult {
+    let slot_idx = *state.selected_slot.lock().unwrap();
+    let equipped_id = {
+        let inv = state.inventory.lock().unwrap();
+        inv.get(slot_idx)
+            .and_then(|s| s.as_ref().map(|i| i.item_id.clone()))
+            .unwrap_or_default()
+    };
+    let is_creative = *state.game_mode.lock().unwrap() == "creative";
+    if !is_creative && !equipped_id.contains("pickaxe") {
+        return make_result(
+            false,
+            "⛏️ Pegang Beliung (Slot 2) lalu Klik Kanan di tanah/batu untuk menggali Lubang Tambang!",
+            false,
+            "none",
+            0,
+            0,
+            &equipped_id,
+            "Butuh Beliung!",
+        );
+    }
+
+    let (px, py, dx, dy) = {
+        let p = state.player.lock().unwrap();
+        let (dx, dy) = p.direction.to_delta();
+        (p.x, p.y, dx, dy)
+    };
+    let max_reach = if is_creative { 6 } else { 2 };
+    let (tx, ty) = match (aim_x, aim_y) {
+        (Some(ax), Some(ay)) if (ax - px).abs() <= max_reach && (ay - py).abs() <= max_reach => (ax, ay),
+        _ => (px + dx, py + dy),
+    };
+
+    let tile = state.get_tile_at(tx, ty);
+    let can_dig = tile.is_walkable() || tile == TileType::Stone;
+    if !can_dig {
+        return make_result(
+            false,
+            "⛏️ Tidak bisa menggali lubang tambang di air atau tebing curam ini!",
+            false,
+            "swing",
+            tx,
+            ty,
+            &equipped_id,
+            "Tidak Bisa Digali",
+        );
+    }
+
+    let occupied = {
+        let ch = state.get_or_generate_chunk(tx.div_euclid(16), ty.div_euclid(16));
+        ch.entities.iter().any(|e| e.x == tx && e.y == ty)
+    };
+    if occupied {
+        return make_result(
+            false,
+            "⛏️ Petak ini terhalang objek! Pilih petak tanah/rumput/batu kosong.",
+            false,
+            "none",
+            tx,
+            ty,
+            &equipped_id,
+            "Petak Terisi",
+        );
+    }
+
+    if tile == TileType::Stone {
+        state.tile_overrides.lock().unwrap().insert((tx, ty), TileType::Dirt as i32);
+    }
+    let ent_id = format!("mine_shaft_{}_{}", tx, ty);
+    let new_ent = EntityInstance {
+        entity_id: ent_id.clone(),
+        definition_id: "structure.mine_shaft".into(),
+        x: tx,
+        y: ty,
+        state: "Lubang Tambang".into(),
+        persistent: true,
+    };
+    state.removed_entity_ids.lock().unwrap().remove(&ent_id);
+    {
+        let mut ents = state.entities.lock().unwrap();
+        ents.retain(|e| e.entity_id != ent_id);
+        ents.push(new_ent.clone());
+    }
+    state.invalidate_chunk_at(tx, ty);
+    *state.world_version.lock().unwrap() += 1;
+
+    if !is_creative {
+        let mut p = state.player.lock().unwrap();
+        p.hunger = (p.hunger - 2.0).max(0.0);
+    }
+
+    let mut res = make_result(
+        true,
+        "🕳️ Lubang Tambang berhasil digali! Jalan masuk ke lubang untuk turun ke Gua Tambang (Klik Kiri pakai Beliung untuk menutupnya).",
+        true,
+        "mine",
+        tx,
+        ty,
+        &equipped_id,
+        "🕳️ Lubang Tambang!",
+    );
+    res.added_entity = Some(new_ent);
+    res
 }
 
 #[cfg(test)]

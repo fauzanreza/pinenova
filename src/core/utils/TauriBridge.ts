@@ -458,6 +458,10 @@ export class TauriBridge {
         return invoke('use_equipped_item', { aimX: aimX ?? null, aimY: aimY ?? null });
     }
 
+    static async digMineShaft(aimX?: number, aimY?: number): Promise<ActionResult> {
+        return invoke('dig_mine_shaft', { aimX: aimX ?? null, aimY: aimY ?? null });
+    }
+
     static async proposeDating(npcId: string): Promise<SocialActionResult> {
         return invoke('propose_dating', { npcId });
     }

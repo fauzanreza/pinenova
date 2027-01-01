@@ -591,6 +591,22 @@ pub fn generate_infinite_chunk_for_mode(
                     }
                 }
 
+                // Guaranteed Visible Cave / Mine Entrance north of every village plaza (Stardew Valley style!)
+                let (mx, my) = (vx, vy - 8);
+                if in_chunk(mx, my) {
+                    let id = format!("mine_entrance_{}", vtag);
+                    if !removed_ids.contains(&id) {
+                        entities.push(EntityInstance {
+                            entity_id: id,
+                            definition_id: "structure.mine_entrance".into(),
+                            x: mx,
+                            y: my,
+                            state: "Gua Tambang".into(),
+                            persistent: true,
+                        });
+                    }
+                }
+
                 // Village campfire
                 if in_chunk(vx + 2, vy + 1) {
                     let id = format!("campfire_{}", vtag);

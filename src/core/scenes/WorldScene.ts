@@ -53,6 +53,8 @@ export class WorldScene extends Phaser.Scene {
     private hoverIsValid: boolean = false;
     private holdActionCooldown: number = 0;
     private lastHoldSwipedTile: string = '';
+    private mineExitGraceUntil: number = 0;
+    private mineEntering: boolean = false;
 
     constructor() {
         super({ key: 'WorldScene' });
@@ -143,6 +145,16 @@ export class WorldScene extends Phaser.Scene {
         // Smooth pixel-crisp camera follow
         this.cameras.main.startFollow(this.player.getSprite(), true, 0.14, 0.14);
         this.cameras.main.roundPixels = true;
+        if (worldData && worldData.width > 0 && worldData.width < 30000000) {
+            const minX = -Math.floor(worldData.width / 2);
+            const minY = -Math.floor(worldData.height / 2);
+            this.cameras.main.setBounds(
+                minX * this.tileSize,
+                minY * this.tileSize,
+                worldData.width * this.tileSize,
+                worldData.height * this.tileSize
+            );
+        }
 
         const savedZoom = this.registry.get('cameraZoom') || 2.0;
         this.cameras.main.setZoom(savedZoom);
@@ -331,13 +343,49 @@ export class WorldScene extends Phaser.Scene {
 
         // Listen for authoritative 30Hz ticks from Rust
         TauriBridge.onGameTick((payload: GameTickPayload) => {
-            if (!this.scene.isActive()) return;
+            if (!this.scene.isActive()) {
+                // Keep Hotbar, HP/Hunger, Gold & Backpack [E] synced while exploring Underground Mine!
+                if (this.mineEntering && this.ui) {
+                    this.ui.updateStats(
+                        payload.player.health ?? 100,
+                        payload.player.max_health ?? 100,
+                        payload.player.hunger ?? 100,
+                        payload.player.max_hunger ?? 100
+                    );
+                    this.ui.updateGoldAndWeather(payload.player.gold ?? 120, payload.weather || 'sunny');
+                    if (payload.inventory !== undefined && payload.selected_slot !== undefined) {
+                        this.ui.updateInventory(payload.inventory, payload.selected_slot);
+                    }
+                }
+                return;
+            }
 
+            const prevPosX = this.latestPlayerPos.x;
+            const prevPosY = this.latestPlayerPos.y;
             this.latestPlayerPos = {
                 x: payload.player.x,
                 y: payload.player.y,
                 dir: payload.player.direction,
             };
+
+            // Auto-Enter Mine when player walks directly into a Cave Entrance or player-dug Mine Shaft!
+            if (
+                (payload.player.x !== prevPosX || payload.player.y !== prevPosY) &&
+                !this.mineEntering &&
+                Date.now() > this.mineExitGraceUntil &&
+                !this.ui.isModalOpen()
+            ) {
+                const hereEnts = this.entityChunks.getNearbyEntities(payload.player.x, payload.player.y);
+                const steppedMine = hereEnts.find(
+                    (e) =>
+                        e.x === payload.player.x &&
+                        e.y === payload.player.y &&
+                        (e.definition_id.includes('mine_entrance') || e.definition_id.includes('mine_shaft'))
+                );
+                if (steppedMine) {
+                    this.enterUndergroundMine(true);
+                }
+            }
 
             const wasMounted = !!this.currentMountedVehicle;
             this.currentMountedVehicle = payload.player.mounted_vehicle || null;
@@ -436,8 +484,12 @@ export class WorldScene extends Phaser.Scene {
             this.unlistenTick = unlisten;
         }).catch(console.error);
 
-        // Pause/Resume: hide DOM HUD & pause Rust simulation (stops hunger/clock drain while paused!)
+        // Pause/Resume: hide DOM HUD & pause Rust simulation (EXCEPT when exploring Underground Mine!)
         this.events.on(Phaser.Scenes.Events.PAUSE, () => {
+            if (this.mineEntering) {
+                this.ui.setVisible(true);
+                return;
+            }
             this.ui.setVisible(false);
             TauriBridge.setGameRunning(false).catch(console.error);
         });
@@ -699,7 +751,9 @@ export class WorldScene extends Phaser.Scene {
             def.includes('structure.shop.') ||
             def.includes('city_mart') ||
             def.includes('city_cafe') ||
-            def.includes('structure.clinic.');
+            def.includes('structure.clinic.') ||
+            def.includes('mine_entrance') ||
+            def.includes('mine_shaft');
 
         if (aimX !== undefined && aimY !== undefined) {
             const maxReach = this.ui.isCreativeMode() ? 6 : 3;
@@ -745,10 +799,12 @@ export class WorldScene extends Phaser.Scene {
                 eqId === 'wood' ||
                 eqId === 'stone');
 
-        // 1. Building door entry (House / Koperasi Desa / Clinic)
+        // 1. Building door entry (Mine Entrance / Mine Shaft / House / Koperasi Desa / Clinic)
         const house = this.findAdjacentHouseDoor();
         if (house) {
-            if (
+            if (house.definition_id.includes('mine_entrance') || house.definition_id.includes('mine_shaft')) {
+                hints.push({ key: 'Jalan Masuk / F', label: '⛏️ Otomatis Masuk Gua Tambang (Lt. 1..∞)' });
+            } else if (
                 house.definition_id.includes('structure.shop.') ||
                 house.definition_id.includes('city_mart') ||
                 house.definition_id.includes('city_cafe')
@@ -759,6 +815,9 @@ export class WorldScene extends Phaser.Scene {
             } else {
                 hints.push({ key: 'Klik Kanan / F', label: `🏠 Masuk ke ${house.state || 'Rumah'}` });
             }
+        } else if (eqId.includes('pickaxe')) {
+            hints.push({ key: 'Klik Kiri', label: '⛏️ Tambang Batu / Ratakan Gunung' });
+            hints.push({ key: 'Klik Kanan', label: '🕳️ Gali Lubang Tambang (Di Tanah / Rumput / Batu)' });
         }
 
         // 2. Nearby NPC / Animal / Slime (matches Rust's generous 2-tile interaction radius!)
@@ -979,35 +1038,51 @@ export class WorldScene extends Phaser.Scene {
         }
     }
 
-    /** Enters the O(1) Infinite-Depth Underground Mine (`MineScene`) when near a mountain/rock or holding a Pickaxe! */
-    private enterUndergroundMine() {
+    public onExitMineScene() {
+        this.mineEntering = false;
+        this.mineExitGraceUntil = Date.now() + 1800;
+        this.scene.setVisible(true);
+        if (this.ui) this.ui.setVisible(true);
+    }
+
+    /** Enters the O(1) Infinite-Depth Underground Mine (`MineScene`) via Cave Entrance, Mine Shaft, or [U]! */
+    private enterUndergroundMine(fromEntrance = false) {
+        if (this.mineEntering) return;
         const { x, y } = this.latestPlayerPos;
         const eqId = this.ui.getEquippedItem()?.item_id || '';
-        let nearRockOrMountain = eqId.includes('pickaxe');
-        if (!nearRockOrMountain) {
-            for (let dy = -2; dy <= 2 && !nearRockOrMountain; dy++) {
+        let canEnter = fromEntrance || eqId.includes('pickaxe');
+        if (!canEnter) {
+            for (let dy = -2; dy <= 2 && !canEnter; dy++) {
                 for (let dx = -2; dx <= 2; dx++) {
                     if (this.tileRenderer.getTileAt(x + dx, y + dy) === 3) {
-                        nearRockOrMountain = true;
+                        canEnter = true;
                         break;
                     }
                 }
             }
         }
-        if (!nearRockOrMountain) {
+        if (!canEnter) {
             const ents = this.entityChunks.getNearbyEntities(x, y);
-            nearRockOrMountain = ents.some(
-                (e) => (e.definition_id.includes('rock') || e.definition_id.includes('iron')) && Math.abs(e.x - x) <= 2 && Math.abs(e.y - y) <= 2
+            canEnter = ents.some(
+                (e) =>
+                    (e.definition_id.includes('mine_entrance') ||
+                        e.definition_id.includes('mine_shaft') ||
+                        e.definition_id.includes('rock') ||
+                        e.definition_id.includes('iron')) &&
+                    Math.abs(e.x - x) <= 2 &&
+                    Math.abs(e.y - y) <= 2
             );
         }
-        if (!nearRockOrMountain) {
-            this.ui.showMessage('⛏️ Dekati Gunung / Batu atau pegang Beliung (Slot 2) lalu tekan [U] untuk masuk ke Gua Tambang!', 3400);
+        if (!canEnter) {
+            this.ui.showMessage('⛏️ Jalan masuk ke Pintu Gua Tambang (utara desa) atau Klik Kanan pakai Beliung untuk menggali Lubang Tambang!', 3600);
             return;
         }
+        this.mineEntering = true;
         this.ui.closeModal();
         SoundFX.playAction('mine');
-        this.cameras.main.fadeOut(180, 0, 0, 0);
-        this.time.delayedCall(190, () => {
+        this.cameras.main.fadeOut(160, 0, 0, 0);
+        this.time.delayedCall(170, () => {
+            this.scene.setVisible(false);
             this.scene.pause();
             this.scene.launch('MineScene', { depth: 1 });
             this.cameras.main.resetFX();
@@ -1199,9 +1274,13 @@ export class WorldScene extends Phaser.Scene {
             return;
         }
 
-        // 1. Check if clicking or facing a Stardew cottage/shop/city/clinic front door!
+        // 1. Check if clicking or facing a Mine Entrance or Stardew cottage/shop/city/clinic front door!
         const house = this.findAdjacentHouseDoor(aimX, aimY);
         if (house) {
+            if (house.definition_id.includes('mine_entrance') || house.definition_id.includes('mine_shaft')) {
+                this.enterUndergroundMine(true);
+                return;
+            }
             const hName = house.state || 'Rumah Warga';
             // Clinic door opens Medical Clinic Services directly (Berobat, Cek Kehamilan, Persalinan)!
             if (house.definition_id.includes('structure.clinic.')) {
@@ -1356,6 +1435,16 @@ export class WorldScene extends Phaser.Scene {
 
         const runFallbackToolOrFood = () => {
             const equipped = this.ui.getEquippedItem();
+            if (equipped && equipped.item_id.includes('pickaxe')) {
+                // Right-Click with Pickaxe digs a Minecraft-style Mine Shaft anywhere on Grass/Dirt/Sand/Stone!
+                TauriBridge.digMineShaft(aimX, aimY)
+                    .then((res) => {
+                        this.lastReticleKey = '';
+                        this.playResultJuice(res);
+                    })
+                    .catch(console.error);
+                return true;
+            }
             const nearbyCrops = this.entityChunks.getNearbyEntities(x, y);
             const hasRipeCropHere = nearbyCrops.some(
                 (e) =>
@@ -1560,11 +1649,13 @@ export class WorldScene extends Phaser.Scene {
                 }
             }
         }
-        // 2. Hovering Koperasi Desa / Clinic / House Door
+        // 2. Hovering Mine Entrance / Koperasi Desa / Clinic / House Door
         else if (bldgDoor) {
             cursor = 'pointer';
             mode = 'gold';
-            if (
+            if (bldgDoor.definition_id.includes('mine_entrance') || bldgDoor.definition_id.includes('mine_shaft')) {
+                label = '⛏️ Masuk Gua Tambang';
+            } else if (
                 bldgDoor.definition_id.includes('structure.shop.') ||
                 bldgDoor.definition_id.includes('city_mart') ||
                 bldgDoor.definition_id.includes('city_cafe')
@@ -1704,18 +1795,37 @@ export class WorldScene extends Phaser.Scene {
                 label = inReach ? '🪓 Tebang' : '✕ Terlalu jauh';
             }
         } else if (eqId.includes('pickaxe')) {
-            if (entAtTile && (entAtTile.definition_id.includes('rock') || entAtTile.definition_id.includes('iron'))) {
-                mode = inReach ? 'green' : 'red';
-                cursor = inReach ? 'tool_ok' : 'tool_bad';
-                label = inReach ? '⛏️ Tambang' : '✕ Terlalu jauh';
-            } else if (tileId === 3) {
-                mode = inReach ? 'green' : 'red';
-                cursor = inReach ? 'tool_ok' : 'tool_bad';
-                label = inReach ? '⛰️ Tambang Gunung' : '✕ Terlalu jauh';
-            } else if (!entAtTile && tileId === 4 && inReach) {
+            const isWoodPick = eqId === 'wood_pickaxe' && !isCreative;
+            const diggableGround = tileId === 0 || tileId === 2 || tileId === 4 || tileId === 6; // Grass, Sand, Dirt, Path
+            if (!inReach) {
+                mode = 'red';
+                cursor = 'tool_bad';
+                label = '✕ Terlalu jauh';
+            } else if (entAtTile && entAtTile.definition_id.includes('mine_shaft')) {
                 mode = 'gold';
                 cursor = 'pointer';
-                label = 'Rapikan tanah';
+                label = '🕳️ Lubang Tambang';
+            } else if (entAtTile && entAtTile.definition_id.includes('iron')) {
+                mode = isWoodPick ? 'red' : 'green';
+                cursor = isWoodPick ? 'tool_bad' : 'tool_ok';
+                label = isWoodPick ? '✕ Butuh Beliung Batu' : '⛏️ Tambang Besi';
+            } else if (entAtTile && (entAtTile.definition_id.includes('rock') || entAtTile.definition_id.includes('boulder'))) {
+                mode = 'green';
+                cursor = 'tool_ok';
+                label = '⛏️ Tambang Batu';
+            } else if (tileId === 3) {
+                mode = isWoodPick ? 'red' : 'green';
+                cursor = isWoodPick ? 'tool_bad' : 'tool_ok';
+                label = isWoodPick ? '✕ Butuh Beliung Batu' : '⛰️ Tambang Gunung';
+            } else if (!entAtTile && diggableGround) {
+                // Ground/Dirt/Grass: Right-Click digs Mine Shaft, Left-Click flattens Dirt!
+                mode = 'gold';
+                cursor = 'tool_ok';
+                label = 'Klik Kanan: Gali Lubang Tambang';
+            } else {
+                mode = 'red';
+                cursor = 'tool_bad';
+                label = '✕ Tidak bisa digali';
             }
         } else if (eqId === 'fishing_rod') {
             if (tileId === 1 || tileId === 5) {

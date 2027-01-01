@@ -379,6 +379,7 @@ fn main() {
             commands::inventory::creative_give_item,
             commands::inventory::craft_item,
             commands::inventory::use_equipped_item,
+            commands::inventory::dig_mine_shaft,
             commands::inventory::get_shop_offers,
             commands::inventory::buy_shop_item,
             commands::inventory::sell_inventory_item,
