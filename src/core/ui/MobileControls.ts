@@ -30,6 +30,7 @@ const ICONS = {
     interact: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6.5A2.5 2.5 0 0 1 7.5 4h9A2.5 2.5 0 0 1 19 6.5v6A2.5 2.5 0 0 1 16.5 15H11l-4 3.5V15h-.5A2.5 2.5 0 0 1 5 12.5v-6z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/><circle cx="9.5" cy="9.5" r="1.1" fill="currentColor"/><circle cx="12" cy="9.5" r="1.1" fill="currentColor"/><circle cx="14.5" cy="9.5" r="1.1" fill="currentColor"/></svg>`,
     ladder: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4v16M16 4v16M8 8h8M8 12h8M8 16h8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>`,
     door: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 20V5a1.5 1.5 0 0 1 1.5-1.5h7A1.5 1.5 0 0 1 16 5v15M4 20h16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/><circle cx="13" cy="12" r="1.1" fill="currentColor"/></svg>`,
+    sprint: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 7l5 5-5 5M13 7l5 5-5 5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
     up: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7l6.5 8.5h-13L12 7z" fill="currentColor"/></svg>`,
     down: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 17l-6.5-8.5h13L12 17z" fill="currentColor"/></svg>`,
     left: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 12l8.5-6.5v13L7 12z" fill="currentColor"/></svg>`,
@@ -46,6 +47,12 @@ const ICONS = {
 export class MobileControls {
     public static activeDirs: Set<'north' | 'south' | 'east' | 'west'> = new Set();
     public static holdingPrimary: boolean = false;
+    public static sprintToggled: boolean = false;
+    public static joySprint: boolean = false;
+
+    public static isSprinting(): boolean {
+        return this.sprintToggled || this.joySprint;
+    }
 
     private static instance: MobileControls | null = null;
     private root!: HTMLDivElement;
@@ -58,6 +65,7 @@ export class MobileControls {
     private dpadWrap!: HTMLDivElement;
     private primaryBtn!: HTMLButtonElement;
     private secondaryBtn!: HTMLButtonElement;
+    private sprintBtn: HTMLButtonElement | null = null;
 
     private context: MobileSceneContext = 'hidden';
     private callbacks: MobileActionCallbacks | null = null;
@@ -159,11 +167,15 @@ export class MobileControls {
     height: 17px;
     filter: drop-shadow(0 1px 1px rgba(0,0,0,0.45));
 }
-.pn-mob-top-btn:active {
+.pn-mob-top-btn:active,
+.pn-mob-top-btn.sprint-on {
     background: rgba(112, 74, 40, 0.76);
     border-color: rgba(253, 230, 138, 0.88);
     color: #fff8e7;
     transform: scale(0.93);
+}
+.pn-mob-top-btn.sprint-on {
+    transform: none;
 }
 
 /* Bottom-Left Translucent Movement Pad (scalable from Settings!) */
@@ -389,12 +401,19 @@ export class MobileControls {
             this.topBar.appendChild(this.mkTopBtn(ICONS.bag, 'Bag', () => this.callbacks?.onOpenBag?.()));
             this.topBar.appendChild(this.mkTopBtn(ICONS.torch, 'Torch', () => this.callbacks?.onMineTorch?.()));
             this.topBar.appendChild(this.mkTopBtn(ICONS.bomb, 'Bomb', () => this.callbacks?.onMineBomb?.()));
+            this.sprintBtn = this.mkTopBtn(ICONS.sprint, 'Toggle Sprint', () => {
+                MobileControls.sprintToggled = !MobileControls.sprintToggled;
+                this.sprintBtn?.classList.toggle('sprint-on', MobileControls.sprintToggled);
+            });
+            this.sprintBtn.classList.toggle('sprint-on', MobileControls.sprintToggled);
+            this.topBar.appendChild(this.sprintBtn);
             this.primaryBtn.innerHTML = ICONS.tool;
             this.primaryBtn.setAttribute('aria-label', 'Mine');
             this.secondaryBtn.innerHTML = ICONS.ladder;
             this.secondaryBtn.setAttribute('aria-label', 'Descend');
         } else if (this.context === 'interior') {
             // Keep top-center completely clear so house title is never overlapped!
+            this.sprintBtn = null;
             this.primaryBtn.innerHTML = ICONS.interact;
             this.primaryBtn.setAttribute('aria-label', 'Interact');
             this.secondaryBtn.innerHTML = ICONS.door;
@@ -404,6 +423,12 @@ export class MobileControls {
             this.topBar.appendChild(this.mkTopBtn(ICONS.bag, 'Bag', () => this.callbacks?.onOpenBag?.()));
             this.topBar.appendChild(this.mkTopBtn(ICONS.map, 'Map', () => this.callbacks?.onToggleMap?.()));
             this.topBar.appendChild(this.mkTopBtn(ICONS.horse, 'Mount', () => this.callbacks?.onToggleMount?.()));
+            this.sprintBtn = this.mkTopBtn(ICONS.sprint, 'Toggle Sprint', () => {
+                MobileControls.sprintToggled = !MobileControls.sprintToggled;
+                this.sprintBtn?.classList.toggle('sprint-on', MobileControls.sprintToggled);
+            });
+            this.sprintBtn.classList.toggle('sprint-on', MobileControls.sprintToggled);
+            this.topBar.appendChild(this.sprintBtn);
             this.primaryBtn.innerHTML = ICONS.tool;
             this.primaryBtn.setAttribute('aria-label', 'Use Tool');
             this.secondaryBtn.innerHTML = ICONS.interact;
@@ -430,6 +455,8 @@ export class MobileControls {
             this.joyKnob.style.transform = `translate(calc(-50% + ${(dx / scale).toFixed(1)}px), calc(-50% + ${(dy / scale).toFixed(1)}px))`;
 
             MobileControls.activeDirs.clear();
+            // Push Joystick >= 74% toward outer rim to Run smoothly; keep inside to Walk gently!
+            MobileControls.joySprint = dist >= maxR * 0.74;
             if (dist >= deadZone) {
                 if (dy < -deadZone * 0.7) MobileControls.activeDirs.add('north');
                 else if (dy > deadZone * 0.7) MobileControls.activeDirs.add('south');
@@ -442,6 +469,7 @@ export class MobileControls {
             this.joyPointerId = null;
             this.joyKnob.style.transform = 'translate(-50%, -50%)';
             MobileControls.activeDirs.clear();
+            MobileControls.joySprint = false;
         };
 
         this.joyWrap.addEventListener('pointerdown', (e) => {

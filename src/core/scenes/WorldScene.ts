@@ -2173,11 +2173,18 @@ export class WorldScene extends Phaser.Scene {
                 if (this.ui.isMiniMenuOpen()) {
                     this.ui.closeMiniNpcMenu();
                 }
-                const baseFootDelay = isMobileDevice() ? 220 : this.MOVE_DELAY;
+                const mobile = isMobileDevice();
+                const desktopSprint = !!(this.input.keyboard && this.input.keyboard.checkDown(this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.SHIFT, false)));
+                const sprinting = mobile ? MobileControls.isSprinting() : desktopSprint;
+                const baseFootDelay = mobile
+                    ? (sprinting ? 132 : 215)
+                    : (sprinting ? 108 : this.MOVE_DELAY);
                 const stepDelay = this.currentMountedVehicle?.effective_move_delay_ms
-                    ? Math.max(isMobileDevice() ? 72 : 42, Math.min(230, this.currentMountedVehicle.effective_move_delay_ms * (isMobileDevice() ? 1.25 : 1.0)))
+                    ? Math.max(mobile ? 68 : 42, Math.min(230, this.currentMountedVehicle.effective_move_delay_ms * (mobile ? (sprinting ? 0.96 : 1.18) : 1.0)))
                     : baseFootDelay;
                 this.moveCooldown = stepDelay;
+                // Sync visual glide duration 1:1 with stepDelay — ZERO micro-stop between tiles!
+                this.player.setStepDuration(stepDelay);
                 // Soft fading footprints on sand, tilled soil, winter snow, or wet grass during rain!
                 const curTile = this.tileRenderer.getTileAt(this.latestPlayerPos.x, this.latestPlayerPos.y);
                 const isWet = this.currentWeather === 'rain' || this.currentWeather === 'storm';

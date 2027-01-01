@@ -117,7 +117,7 @@ export class MainMenuScene extends Phaser.Scene {
 
         // Subtle studio & version badge at bottom-right
         this.versionText = this.add
-            .text(w - 14, h - 10, "v1.1.4  •  Zan's Studio", {
+            .text(w - 14, h - 10, "v1.1.5  •  Zan's Studio", {
                 fontSize: '12px',
                 fontFamily: '"Pixelify Sans", monospace',
                 color: '#fff5e0',

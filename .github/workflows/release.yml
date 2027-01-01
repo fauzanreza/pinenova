@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag_name:
-        description: 'Release tag name (e.g. v1.1.4)'
+        description: 'Release tag name (e.g. v1.1.5)'
         required: true
-        default: 'v1.1.4'
+        default: 'v1.1.5'
 
 permissions:
   contents: write
@@ -155,9 +155,18 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
-      - name: Initialize Tauri Android project, lock Landscape & enable Immersive Fullscreen
+      - name: Initialize Tauri Android project, bundle Pixel Pine Tree icon, lock Landscape & enable Immersive Fullscreen
         run: |
           npx tauri android init --ci
+          # Bundle Pinenova's handcrafted pixel-art Pine Tree icon into Android res/mipmap-*!
+          cp -rf src-tauri/icons/android/* src-tauri/gen/android/app/src/main/res/
+          cat <<'EOF' > src-tauri/gen/android/app/src/main/res/values/ic_launcher_background.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <color name="ic_launcher_background">#1C3D2C</color>
+          </resources>
+          EOF
+          sed -i 's/^          //' src-tauri/gen/android/app/src/main/res/values/ic_launcher_background.xml
           MANIFEST="src-tauri/gen/android/app/src/main/AndroidManifest.xml"
           if [ -f "$MANIFEST" ] && ! grep -q "screenOrientation" "$MANIFEST"; then
             sed -i 's/android:name=".MainActivity"/android:name=".MainActivity" android:screenOrientation="sensorLandscape"/' "$MANIFEST"

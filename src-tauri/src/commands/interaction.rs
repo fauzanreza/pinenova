@@ -250,7 +250,12 @@ pub fn interact(aim_x: Option<i32>, aim_y: Option<i32>, state: State<'_, GameSta
                 };
             }
 
-            let message = npc.next_dialogue();
+            let (day, hour) = {
+                let clk = state.clock.lock().unwrap();
+                (clk.day.max(1) as u32, clk.hour)
+            };
+            let weather = state.weather.lock().unwrap().clone();
+            let message = npc.next_dialogue_contextual(day, hour, &weather);
             return InteractionResult {
                 success: true,
                 entity_id: npc.entity_id.clone(),

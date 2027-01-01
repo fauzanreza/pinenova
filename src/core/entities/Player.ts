@@ -424,10 +424,14 @@ export class Player {
         this.destPxX = targetPx;
         this.destPxY = targetPy;
         this.isGliding = true;
-        this.idleGraceMs = 145;
+        // Scale grace window with current step duration so slow walking NEVER flickers to idle between tiles!
+        this.idleGraceMs = Math.max(150, this.stepDurationMs * 0.92);
 
         if (!this.mountedKind) {
             const animKey = this.getWalkAnimKey(direction);
+            // Adjust stride animation cadence smoothly between relaxed Walk and brisk Run!
+            const targetTimeScale = Phaser.Math.Clamp(155 / Math.max(95, this.stepDurationMs), 0.72, 1.48);
+            this.sprite.anims.timeScale = targetTimeScale;
             if (this.sprite.anims.currentAnim?.key !== animKey || !this.sprite.anims.isPlaying) {
                 this.sprite.play(animKey, true);
             }
@@ -438,6 +442,11 @@ export class Player {
         }
     }
 
+    /** Syncs visual 60 FPS glide speed 1:1 with the active step delay (Walk / Run / Mount) to eliminate micro-stops! */
+    setStepDuration(ms: number) {
+        this.stepDurationMs = Math.max(42, ms);
+    }
+
     /** Called every frame at 60 FPS from WorldScene.update() for silky-smooth continuous walking! */
     updateMovement(delta: number, hour: number = 12) {
         const riderLift = this.getRiderLift();
@@ -446,7 +455,8 @@ export class Player {
             const dx = this.destPxX - this.basePxX;
             const dy = this.destPxY - this.basePxY;
             const dist = Math.hypot(dx, dy);
-            const speedPxPerMs = (this.tileSize / Math.max(42, this.stepDurationMs)) * 1.04;
+            // Match exact stepDurationMs (1.005x) so sprite arrives seamlessly right as the next step begins — 0ms pause!
+            const speedPxPerMs = (this.tileSize / Math.max(42, this.stepDurationMs)) * 1.005;
             const maxStep = speedPxPerMs * Math.min(delta, 40);
 
             if (dist <= maxStep || dist < 0.25) {

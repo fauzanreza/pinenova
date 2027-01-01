@@ -1,3 +1,4 @@
+pub mod dialogue;
 pub mod ecology;
 
 use std::collections::HashSet;
@@ -910,41 +911,20 @@ impl NpcData {
 
     /// Returns relationship-aware dialogue for speech bubbles.
     pub fn next_dialogue(&mut self) -> String {
+        self.next_dialogue_contextual(1, 10.0, "sunny")
+    }
+
+    /// Generates an O(1) combinatorial, context-aware, non-repetitive Indonesian dialogue line!
+    pub fn next_dialogue_contextual(&mut self, day: u32, hour: f32, weather: &str) -> String {
         if self.is_animal {
             let line = self.dialogue.get(self.dialogue_idx % self.dialogue.len().max(1))
                 .cloned()
                 .unwrap_or_else(|| "♥".to_string());
-            self.dialogue_idx += 1;
+            self.dialogue_idx = self.dialogue_idx.wrapping_add(1);
             return line;
         }
-
-        // Contextual lines for Pacar / Pasangan / Anak
-        if self.relationship_status == "Pasangan" {
-            let lines = [
-                "Selamat pagi sayang! Jangan lupa makan kalau lapar ya ♥",
-                "Aku bahagia sekali bisa membangun keluarga bersamamu di Pinenova ♥",
-                "Hati-hati di hutan ya, aku selalu menunggu di desa ♥",
-            ];
-            let line = lines[self.dialogue_idx % lines.len()];
-            self.dialogue_idx += 1;
-            return line.to_string();
-        }
-        if self.relationship_status == "Pacar" {
-            let lines = [
-                "Hehe, senang banget bisa jalan bareng kamu hari ini ♥",
-                "Menurutmu desa ini makin indah kalau kita bersama nggak? ♥",
-                "Kamu selalu bikin hariku cerah! ♥",
-            ];
-            let line = lines[self.dialogue_idx % lines.len()];
-            self.dialogue_idx += 1;
-            return line.to_string();
-        }
-
-        if self.dialogue.is_empty() {
-            return format!("Halo! Aku {}, hari yang indah di Pinenova.", self.name);
-        }
-        let line = self.dialogue[self.dialogue_idx % self.dialogue.len()].clone();
-        self.dialogue_idx = (self.dialogue_idx + 1) % self.dialogue.len();
+        let line = dialogue::generate_dialogue(self, day, hour, weather);
+        self.dialogue_idx = self.dialogue_idx.wrapping_add(1);
         line
     }
 
@@ -1280,26 +1260,19 @@ impl NpcData {
                             }
                         }
                         "Sahabat" => {
-                            let lines = [
-                                "Hei sahabat! Gimana kabarmu hari ini? 😊",
-                                "Wah kebetulan ketemu! Semangat terus ya di Pinenova!",
-                                "Kalau butuh teman ngobrol, aku selalu di sini lho! 😊",
-                            ];
-                            self.trigger_reaction("happy", lines[rng.gen_range(0..lines.len())], 3.8);
+                            let w = if self.eco_state == "umbrella" { "rain" } else { "sunny" };
+                            let msg = dialogue::generate_proactive_bubble(self, 1, current_hour, w, rng.gen::<u64>());
+                            self.trigger_reaction("happy", msg, 3.8);
                         }
                         "Teman" => {
-                            let lines = [
-                                "Halo! Cuaca Pinenova enak banget hari ini ya 👋",
-                                "Hei! Lagi sibuk berkebun atau bertualang nih?",
-                            ];
-                            self.trigger_reaction("wave", lines[rng.gen_range(0..lines.len())], 3.5);
+                            let w = if self.eco_state == "umbrella" { "rain" } else { "sunny" };
+                            let msg = dialogue::generate_proactive_bubble(self, 1, current_hour, w, rng.gen::<u64>());
+                            self.trigger_reaction("wave", msg, 3.5);
                         }
                         _ => {
-                            let lines = [
-                                "Halo, salam kenal! Selamat datang di desa kami 👋",
-                                "Permisi, kamu tetangga baru ya?",
-                            ];
-                            self.trigger_reaction("wave", lines[rng.gen_range(0..lines.len())], 3.2);
+                            let w = if self.eco_state == "umbrella" { "rain" } else { "sunny" };
+                            let msg = dialogue::generate_proactive_bubble(self, 1, current_hour, w, rng.gen::<u64>());
+                            self.trigger_reaction("wave", msg, 3.4);
                         }
                     }
                 }
